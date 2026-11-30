@@ -2,8 +2,6 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const vm = require('vm');
-const { createRequire } = require('module');
 const { spawnSync } = require('child_process');
 
 const hooksDir = path.resolve(__dirname, '../../scripts/hooks');
@@ -90,36 +88,6 @@ function assertStartOutput(result) {
   assert.ok(!result.stderr.includes('[SessionStart] Error:'), result.stderr);
 }
 
-function withEnv(overrides, fn) {
-  const previous = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
-  for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-  try {
-    return fn();
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}
-
-function loadEndMarkerWithStubbedStop(stops) {
-  const filename = path.join(hooksDir, 'session-end-marker.js');
-  const localRequire = createRequire(filename);
-  const module = { exports: {} };
-  const requireStub = id => id === '../lib/observer-sessions'
-    ? { ...localRequire(id), stopObserverForContext: context => { stops.push(context.projectId); return true; } }
-    : localRequire(id);
-  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
-    require: requireStub, module,
-    process: { stderr: { write() {} }, env: process.env }
-  }, { filename });
-  return module.exports;
-}
-
 console.log('\n=== Observer session lifecycle tests ===\n');
 
 test('SessionStart creates separate observer leases from stdin without environment IDs', () => {
@@ -135,91 +103,6 @@ test('SessionStart creates separate observer leases from stdin without environme
     }
     assert.strictEqual(fs.readdirSync(path.dirname(leaseFile(fixture, 'payload-one'))).length, 2);
   });
-});
-
-test('SessionEnd CLI removes the payload lease, retains others, then cleans up the final observer', () => {
-  withFixture(fixture => {
-    seedLease(fixture, 'first');
-    seedLease(fixture, 'second');
-    const pidFile = path.join(fixture.observerDir, '.observer.pid');
-    // PID 1 is rejected before process.kill, so this fixture never signals any process.
-    fs.writeFileSync(pidFile, '1');
-    for (const sessionId of ['first', 'second']) {
-      const input = ` {"session_id":"${sessionId}","hook_event_name":"SessionEnd"}\n`;
-      assert.strictEqual(runHook('session-end-marker.js', input, fixture).stdout, input);
-      assert.ok(!fs.existsSync(leaseFile(fixture, sessionId)));
-      assert.strictEqual(fs.existsSync(pidFile), sessionId === 'first');
-      if (sessionId === 'first') assert.ok(fs.existsSync(leaseFile(fixture, 'second')));
-    }
-  });
-});
-
-test('in-process SessionEnd stops the observer only after the final payload lease ends', () => {
-  withFixture(fixture => withEnv(fixture.overrides, () => {
-    seedLease(fixture, 'first');
-    seedLease(fixture, 'second');
-    const stops = [];
-    const { run } = loadEndMarkerWithStubbedStop(stops);
-    const first = '{"session_id":"first"}\n';
-    assert.strictEqual(run(first), first);
-    assert.ok(!fs.existsSync(leaseFile(fixture, 'first')));
-    assert.ok(fs.existsSync(leaseFile(fixture, 'second')));
-    assert.deepStrictEqual(stops, []);
-    const second = '{"session_id":"second"}\n';
-    assert.strictEqual(run(second), second);
-    assert.ok(!fs.existsSync(leaseFile(fixture, 'second')));
-    assert.deepStrictEqual(stops, ['fixture-project']);
-  }));
-});
-
-test('in-process SessionEnd releases a lease left under the root\'s older id after a remote was added mid-session', () => {
-  withFixture(fixture => withEnv(fixture.overrides, () => {
-    const store = fixture.overrides.CLV2_HOMUNCULUS_DIR;
-    fs.writeFileSync(path.join(store, 'projects.json'), JSON.stringify({
-      'fixture-project': { id: 'fixture-project', root: fixture.project, last_seen: '2026-10-19T00:00:00Z' },
-      'remote-project': { id: 'remote-project', root: fixture.project, last_seen: '2026-10-20T00:00:00Z' }
-    }));
-    seedLease(fixture, 'started-before-remote');
-    const stops = [];
-    const { run } = loadEndMarkerWithStubbedStop(stops);
-    const input = '{"session_id":"started-before-remote"}\n';
-    const originalWrite = process.stderr.write;
-    process.stderr.write = () => true;
-    try {
-      assert.strictEqual(run(input), input);
-    } finally {
-      process.stderr.write = originalWrite;
-    }
-    assert.ok(!fs.existsSync(leaseFile(fixture, 'started-before-remote')));
-    assert.deepStrictEqual(stops, ['remote-project', 'fixture-project']);
-  }));
-});
-
-test('in-process SessionEnd keeps observers running while another session still holds a lease under an older id', () => {
-  withFixture(fixture => withEnv(fixture.overrides, () => {
-    const store = fixture.overrides.CLV2_HOMUNCULUS_DIR;
-    fs.writeFileSync(path.join(store, 'projects.json'), JSON.stringify({
-      'fixture-project': { id: 'fixture-project', root: fixture.project, last_seen: '2026-10-19T00:00:00Z' },
-      'remote-project': { id: 'remote-project', root: fixture.project, last_seen: '2026-10-20T00:00:00Z' }
-    }));
-    seedLease(fixture, 'older-one');
-    seedLease(fixture, 'older-two');
-    const stops = [];
-    const { run } = loadEndMarkerWithStubbedStop(stops);
-    const originalWrite = process.stderr.write;
-    process.stderr.write = () => true;
-    try {
-      run('{"session_id":"older-one"}\n');
-      assert.ok(!fs.existsSync(leaseFile(fixture, 'older-one')));
-      assert.ok(fs.existsSync(leaseFile(fixture, 'older-two')));
-      assert.deepStrictEqual(stops, []);
-      run('{"session_id":"older-two"}\n');
-    } finally {
-      process.stderr.write = originalWrite;
-    }
-    assert.ok(!fs.existsSync(leaseFile(fixture, 'older-two')));
-    assert.deepStrictEqual(stops, ['remote-project', 'fixture-project']);
-  }));
 });
 
 for (const envKey of ['ECC_SESSION_ID', 'CLAUDE_SESSION_ID']) {

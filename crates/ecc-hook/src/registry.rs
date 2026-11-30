@@ -218,7 +218,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:cost-tracker",
-        Route::Node("scripts/hooks/cost-tracker.js"),
+        Route::Native(crate::hooks::cost_tracker::run),
         ALL,
         30_000,
     ),
@@ -230,7 +230,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "session:end:marker",
-        Route::Node("scripts/hooks/session-end-marker.js"),
+        Route::Native(crate::hooks::session_end_marker::run),
         ALL,
         30_000,
     ),

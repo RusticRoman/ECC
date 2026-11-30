@@ -36,8 +36,6 @@ const ROUTES = {
   'stop:check-console-log': lifecycle('stop:check-console-log', 'scripts/hooks/check-console-log.js', STD, '30000'),
   'stop:session-end': lifecycle('stop:session-end', 'scripts/hooks/session-end.js', ALL, '30000'),
   'stop:evaluate-session': lifecycle('stop:evaluate-session', 'scripts/hooks/evaluate-session.js', ALL, '30000'),
-  'stop:cost-tracker': lifecycle('stop:cost-tracker', 'scripts/hooks/cost-tracker.js', ALL, '30000'),
-  'session:end:marker': lifecycle('session:end:marker', 'scripts/hooks/session-end-marker.js', ALL, '30000'),
 };
 
 function resolveRoot() {

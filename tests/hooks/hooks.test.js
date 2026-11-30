@@ -3001,9 +3001,9 @@ async function runTests() {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
       const sessionEndHooks = hooks.hooks.SessionEnd.flatMap(entry => entry.hooks);
-      const markerHook = sessionEndHooks.find(hook => routeOf(hook.command).script === 'scripts/hooks/session-end-marker.js');
+      const markerHook = sessionEndHooks.find(hook => (String(hook.command).match(LAUNCHER_COMMAND) || [])[1] === 'session:end:marker');
 
-      assert.ok(markerHook, 'SessionEnd should invoke session-end-marker.js');
+      assert.ok(markerHook, 'SessionEnd should invoke the session:end:marker hook');
       assert.strictEqual(markerHook.async, true, 'SessionEnd marker hook should run async during cleanup');
       assert.ok(Number.isInteger(markerHook.timeout) && markerHook.timeout > 0, 'SessionEnd marker hook should define a timeout');
     })
