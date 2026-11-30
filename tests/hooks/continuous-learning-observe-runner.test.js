@@ -118,9 +118,13 @@ function runTests() {
 
   if (test('observe hooks use node-mode runner instead of shell-mode dispatch', () => {
     const preCommand = loadHook('pre:observe:continuous-learning');
-    assert.ok(preCommand.includes('node scripts/hooks/run-with-flags.js pre:observe scripts/hooks/observe-runner.js standard,strict'));
-    assert.ok(!preCommand.includes('shell scripts/hooks/run-with-flags-shell.sh'));
-    assert.ok(!preCommand.includes('skills/continuous-learning-v2/hooks/observe.sh'));
+    assert.strictEqual(preCommand, '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" pre:observe:continuous-learning');
+    assert.deepStrictEqual(require('../../scripts/hooks/legacy-route').ROUTES['pre:observe:continuous-learning'], {
+      kind: 'flags',
+      id: 'pre:observe',
+      script: 'scripts/hooks/observe-runner.js',
+      profiles: 'standard,strict'
+    });
 
     const postHook = postToolUseDispatcher.ASYNC_HOOKS.find(hook => hook.id === 'post:observe:continuous-learning');
     assert.ok(postHook, 'PostToolUse dispatcher should retain the observe hook ID');

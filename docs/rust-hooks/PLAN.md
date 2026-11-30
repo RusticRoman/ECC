@@ -1,0 +1,69 @@
+# Rust hook layer - phase 1 plan
+
+Branch: `rust-hooks`. Hard fork from upstream ECC. Python (`src/llm`, skill helpers), Markdown
+content and the OpenCode TS shim stay as they are.
+
+## Target (IKR)
+
+- End state: every entry in `hooks/hooks.json` runs `bin/ecc-hook <hook-id> ...`, a Rust binary.
+  No hook runs Node. `scripts/hooks/*.js` and the `scripts/lib` modules used only by hooks are gone.
+- Constraints: same observable behavior as the JS hooks (stdout, stderr, exit code, files written,
+  env gating via `ECC_HOOKS_ENABLED`, `ECC_HOOK_PROFILE`, `ECC_DISABLED_HOOKS`, `ecc/setup.json`).
+  Blocking hooks stay under 200 ms. No new outbound network traffic. macOS and Linux; Windows
+  native is dropped (WSL works as Linux).
+- Acceptance:
+  1. `tools/gates/rust-hooks-score.sh` reports `node_routed=0` and `js_hook_lines=0`.
+  2. `cargo nextest run -p ecc-hook` green; the Rust tests carry the assertions of the JS tests
+     they replace.
+  3. `node tests/run-all.js` green for the suites that remain (CLI, install, docs).
+  4. A real Claude Code session with the plugin runs every hook event without errors in
+     `~/.claude/debug`.
+- Where it falls short: prebuilt release binaries are out of scope for phase 1. The launcher
+  falls back to Node while `target/release/ecc-hook` is missing; after the last task it prints a
+  one-line build hint instead.
+
+## Design
+
+- Cargo workspace at repo root: members `ecc2` and `crates/ecc-hook`. `ecc-hook` is a small
+  binary crate with no TUI dependencies (startup time matters): `serde`, `serde_json`,
+  `anyhow`, `thiserror`, `regex`, `once_cell` or std `LazyLock`, `dirs`. No async runtime.
+- `bin/ecc-hook` is a POSIX `sh` launcher: exec `$ROOT/target/release/ecc-hook "$@"` when it
+  exists, else exec `node "$ROOT/scripts/hooks/legacy-route.js" "$@"` which maps the hook id to the
+  old JS entry point and arguments.
+- `crates/ecc-hook/src/registry.rs` holds one table of every hook id. Each row is
+  `Route::Native(fn)` or `Route::Node("scripts/hooks/<file>.js")` plus its profiles, timeout and
+  fail-closed flag. Porting a hook means changing its row to `Native` and deleting the JS.
+  The score script greps this file, so keep exactly one `Route::Node(` per unported id.
+- Shared runtime modules (task 1): `input` (bounded stdin, `ECC_HOOK_INPUT_MAX_BYTES`,
+  `ECC_HOOK_INPUT_TRUNCATED_UPSTREAM`), `flags` (port of `scripts/lib/hook-flags.js`), `root`
+  (plugin root and agent data home), `output` (passthrough suppression from
+  `plugin-hook-bootstrap.js`, PreToolUse `additionalContext` from `pretooluse-visible-output.js`),
+  `watchdog` (timeout), `node_fallback` (spawn the JS entry with the same argv and stdin).
+
+## Tasks
+
+Medium tasks first; they fix the interfaces the later tasks build on. Each task: one
+implementer agent, one checkpoint commit on `rust-hooks`, a gate script written before code.
+
+| #  | Task | Hook ids / JS removed | effort |
+|----|------|-----------------------|--------|
+| 1  | Foundation: workspace, crate, runtime modules, registry with every id on `Node`, launcher, `legacy-route.js`, `hooks.json` rewrite, tests that assert the hooks.json command shape updated | none removed | medium: new crate, module boundaries, process spawning |
+| 2  | Session lifecycle | `session-start-bootstrap`, `session-start`, `session-end`, `session-end-marker`, `pre-compact`, `evaluate-session`, `cost-tracker`, `desktop-notify` | medium: several modules, file state |
+| 3  | Small PreToolUse / prompt hooks | `doc-file-warning`, `suggest-compact`, `config-protection`, `governance-capture`, `observe-runner`, `skill-run-tracker`, `context-gate`, `plan-canvas-sessions`, `plan-canvas-pending`, `check-console-log` | medium: ten hooks, shared state files |
+| 4  | MCP health | `mcp-health-check` (pre and post) | medium: process probing, state cache |
+| 5  | Hookify runtime | `hookify-runtime` (pre, prompt, stop), `hookify-frontmatter` | medium: rule engine |
+| 6  | PostToolUse dispatcher | `posttooluse-dispatcher` and its sub-hooks | medium: dispatcher plus formatter and typecheck spawning |
+| 7  | Pre-bash dispatcher | `pre-bash-dispatcher`, `bash-hook-dispatcher`, `block-no-verify`, `pre-bash-commit-quality`, `pre-bash-dev-server-block`, shell split / scan / substitution libs | medium: shell parsing |
+| 8  | Stop format + typecheck | `stop-format-typecheck` | medium: spawns formatters with a time budget |
+| 9  | GateGuard part 1 | `gateguard-*` libs: lexer, search filters and evidence, target class, change profile, file context, readonly shell, heredoc, state, turn scan | medium: largest module set |
+| 10 | GateGuard part 2 | `gateguard-fact-force` (bash, powershell, edit-write), `powershell-destructive-command` | medium: depends on 9 |
+| 11 | Cleanup | delete `legacy-route.js`, `run-with-flags.js`, `plugin-hook-bootstrap.js`, hook-only libs; launcher prints build hint; docs, README, CLAUDE.md | low: deletions and docs |
+
+`done =` for tasks 2-10: every listed id is `Route::Native`, the listed JS files and their JS
+tests are deleted, the JS test assertions for those ids exist as Rust tests in
+`crates/ecc-hook/tests/`, `cargo clippy -p ecc-hook --all-targets -- -D warnings` clean.
+
+## Score
+
+`tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads
+the repo only and runs no tests.

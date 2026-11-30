@@ -120,7 +120,7 @@ function runRegisteredStopHook(entry, input, envOverrides = {}) {
 function runRegisteredStopHookWithMissingRoot(entry, input) {
   const missingRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-missing-root-'));
   fs.rmSync(missingRoot, { recursive: true, force: true });
-  return spawnSync(entry.hooks[0].command, {
+  return spawnSync(entry.hooks[0].command.replaceAll('${CLAUDE_PLUGIN_ROOT}', repoRoot), {
     input,
     encoding: 'utf8',
     cwd: workDir,
@@ -217,7 +217,7 @@ for (const entry of hooksConfig.hooks.Stop) {
       const result = runRegisteredStopHookWithMissingRoot(entry, realisticPayload);
       assert.strictEqual(result.status, 0, `${entry.id}: expected exit 0, got ${result.status}: ${result.stderr}`);
       assert.strictEqual(result.stdout, '', `${entry.id}: unresolved-root fallback must stay silent`);
-      assert.match(result.stderr, /lifecycle bootstrap unavailable/);
+      assert.match(result.stderr, /lifecycle bootstrap (unavailable|could not resolve)/);
     })
   )
     passed++;
@@ -303,8 +303,10 @@ if (
       ...hooksConfig.hooks.SessionEnd
     ];
     for (const entry of lifecycleEntries) {
-      assert.ok(
-        entry.hooks[0].command.includes('scripts/hooks/lifecycle-hook-bootstrap.js'),
+      assert.strictEqual(entry.hooks[0].command, `"\${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" ${entry.id}`);
+      assert.strictEqual(
+        require('../../scripts/hooks/legacy-route').ROUTES[entry.id].kind,
+        'lifecycle',
         `${entry.id}: expected the shared lifecycle bootstrap`
       );
     }

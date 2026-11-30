@@ -399,17 +399,22 @@ test('codex lifecycle hook bundle contains only Codex 0.146-supported schema', (
 
   const claudeConfig = readHooksConfig(path.join(repoRoot, 'hooks', 'hooks.json'), 'hooks/hooks.json');
   const sourceSessionStart = claudeConfig.hooks.SessionStart.find(group => group.id === 'session:start');
+  const codexHandlers = config.hooks.SessionStart[0].hooks;
   const expectedSessionStart = {
     ...sourceSessionStart,
-    hooks: sourceSessionStart.hooks.map(handler => ({
+    hooks: sourceSessionStart.hooks.map((handler, index) => ({
       ...handler,
-      command: handler.command.replace(
-        'node -e "',
-        'node -e "if(!process.env.PLUGIN_ROOT)throw new Error(\'Missing Codex PLUGIN_ROOT\');process.env.CLAUDE_PLUGIN_ROOT=process.env.PLUGIN_ROOT;'
-      )
+      command: codexHandlers[index] && codexHandlers[index].command
     }))
   };
   assert.deepStrictEqual(config.hooks.SessionStart[0], expectedSessionStart, 'Codex SessionStart hook must track its canonical implementation with a Codex-root bootstrap');
+  const { ROUTES } = require('../scripts/hooks/legacy-route');
+  const route = ROUTES[sourceSessionStart.hooks[0].command.split(' ').pop()];
+  for (const handler of codexHandlers) {
+    assert.ok(handler.command.startsWith('node -e "if(!process.env.PLUGIN_ROOT)throw new Error(\'Missing Codex PLUGIN_ROOT\');'));
+    assert.ok(handler.command.includes('scripts/hooks/plugin-hook-bootstrap.js'));
+    assert.ok(handler.command.endsWith(`" node ${route.script}`), 'Codex SessionStart must run the canonical session:start script');
+  }
 });
 
 test('hook documentation distinguishes the Claude off setting from runtime profiles', () => {

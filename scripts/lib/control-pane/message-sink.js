@@ -31,7 +31,7 @@ function resolveEccBin(deps = {}) {
   if (deps.binPath) return deps.binPath;
   if (process.env.ECC_TUI_BIN && process.env.ECC_TUI_BIN.trim()) return process.env.ECC_TUI_BIN.trim();
   const repoRoot = deps.repoRoot || path.join(__dirname, '..', '..', '..');
-  for (const rel of ['ecc2/target/release/ecc-tui', 'ecc2/target/debug/ecc-tui']) {
+  for (const rel of ['target/release/ecc-tui', 'target/debug/ecc-tui', 'ecc2/target/release/ecc-tui', 'ecc2/target/debug/ecc-tui']) {
     const candidate = path.join(repoRoot, rel);
     try {
       if (fs.existsSync(candidate)) return candidate;

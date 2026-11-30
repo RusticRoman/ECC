@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["ecc2", "crates/ecc-hook"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

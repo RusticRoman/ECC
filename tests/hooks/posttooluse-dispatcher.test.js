@@ -112,15 +112,13 @@ function runTests() {
       assert.ok(entries.every(entry => entry.matcher === '.*'));
       assert.strictEqual(entries[0].hooks[0].async, undefined);
       assert.strictEqual(entries[1].hooks[0].async, true);
-      assert.ok(entries[0].hooks[0].command.includes('posttooluse-dispatcher.js'));
-      assert.ok(entries[0].hooks[0].command.endsWith('" sync'));
-      assert.ok(entries[1].hooks[0].command.includes('posttooluse-dispatcher.js'));
-      assert.ok(entries[1].hooks[0].command.endsWith('" async'));
-      assert.ok(entries.every(entry => entry.hooks[0].command.includes('resolve-ecc-root')));
-      assert.ok(
-        entries.every(entry => !entry.hooks[0].command.includes('plugin-hook-bootstrap.js')),
-        'PostToolUse dispatchers should not spawn a second Node bootstrap process'
+      assert.deepStrictEqual(
+        entries.map(entry => entry.hooks[0].command),
+        ['"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" post:dispatcher:sync', '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" post:dispatcher:async']
       );
+      const { ROUTES } = require('../../scripts/hooks/legacy-route');
+      assert.deepStrictEqual(ROUTES['post:dispatcher:sync'], { kind: 'direct', mode: 'sync' }, 'PostToolUse dispatchers should not spawn a second Node bootstrap process');
+      assert.deepStrictEqual(ROUTES['post:dispatcher:async'], { kind: 'direct', mode: 'async' });
       assert.ok(
         entries.every(entry => !entry.hooks[0].command.includes('ECC_POSTTOOLUSE_PASSTHROUGH')),
         'PostToolUse commands must not opt back into raw stdin passthrough'
@@ -655,11 +653,8 @@ function runTests() {
       assert.strictEqual(result.status, 0, result.stderr);
       assert.strictEqual(result.stdout, '', 'require() alone must not run main() or echo stdin');
 
-      const entries = readHooksConfig(hooksPath).hooks.PostToolUse;
-      assert.ok(
-        entries.every(entry => entry.hooks[0].command.includes('require(s).cli()')),
-        'hooks.json must invoke the explicit cli() entrypoint'
-      );
+      const legacySource = fs.readFileSync(path.join(repoRoot, 'scripts', 'hooks', 'legacy-route.js'), 'utf8');
+      assert.ok(legacySource.includes('require(target).cli()'), 'the launcher fallback must invoke the explicit cli() entrypoint');
     })
   )
     passed++;

@@ -1180,15 +1180,12 @@ function runTests() {
         );
         assert.ok(installedBashDispatcherEntry);
         const command = installedBashDispatcherEntry.hooks[0].command;
-        assert.ok(command.startsWith('node -e '));
-        assert.ok(command.includes('plugin-hook-bootstrap.js'));
-        assert.ok(command.includes('pre-bash-dispatcher.js'));
-        assert.ok(
-          command.includes(Buffer.from(installedRoot, 'utf8').toString('base64')),
-          `${target} command should encode its absolute root without shell interpolation`
+        assert.strictEqual(
+          command,
+          `"${installedRoot.replace(/[\\"$`]/g, match => `\\${match}`)}/bin/ecc-hook" pre:bash:dispatcher`,
+          `${target} command should run the installed launcher with its root quoted for the shell`
         );
-        assert.ok(!command.includes(claudeRoot));
-        assert.ok(!command.includes('var e=process.env.CLAUDE_PLUGIN_ROOT;'));
+        assert.ok(fs.existsSync(path.join(installedRoot, 'bin', 'ecc-hook')), `${target} should install the launcher`);
         assert.ok(!command.includes('${CLAUDE_PLUGIN_ROOT}'));
 
         const smokeEntry = settings.hooks.PreToolUse.find(

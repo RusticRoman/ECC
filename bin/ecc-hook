@@ -1,0 +1,23 @@
+#!/bin/sh
+SELF=$0
+while [ -h "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *) SELF=${SELF%/*}/$LINK ;;
+  esac
+done
+case $SELF in
+  */*) DIR=${SELF%/*} ;;
+  *) DIR=. ;;
+esac
+ROOT=$(CDPATH= cd -- "$DIR/.." && pwd -P)
+case ${CLAUDE_PLUGIN_ROOT:-} in
+  *[![:space:]]*) ;;
+  *) CLAUDE_PLUGIN_ROOT=$ROOT; export CLAUDE_PLUGIN_ROOT ;;
+esac
+if [ -x "$ROOT/target/release/ecc-hook" ]; then
+  exec "$ROOT/target/release/ecc-hook" "$@"
+fi
+command -v node >/dev/null 2>&1 || exit 0
+exec node "$ROOT/scripts/hooks/legacy-route.js" "$@"

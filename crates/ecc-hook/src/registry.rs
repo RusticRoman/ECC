@@ -1,0 +1,241 @@
+use crate::{HookCtx, HookResult};
+
+pub enum Route {
+    Node(&'static str),
+    Native(fn(&HookCtx) -> HookResult),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launch {
+    Flags,
+    Bootstrap,
+    Lifecycle(u64),
+    Direct,
+}
+
+pub struct Hook {
+    pub id: &'static str,
+    pub route: Route,
+    pub launch: Launch,
+    pub flag_id: &'static str,
+    pub profiles: &'static str,
+    pub fail_closed: bool,
+    pub args: &'static [&'static str],
+}
+
+const STD: &str = "standard,strict";
+const ALL: &str = "minimal,standard,strict";
+
+const fn flags(id: &'static str, route: Route, profiles: &'static str, fail_closed: bool) -> Hook {
+    Hook {
+        id,
+        route,
+        launch: Launch::Flags,
+        flag_id: id,
+        profiles,
+        fail_closed,
+        args: &[],
+    }
+}
+
+const fn lifecycle(id: &'static str, route: Route, profiles: &'static str, budget_ms: u64) -> Hook {
+    Hook {
+        id,
+        route,
+        launch: Launch::Lifecycle(budget_ms),
+        flag_id: id,
+        profiles,
+        fail_closed: false,
+        args: &[],
+    }
+}
+
+pub static HOOKS: &[Hook] = &[
+    Hook {
+        id: "pre:bash:dispatcher",
+        route: Route::Node("scripts/hooks/pre-bash-dispatcher.js"),
+        launch: Launch::Bootstrap,
+        flag_id: "pre:bash:dispatcher",
+        profiles: ALL,
+        fail_closed: true,
+        args: &[],
+    },
+    flags(
+        "pre:powershell:gateguard-fact-force",
+        Route::Node("scripts/hooks/gateguard-fact-force.js"),
+        STD,
+        true,
+    ),
+    flags(
+        "pre:write:doc-file-warning",
+        Route::Node("scripts/hooks/doc-file-warning.js"),
+        STD,
+        false,
+    ),
+    flags(
+        "pre:edit-write:suggest-compact",
+        Route::Node("scripts/hooks/suggest-compact.js"),
+        STD,
+        false,
+    ),
+    Hook {
+        id: "pre:observe:continuous-learning",
+        route: Route::Node("scripts/hooks/observe-runner.js"),
+        launch: Launch::Flags,
+        flag_id: "pre:observe",
+        profiles: STD,
+        fail_closed: false,
+        args: &[],
+    },
+    flags(
+        "pre:governance-capture",
+        Route::Node("scripts/hooks/governance-capture.js"),
+        STD,
+        false,
+    ),
+    flags(
+        "pre:config-protection",
+        Route::Node("scripts/hooks/config-protection.js"),
+        STD,
+        false,
+    ),
+    flags(
+        "pre:mcp-health-check",
+        Route::Node("scripts/hooks/mcp-health-check.js"),
+        STD,
+        true,
+    ),
+    flags(
+        "pre:edit-write:gateguard-fact-force",
+        Route::Node("scripts/hooks/gateguard-fact-force.js"),
+        STD,
+        true,
+    ),
+    flags(
+        "pre:hookify-runtime",
+        Route::Node("scripts/hooks/hookify-runtime.js"),
+        ALL,
+        false,
+    ),
+    flags(
+        "prompt:hookify-runtime",
+        Route::Node("scripts/hooks/hookify-runtime.js"),
+        ALL,
+        false,
+    ),
+    flags(
+        "user-prompt:context-gate",
+        Route::Node("scripts/hooks/context-gate.js"),
+        STD,
+        false,
+    ),
+    flags(
+        "pre:compact",
+        Route::Node("scripts/hooks/pre-compact.js"),
+        STD,
+        false,
+    ),
+    Hook {
+        id: "session:start",
+        route: Route::Node("scripts/hooks/session-start-bootstrap.js"),
+        launch: Launch::Bootstrap,
+        flag_id: "session:start",
+        profiles: ALL,
+        fail_closed: false,
+        args: &[],
+    },
+    flags(
+        "session-start:plan-canvas-sessions",
+        Route::Node("scripts/hooks/plan-canvas-sessions.js"),
+        STD,
+        false,
+    ),
+    Hook {
+        id: "post:dispatcher:sync",
+        route: Route::Node("scripts/hooks/posttooluse-dispatcher.js"),
+        launch: Launch::Direct,
+        flag_id: "post:dispatcher:sync",
+        profiles: ALL,
+        fail_closed: false,
+        args: &["sync"],
+    },
+    Hook {
+        id: "post:dispatcher:async",
+        route: Route::Node("scripts/hooks/posttooluse-dispatcher.js"),
+        launch: Launch::Direct,
+        flag_id: "post:dispatcher:async",
+        profiles: ALL,
+        fail_closed: false,
+        args: &["async"],
+    },
+    flags(
+        "post:mcp-health-check",
+        Route::Node("scripts/hooks/mcp-health-check.js"),
+        STD,
+        false,
+    ),
+    flags(
+        "post:skill:track",
+        Route::Node("scripts/hooks/skill-run-tracker.js"),
+        STD,
+        false,
+    ),
+    lifecycle(
+        "stop:hookify-runtime",
+        Route::Node("scripts/hooks/hookify-runtime.js"),
+        ALL,
+        10_000,
+    ),
+    lifecycle(
+        "stop:plan-canvas-pending",
+        Route::Node("scripts/hooks/plan-canvas-pending.js"),
+        ALL,
+        30_000,
+    ),
+    lifecycle(
+        "stop:format-typecheck",
+        Route::Node("scripts/hooks/stop-format-typecheck.js"),
+        STD,
+        300_000,
+    ),
+    lifecycle(
+        "stop:check-console-log",
+        Route::Node("scripts/hooks/check-console-log.js"),
+        STD,
+        30_000,
+    ),
+    lifecycle(
+        "stop:session-end",
+        Route::Node("scripts/hooks/session-end.js"),
+        ALL,
+        30_000,
+    ),
+    lifecycle(
+        "stop:evaluate-session",
+        Route::Node("scripts/hooks/evaluate-session.js"),
+        ALL,
+        30_000,
+    ),
+    lifecycle(
+        "stop:cost-tracker",
+        Route::Node("scripts/hooks/cost-tracker.js"),
+        ALL,
+        30_000,
+    ),
+    lifecycle(
+        "stop:desktop-notify",
+        Route::Node("scripts/hooks/desktop-notify.js"),
+        STD,
+        30_000,
+    ),
+    lifecycle(
+        "session:end:marker",
+        Route::Node("scripts/hooks/session-end-marker.js"),
+        ALL,
+        30_000,
+    ),
+];
+
+pub fn find(id: &str) -> Option<&'static Hook> {
+    HOOKS.iter().find(|hook| hook.id == id)
+}

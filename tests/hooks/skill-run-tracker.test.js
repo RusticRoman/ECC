@@ -296,8 +296,10 @@ test('the tracker is registered for PostToolUseFailure so hard failures are reco
 
   assert.strictEqual(entries.length, 1, 'expected one post:skill:track PostToolUseFailure entry');
   assert.strictEqual(entries[0].matcher, 'Skill', 'tracker must only match the Skill tool');
-  assert.ok(
-    entries[0].hooks[0].command.includes('scripts/hooks/skill-run-tracker.js'),
+  assert.strictEqual(entries[0].hooks[0].command, '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" post:skill:track');
+  assert.strictEqual(
+    require('../../scripts/hooks/legacy-route').ROUTES['post:skill:track'].script,
+    'scripts/hooks/skill-run-tracker.js',
     'entry should invoke skill-run-tracker.js'
   );
 });

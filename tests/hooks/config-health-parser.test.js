@@ -295,13 +295,9 @@ print(json.dumps({'unchanged': True, 'body_count': 3, 'unreadable_count': 1}))
     const r = run('--check', fx, '', { CLAUDE_PLUGIN_ROOT: repoRoot });
     assert.ok(r.stdout.includes('[ok] normal'),
       `a healthy install must be healthy, got: ${r.stdout.trim()}`);
-    // Every one of the 23 commands hides a program body, and every relative
-    // reference resolves through the plugin root. If those two counts ever go
-    // to zero, the numbers below are no longer describing anything.
-    const bodies = Number((r.stdout.match(/(\d+) interpreter program body/) || [])[1]);
-    const other = Number((r.stdout.match(/(\d+) relative hook path/) || [])[1]);
-    assert.ok(bodies >= 20, `expected ~23 skipped bodies, got ${bodies}`);
-    assert.ok(other >= 10, `expected plugin-root-satisfied paths, got ${other}`);
+    assert.ok(!r.stdout.includes('interpreter program body'),
+      `launcher commands carry no inline program body, got: ${r.stdout.trim()}`);
+    assert.ok(!r.stdout.includes('missing script'), r.stdout);
   });
 
   t('a longer name whose prefix is a script name is not truncated to it', () => {

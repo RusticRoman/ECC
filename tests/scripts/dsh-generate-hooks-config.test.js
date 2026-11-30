@@ -92,6 +92,13 @@ function runTests() {
     assert.ok(quoted.startsWith("CLAUDE_PLUGIN_ROOT='/home/u'\\''z' "), 'embedded quote escaped: ' + quoted);
   })) passed++; else failed++;
 
+  if (test('mapCommand resolves the launcher placeholder to a double-quote-safe root', () => {
+    const out = gen.mapCommand('"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" session:start', '/home/u/$p "x"');
+    assert.strictEqual(out, 'CLAUDE_PLUGIN_ROOT=\'/home/u/$p "x"\' ECC_PLUGIN_ROOT=\'/home/u/$p "x"\' "/home/u/\\$p \\"x\\"/bin/ecc-hook" session:start');
+    const argv = spawnSync('/bin/sh', ['-c', `set -- ${out.slice(out.indexOf('"/home'))}; printf '%s|' "$@"`], { encoding: 'utf8' }).stdout;
+    assert.strictEqual(argv, '/home/u/$p "x"/bin/ecc-hook|session:start|');
+  })) passed++; else failed++;
+
   if (test('CLI rejects missing flag values with exit code 2', () => {
     const repoRoot = path.resolve(__dirname, '..', '..');
     const res = spawnSync('node', [

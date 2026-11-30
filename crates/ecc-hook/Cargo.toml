@@ -1,0 +1,21 @@
+[package]
+name = "ecc-hook"
+version = "0.1.0"
+edition = "2021"
+description = "ECC Claude Code hook runtime"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ecc-hook"
+path = "src/main.rs"
+
+[lib]
+name = "ecc_hook"
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = "1"
+regex = "1"
+dirs = "6"
+libc = "0.2"

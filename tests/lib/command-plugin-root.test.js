@@ -221,9 +221,20 @@ function countHooksWithWslConversion(filePath) {
   return checked;
 }
 
-test('hooks.json inline resolvers include WSL path conversion for CLAUDE_CONFIG_DIR', () => {
-  const checked = countHooksWithWslConversion(path.join(__dirname, '..', '..', 'hooks', 'hooks.json'));
-  assert.ok(checked > 0, 'Expected at least one hooks.json resolver with CLAUDE_CONFIG_DIR');
+test('hooks.json commands run the bin/ecc-hook launcher with no inline resolver', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', 'hooks.json'), 'utf8'));
+  let checked = 0;
+  for (const entries of Object.values(config.hooks || {})) {
+    for (const entry of entries) {
+      for (const hook of entry.hooks || []) {
+        assert.match(hook.command, /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" [a-z0-9:-]+$/);
+        assert.ok(!hook.command.includes('\\'), 'hooks.json command must not contain a backslash');
+        checked++;
+      }
+    }
+  }
+  assert.strictEqual(countHooksWithWslConversion(path.join(__dirname, '..', '..', 'hooks', 'hooks.json')), 0);
+  assert.ok(checked > 0, 'Expected hooks.json commands');
 });
 
 test('codex-hooks.json inline resolver includes WSL path conversion for CLAUDE_CONFIG_DIR', () => {
@@ -260,7 +271,7 @@ test('inline resolver copies in commands and hooks match canonical buildInlineRe
     'commands/auto-update.md inline resolver drifted from canonical buildInlineResolve'
   );
 
-  for (const hookFile of ['hooks.json', 'codex-hooks.json']) {
+  for (const hookFile of ['codex-hooks.json']) {
     const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', hookFile), 'utf8'));
     let verified = 0;
     for (const entries of Object.values(config.hooks || {})) {
@@ -292,7 +303,7 @@ test('inline resolver and hook node -e programs contain no backslashes', () => {
     'buildInlineResolve({ probe }) must not contain a backslash'
   );
 
-  for (const hookFile of ['hooks.json', 'codex-hooks.json']) {
+  for (const hookFile of ['codex-hooks.json']) {
     const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', hookFile), 'utf8'));
     let checked = 0;
     for (const entries of Object.values(config.hooks || {})) {

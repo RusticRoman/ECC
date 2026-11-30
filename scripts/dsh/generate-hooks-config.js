@@ -83,10 +83,9 @@ function mapMatcher(matcher) {
  *
  * The bridge runs commands with bash -c but does not export the plugin
  * root as an environment variable for every hook process. Each ECC hook
- * command embeds a resolver (`node -e "..." <hook-id> <script> [args]`)
- * that resolves scripts/hooks/plugin-hook-bootstrap.js from the
- * CLAUDE_PLUGIN_ROOT environment variable, so prefixing the variables
- * inline (env-prefix form) is the only required change.
+ * command runs `"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" <hook-id>`, so the
+ * placeholder is replaced with the root and the variables are prefixed
+ * inline for the hook process.
  */
 function shellQuote(value) {
   return "'" + String(value).replace(/'/g, "'\\''") + "'";
@@ -95,7 +94,8 @@ function shellQuote(value) {
 function mapCommand(command, eccRoot) {
   const prefix = 'CLAUDE_PLUGIN_ROOT=' + shellQuote(eccRoot) +
     ' ECC_PLUGIN_ROOT=' + shellQuote(eccRoot) + ' ';
-  return prefix + command;
+  const quotedRoot = String(eccRoot).replace(/[\\"$`]/g, '\\$&');
+  return prefix + command.split('${CLAUDE_PLUGIN_ROOT}').join(quotedRoot);
 }
 
 /**

@@ -578,11 +578,13 @@ function runTests() {
           .flatMap(entry => entry.hooks || [])
           .map(hook => hook.command)
           .filter(command => typeof command === 'string');
-        const encodedRoot = Buffer.from(expectedRoot, 'utf8').toString('base64');
-        assert.ok(commands.some(command => command.includes(encodedRoot)));
-        assert.ok(commands.every(command => !command.includes(expectedRoot)));
+        const quotedRoot = expectedRoot.replace(/[\\"$`]/g, match => `\\${match}`);
         assert.ok(
-          commands.every(command => !command.includes('var e=process.env.CLAUDE_PLUGIN_ROOT;')),
+          commands.every(command => command.startsWith(`"${quotedRoot}/bin/ecc-hook" `)),
+          `${target} commands should run the installed launcher by absolute path`
+        );
+        assert.ok(
+          commands.every(command => !command.includes('${CLAUDE_PLUGIN_ROOT}')),
           `${target} commands should not depend on an unset CLAUDE_PLUGIN_ROOT`
         );
         if (process.platform !== 'win32') {

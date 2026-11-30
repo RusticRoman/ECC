@@ -7,10 +7,12 @@ const { spawnSync } = require('child_process');
 if (process.platform === 'win32') {
   console.log('SKIP serialized WSL command requires POSIX Node and Bash; portable extracted resolver tests cover conversion');
 } else {
-const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../hooks/hooks.json'), 'utf8'));
-const command = config.hooks.SessionStart.flatMap(entry => entry.hooks || [])
+const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../hooks/codex-hooks.json'), 'utf8'));
+const CODEX_ROOT_GUARD = "if(!process.env.PLUGIN_ROOT)throw new Error('Missing Codex PLUGIN_ROOT');process.env.CLAUDE_PLUGIN_ROOT=process.env.PLUGIN_ROOT;";
+const shipped = Object.values(config.hooks).flat().flatMap(entry => entry.hooks || [])
   .map(hook => hook.command).find(value => typeof value === 'string' && value.includes('CLAUDE_CONFIG_DIR') && value.endsWith('node scripts/hooks/session-start-bootstrap.js'));
-assert.ok(command, 'Expected the shipped SessionStart bootstrap command');
+assert.ok(shipped && shipped.includes(CODEX_ROOT_GUARD), 'Expected the shipped Codex SessionStart bootstrap command');
+const command = shipped.replace(CODEX_ROOT_GUARD, '');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-shell-wsl-'));
 const preload = path.join(folder, 'preload.cjs');
 fs.writeFileSync(preload, `

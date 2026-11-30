@@ -2775,6 +2775,9 @@ async function runTests() {
 
   // hooks.json validation
   console.log('\nhooks.json Validation:');
+  const { ROUTES: LEGACY_ROUTES } = require('../../scripts/hooks/legacy-route');
+  const LAUNCHER_COMMAND = /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" (\S+)$/;
+  const routeOf = command => LEGACY_ROUTES[(String(command).match(LAUNCHER_COMMAND) || [])[1]] || {};
 
   if (
     test('hooks.json is valid JSON', () => {
@@ -2821,11 +2824,9 @@ async function runTests() {
 
       const preCommand = Array.isArray(preBash[0].hooks[0].command) ? preBash[0].hooks[0].command.join(' ') : preBash[0].hooks[0].command;
 
-      assert.ok(preCommand.includes('pre-bash-dispatcher.js'), 'PreToolUse Bash hook should use the pre dispatcher');
-      assert.ok(postEntries[0].hooks[0].command.includes('posttooluse-dispatcher.js'));
-      assert.ok(postEntries[0].hooks[0].command.endsWith('" sync'));
-      assert.ok(postEntries[1].hooks[0].command.includes('posttooluse-dispatcher.js'));
-      assert.ok(postEntries[1].hooks[0].command.endsWith('" async'));
+      assert.strictEqual(routeOf(preCommand).script, 'scripts/hooks/pre-bash-dispatcher.js', 'PreToolUse Bash hook should use the pre dispatcher');
+      assert.deepStrictEqual(routeOf(postEntries[0].hooks[0].command), { kind: 'direct', mode: 'sync' });
+      assert.deepStrictEqual(routeOf(postEntries[1].hooks[0].command), { kind: 'direct', mode: 'async' });
     })
   )
     passed++;
@@ -2878,7 +2879,7 @@ async function runTests() {
         'Configured command should preserve the PowerShell GateGuard hook ID'
       );
       assert.ok(
-        powerShellRoutes[0].hooks[0].command.includes('scripts/hooks/gateguard-fact-force.js'),
+        routeOf(powerShellRoutes[0].hooks[0].command).script === 'scripts/hooks/gateguard-fact-force.js',
         'PowerShell route should invoke GateGuard without Bash-only preflight hooks'
       );
       assert.ok(governanceRoute, 'PreToolUse governance route should exist');
@@ -2995,7 +2996,7 @@ async function runTests() {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
       const sessionEndHooks = hooks.hooks.SessionEnd.flatMap(entry => entry.hooks);
-      const markerHook = sessionEndHooks.find(hook => hook.command.includes('session-end-marker.js'));
+      const markerHook = sessionEndHooks.find(hook => routeOf(hook.command).script === 'scripts/hooks/session-end-marker.js');
 
       assert.ok(markerHook, 'SessionEnd should invoke session-end-marker.js');
       assert.strictEqual(markerHook.async, true, 'SessionEnd marker hook should run async during cleanup');
@@ -3023,7 +3024,7 @@ async function runTests() {
   else failed++;
 
   if (
-    test('inline hook bootstraps avoid escaped double quotes for Git Bash', () => {
+    test('hook commands avoid escaped double quotes for Git Bash', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
 
@@ -3031,9 +3032,7 @@ async function runTests() {
         for (const entry of hookArray) {
           for (const hook of entry.hooks) {
             const commandText = Array.isArray(hook.command) ? hook.command.join(' ') : hook.command;
-            if (typeof commandText === 'string' && commandText.startsWith('node -e ')) {
-              assert.ok(!commandText.includes('\\"'), `${eventName}/${entry.id || entry.matcher || 'hook'} should not ship escaped double quotes in node -e payload`);
-            }
+            assert.ok(!commandText.includes('\\"'), `${eventName}/${entry.id || entry.matcher || 'hook'} should not ship escaped double quotes`);
           }
         }
       }
@@ -3043,7 +3042,7 @@ async function runTests() {
   else failed++;
 
   if (
-    test('all hook commands use node or approved shell wrappers', () => {
+    test('all hook commands use the ecc-hook launcher, node or approved shell wrappers', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
 
@@ -3056,7 +3055,8 @@ async function runTests() {
               const isNode = commandStart === 'node' || (typeof commandStart === 'string' && commandStart.startsWith('node'));
               const isNpx = commandStart === 'npx' || (typeof commandStart === 'string' && commandStart.startsWith('npx '));
               const isSkillScript = commandText.includes('/skills/') && (/^(bash|sh)\s/.test(commandText) || commandText.includes('/skills/'));
-              assert.ok(isNode || isNpx || isSkillScript, `Hook command should use node or approved shell wrapper: ${commandText.substring(0, 100)}...`);
+              const isLauncher = LAUNCHER_COMMAND.test(commandText);
+              assert.ok(isLauncher || isNode || isNpx || isSkillScript, `Hook command should use node or approved shell wrapper: ${commandText.substring(0, 100)}...`);
             }
           }
         }
@@ -3071,7 +3071,7 @@ async function runTests() {
   else failed++;
 
   if (
-    test('SessionStart hook uses safe inline resolver without plugin-tree scanning', () => {
+    test('SessionStart hook uses the launcher without plugin-tree scanning', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
       const sessionStartHook = hooks.hooks.SessionStart?.[0]?.hooks?.[0];
@@ -3079,11 +3079,12 @@ async function runTests() {
       assert.ok(sessionStartHook, 'Should define a SessionStart hook');
       const commandText = sessionStartHook.command;
       assert.strictEqual(typeof sessionStartHook.command, 'string', 'SessionStart should use string command form for Claude Code compatibility');
-      assert.ok(commandText.includes('session-start-bootstrap.js'), 'SessionStart should delegate to the extracted bootstrap script');
-      assert.ok(commandText.includes('CLAUDE_PLUGIN_ROOT'), 'SessionStart should use CLAUDE_PLUGIN_ROOT');
-      assert.ok(!commandText.includes('${CLAUDE_PLUGIN_ROOT}'), 'SessionStart should not depend on raw shell placeholder expansion');
-      assert.ok(!commandText.includes('find '), 'Should not scan arbitrary plugin paths with find');
-      assert.ok(!commandText.includes('head -n 1'), 'Should not pick the first matching plugin path');
+      assert.strictEqual(commandText, '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" session:start');
+      assert.strictEqual(routeOf(commandText).script, 'scripts/hooks/session-start-bootstrap.js', 'SessionStart should delegate to the extracted bootstrap script');
+      const launcherSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'bin', 'ecc-hook'), 'utf8');
+      assert.ok(launcherSrc.includes('CLAUDE_PLUGIN_ROOT'), 'Launcher should export CLAUDE_PLUGIN_ROOT');
+      assert.ok(!launcherSrc.includes('find '), 'Should not scan arbitrary plugin paths with find');
+      assert.ok(!launcherSrc.includes('head -n 1'), 'Should not pick the first matching plugin path');
 
       // Verify the bootstrap script itself contains the expected logic
       const bootstrapPath = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'session-start-bootstrap.js');
@@ -3099,48 +3100,36 @@ async function runTests() {
     passed++;
   else failed++;
   if (
-    test('Stop and SessionEnd hooks use the safe inline resolver when plugin root may be unset', () => {
+    test('Stop and SessionEnd hooks route through the lifecycle bootstrap', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
       const stopHooks = (hooks.hooks.Stop || []).flatMap(entry => entry.hooks || []);
       const sessionEndHooks = (hooks.hooks.SessionEnd || []).flatMap(entry => entry.hooks || []);
 
       for (const hook of [...stopHooks, ...sessionEndHooks]) {
-        const commandText = Array.isArray(hook.command) ? hook.command.join(' ') : hook.command;
-        assert.ok(
-          (Array.isArray(hook.command) && hook.command[0] === 'node' && hook.command[1] === '-e') || (typeof hook.command === 'string' && hook.command.startsWith('node -e "')),
-          'Lifecycle hook should use inline node resolver'
-        );
-        assert.ok(commandText.includes('lifecycle-hook-bootstrap.js'), 'Lifecycle hook should resolve the shared lifecycle bootstrap');
-        assert.ok(commandText.includes('CLAUDE_PLUGIN_ROOT'), 'Lifecycle hook should consult CLAUDE_PLUGIN_ROOT');
-        assert.ok(commandText.includes("process.platform==='win32'"), 'Lifecycle hook should normalize Git Bash drive roots before loading the bootstrap');
-        assert.ok(!commandText.includes('${CLAUDE_PLUGIN_ROOT}'), 'Lifecycle hook should not depend on raw shell placeholder expansion');
-        assert.ok(commandText.includes('resolve-ecc-root'), 'Lifecycle hook should delegate to the committed resolver module');
-        assert.ok(!commandText.includes('find '), 'Lifecycle hook should not scan arbitrary plugin paths with find');
-        assert.ok(!commandText.includes('head -n 1'), 'Lifecycle hook should not pick the first matching plugin path');
+        assert.match(hook.command, LAUNCHER_COMMAND, 'Lifecycle hook should use the launcher');
+        const route = routeOf(hook.command);
+        assert.strictEqual(route.kind, 'lifecycle', 'Lifecycle hook should resolve the shared lifecycle bootstrap');
+        assert.ok(fs.existsSync(path.join(__dirname, '..', '..', route.script)), `Lifecycle script should exist: ${route.script}`);
+        assert.ok(Number.isSafeInteger(Number(route.budget)) && Number(route.budget) > 0, 'Lifecycle hook should carry a positive budget');
       }
     })
   )
     passed++;
   else failed++;
   if (
-    test('script references use the safe inline resolver or plugin bootstrap', () => {
+    test('every hook command maps to a launcher route with an existing script', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
 
       const checkHooks = hookArray => {
         for (const entry of hookArray) {
           for (const hook of entry.hooks) {
-            const commandText = Array.isArray(hook.command) ? hook.command.join(' ') : hook.command;
-            const commandStart = Array.isArray(hook.command) ? `${hook.command[0]} ${hook.command[1] || ''}`.trim() : hook.command;
-            if (hook.type === 'command' && commandText.includes('scripts/hooks/')) {
-              const usesInlineResolver = commandStart.startsWith('node -e') && commandText.includes('run-with-flags.js');
-              const usesPluginBootstrap = commandStart.startsWith('node -e') && commandText.includes('plugin-hook-bootstrap.js');
-              const usesDirectPostDispatcher = commandStart.startsWith('node -e') && commandText.includes('posttooluse-dispatcher.js') && commandText.includes('resolve-ecc-root');
-              const usesLifecycleBootstrap = commandStart.startsWith('node -e') && commandText.includes('lifecycle-hook-bootstrap.js') && commandText.includes('resolve-ecc-root');
-              assert.ok(!commandText.includes('${CLAUDE_PLUGIN_ROOT}'), `Script paths should not depend on raw shell placeholder expansion: ${commandText.substring(0, 80)}...`);
-              assert.ok(usesInlineResolver || usesPluginBootstrap || usesDirectPostDispatcher || usesLifecycleBootstrap, `Script paths should use a safe inline resolver or plugin bootstrap: ${commandText.substring(0, 80)}...`);
-            }
+            assert.match(hook.command, LAUNCHER_COMMAND, `Hook command should use the launcher: ${hook.command}`);
+            const route = routeOf(hook.command);
+            assert.ok(route.kind, `Launcher id should have a legacy route: ${hook.command}`);
+            const script = route.script || 'scripts/hooks/posttooluse-dispatcher.js';
+            assert.ok(fs.existsSync(path.join(__dirname, '..', '..', script)), `Route script should exist: ${script}`);
           }
         }
       };

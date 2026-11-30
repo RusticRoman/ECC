@@ -346,7 +346,7 @@ async function main() {
 // direct-entry case and that eval-bootstrap case. When imported for its
 // exports (tests), require.main is a real, different module, so main() stays
 // dormant.
-if (require.main === module || require.main === undefined) {
+function cli() {
   installHookWatchdog({ label: 'plugin hook bootstrap' });
   main().catch(error => {
     writeStderr(`[Hook] bootstrap failed: ${error.message}\n`);
@@ -354,7 +354,12 @@ if (require.main === module || require.main === undefined) {
   });
 }
 
+if (require.main === module || require.main === undefined) {
+  cli();
+}
+
 module.exports = {
+  cli,
   isRawPassthrough,
   main,
   normalizePluginRootForPlatform,

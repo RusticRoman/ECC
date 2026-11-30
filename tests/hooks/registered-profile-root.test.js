@@ -11,7 +11,7 @@ const repoRoot = path.resolve(__dirname, '../..');
 const hooks = JSON.parse(fs.readFileSync(path.join(repoRoot, 'hooks/hooks.json'), 'utf8')).hooks;
 const bashCommand = hooks.PreToolUse.find(group => group.matcher === 'Bash').hooks[0].command;
 const stopCommand = hooks.Stop.flatMap(group => group.hooks)
-  .find(hook => hook.command.includes('stop:check-console-log')).command;
+  .find(hook => hook.command.endsWith(' stop:check-console-log')).command;
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-registered-profile-'));
@@ -31,13 +31,21 @@ function fixture() {
   return { root, home, selected, env };
 }
 
+function installLauncher(selected) {
+  fs.cpSync(path.join(repoRoot, 'bin'), path.join(selected, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(selected, 'scripts', 'hooks'), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, 'scripts', 'hooks', 'legacy-route.js'), path.join(selected, 'scripts', 'hooks', 'legacy-route.js'));
+}
+
 function installRuntime(selected) {
+  fs.cpSync(path.join(repoRoot, 'bin'), path.join(selected, 'bin'), { recursive: true });
   fs.cpSync(path.join(repoRoot, 'scripts'), path.join(selected, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(selected, 'skills', 'continuous-learning-v2'), { recursive: true });
 }
 
 function run(command, item, overrides = {}) {
-  return spawnSync(command, {
+  const installed = overrides.CLAUDE_PLUGIN_ROOT ? command : command.replaceAll('${CLAUDE_PLUGIN_ROOT}', item.selected);
+  return spawnSync(installed, {
     shell: true, cwd: item.root, encoding: 'utf8', timeout: 10000,
     env: { ...item.env, ...overrides },
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'profile-root-test',
@@ -76,6 +84,7 @@ test('native plugin off option suppresses the actual selected-profile hook', () 
 test('missing selected runtime never borrows the default profile bootstrap', () => {
   const item = fixture();
   try {
+    installLauncher(item.selected);
     const result = run(stopCommand, item);
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stderr, /DEFAULT_PROFILE_LOADED/);

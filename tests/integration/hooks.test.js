@@ -981,9 +981,10 @@ async function runTests() {
       commandText.startsWith('sh "') ||
       commandText.startsWith('bash -lc ') ||
       commandText.startsWith('sh -c ');
+    const isLauncher = /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" \S+$/.test(commandText);
     assert.ok(
-      isNodeInline || isNodeScript || isShellWrapper,
-      `Async hook command should be runnable (node -e, node script, or shell wrapper), got: ${commandText.substring(0, 80)}`
+      isLauncher || isNodeInline || isNodeScript || isShellWrapper,
+      `Async hook command should be runnable (ecc-hook launcher, node -e, node script, or shell wrapper), got: ${commandText.substring(0, 80)}`
     );
   })) passed++; else failed++;
 
@@ -1013,6 +1014,7 @@ async function runTests() {
           const isShellScriptPath =
             (Array.isArray(command) && typeof command[0] === 'string' && command[0].endsWith('.sh')) ||
             commandText.endsWith('.sh');
+          const isLauncher = /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" \S+$/.test(commandText);
 
           if (isInline) {
             assert.ok(
@@ -1022,8 +1024,8 @@ async function runTests() {
           }
 
           assert.ok(
-            isInline || isFilePath || isNpx || isShellWrapper || isShellScriptPath,
-            `Hook command in ${hookType} should be node -e, node script, npx, or shell wrapper/script, got: ${commandText.substring(0, 80)}`
+            isLauncher || isInline || isFilePath || isNpx || isShellWrapper || isShellScriptPath,
+            `Hook command in ${hookType} should be the ecc-hook launcher, node -e, node script, npx, or shell wrapper/script, got: ${commandText.substring(0, 80)}`
           );
         }
       }
