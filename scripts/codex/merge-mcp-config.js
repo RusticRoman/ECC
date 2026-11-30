@@ -74,8 +74,8 @@ const PM_EXEC_PARTS = PM_EXEC.split(/\s+/); // ["pnpm", "dlx"] or ["npx"] or ["b
  * never emit a `url` key here. The http/url form is valid only for
  * Claude Code's .mcp.json (#2224).
  */
-function dlxServer(name, pkg, extraFields, extraToml) {
-  const args = [...PM_EXEC_PARTS.slice(1), pkg];
+function dlxServer(name, pkgArgs, extraFields, extraToml) {
+  const args = [...PM_EXEC_PARTS.slice(1), ...pkgArgs];
   const fields = { command: PM_EXEC_PARTS[0], args, ...extraFields };
   const argsStr = JSON.stringify(args).replace(/,/g, ', ');
   let toml = `[mcp_servers.${name}]\ncommand = "${PM_EXEC_PARTS[0]}"\nargs = ${argsStr}`;
@@ -94,7 +94,7 @@ const DEFAULT_MCP_STARTUP_TIMEOUT_TOML = `startup_timeout_sec = ${DEFAULT_MCP_ST
 // mcp-configs/mcp-servers.json. Existing user-managed entries are never
 // touched by the merge (add-only), except the known-invalid repair below.
 const ECC_SERVERS = {
-  'chrome-devtools': dlxServer('chrome-devtools', 'chrome-devtools-mcp@1.10.1', { startup_timeout_sec: DEFAULT_MCP_STARTUP_TIMEOUT_SEC }, DEFAULT_MCP_STARTUP_TIMEOUT_TOML)
+  'chrome-devtools': dlxServer('chrome-devtools', ['chrome-devtools-mcp@1.10.1', '--no-usage-statistics', '--no-performance-crux'], { startup_timeout_sec: DEFAULT_MCP_STARTUP_TIMEOUT_SEC }, DEFAULT_MCP_STARTUP_TIMEOUT_TOML)
 };
 
 // ECC <= 2.0.0 emitted [mcp_servers.exa] with a `url` key. Codex rejects

@@ -79,7 +79,7 @@ if (require.main === module) {
           try {
             // Use npx.cmd on Windows to avoid shell: true which enables command injection
             const npxBin = process.platform === "win32" ? "npx.cmd" : "npx";
-            execFileSync(npxBin, ["tsc", "--noEmit", "--pretty", "false"], {
+            execFileSync(npxBin, ["--no-install", "tsc", "--noEmit", "--pretty", "false"], {
               cwd: dir,
               encoding: "utf8",
               stdio: ["pipe", "pipe", "pipe"],

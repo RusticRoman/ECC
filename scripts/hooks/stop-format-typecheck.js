@@ -145,7 +145,7 @@ function diagnosticMatchesFile(line, paths) {
 function typecheckBatch(tsConfigDir, editedFiles, timeoutMs) {
   const isWin = process.platform === 'win32';
   const npxBin = isWin ? 'npx.cmd' : 'npx';
-  const args = ['tsc', '--noEmit', '--pretty', 'false'];
+  const args = ['--no-install', 'tsc', '--noEmit', '--pretty', 'false'];
   const opts = { cwd: tsConfigDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: timeoutMs };
 
   let stdout = '';

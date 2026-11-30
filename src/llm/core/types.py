@@ -19,7 +19,6 @@ class ProviderType(str, Enum):
     OPENAI = "openai"
     OLLAMA = "ollama"
     ASTRAFLOW = "astraflow"
-    ASTRAFLOW_CN = "astraflow_cn"
     ATLAS = "atlas"
     MINIMAX = "minimax"
 

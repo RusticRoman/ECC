@@ -34,7 +34,7 @@ function invokeHook(name, root, input, options = {}) {
   let diagnostics = '';
   const execute = (bin, args, spawnOptions) => {
     calls.push({ bin, args: Array.from(args), cwd: spawnOptions.cwd });
-    if (args[0] === 'tsc') {
+    if (args.includes('tsc')) {
       const stdout = extensions.map(extension => `source.${extension}(1,1): error TS2322: Module diagnostic`).join('\n');
       throw Object.assign(new Error('Type check failed'), { stdout, stderr: '' });
     }
@@ -100,7 +100,7 @@ function assertBatchCalls({ calls, diagnostics }, files, platform = process.plat
   // shell-sensitive characters, including spaces in the host's temp directory.
   const skipsFormatting = platform === 'win32' && files.some(file => /[&|<>^%!\s()]/.test(file));
   const expected = skipsFormatting ? [] : [['--write', ...files]];
-  expected.push(['tsc', '--noEmit', '--pretty', 'false']);
+  expected.push(['--no-install', 'tsc', '--noEmit', '--pretty', 'false']);
   assert.deepStrictEqual(calls.map(call => call.args), expected);
   if (skipsFormatting) assert.ok(diagnostics.includes('unsafe path chars'));
 }

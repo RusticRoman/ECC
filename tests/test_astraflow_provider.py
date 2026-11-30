@@ -10,8 +10,6 @@ from llm.core.types import (
 )
 from llm.providers.astraflow import (
     ASTRAFLOW_BASE_URL,
-    ASTRAFLOW_CN_BASE_URL,
-    AstraflowCNProvider,
     AstraflowProvider,
 )
 
@@ -63,21 +61,6 @@ def test_astraflow_provider_defaults_to_global_umodelverse_endpoint(monkeypatch)
     assert provider.base_url == ASTRAFLOW_BASE_URL
     assert provider.get_default_model() == "gpt-4o-mini"
     assert provider.validate_config() is False
-
-
-def test_astraflow_cn_provider_uses_cn_endpoint_and_model_fallback(monkeypatch):
-    monkeypatch.setenv("ASTRAFLOW_API_KEY", "global-key")
-    monkeypatch.setenv("ASTRAFLOW_MODEL", "deepseek-ai/DeepSeek-V3-0324")
-    monkeypatch.setenv("ASTRAFLOW_CN_API_KEY", "cn-key")
-    monkeypatch.delenv("ASTRAFLOW_CN_MODEL", raising=False)
-    monkeypatch.delenv("ASTRAFLOW_CN_BASE_URL", raising=False)
-
-    provider = AstraflowCNProvider()
-
-    assert provider.provider_type == ProviderType.ASTRAFLOW_CN
-    assert provider.base_url == ASTRAFLOW_CN_BASE_URL
-    assert provider.get_default_model() == "deepseek-ai/DeepSeek-V3-0324"
-    assert provider.validate_config() is True
 
 
 def test_astraflow_provider_generates_openai_compatible_chat_completion():

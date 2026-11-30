@@ -1,4 +1,4 @@
-"""Astraflow/UModelVerse OpenAI-compatible provider adapters."""
+"""Astraflow/UModelVerse OpenAI-compatible provider adapter."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from llm.providers.model_config import read_model_env
 from llm.providers.openai_compat import to_openai_message_param
 
 ASTRAFLOW_BASE_URL = "https://api.umodelverse.ai/v1"
-ASTRAFLOW_CN_BASE_URL = "https://api.modelverse.cn/v1"
 DEFAULT_ASTRAFLOW_MODEL = "gpt-4o-mini"
 
 
@@ -38,13 +37,14 @@ def _parse_tool_arguments(raw_arguments: str | None) -> dict[str, Any]:
     return {"value": arguments}
 
 
-class _AstraflowBaseProvider(LLMProvider):
-    provider_type: ProviderType
-    api_key_env: str
-    base_url_env: str
-    model_env: str
-    fallback_model_env: str | None = None
-    default_base_url: str
+class AstraflowProvider(LLMProvider):
+    """UModelVerse global endpoint using OpenAI-compatible chat completions."""
+
+    provider_type = ProviderType.ASTRAFLOW
+    api_key_env = "ASTRAFLOW_API_KEY"
+    base_url_env = "ASTRAFLOW_BASE_URL"
+    model_env = "ASTRAFLOW_MODEL"
+    default_base_url = ASTRAFLOW_BASE_URL
     default_model = DEFAULT_ASTRAFLOW_MODEL
 
     def __init__(
@@ -56,8 +56,7 @@ class _AstraflowBaseProvider(LLMProvider):
         self.api_key = api_key or os.environ.get(self.api_key_env) or ""
         self.base_url = base_url or os.environ.get(self.base_url_env, self.default_base_url)
         env_model = read_model_env(self.model_env)
-        fallback_model = read_model_env(self.fallback_model_env) if self.fallback_model_env else None
-        self.default_model = default_model or env_model or fallback_model or DEFAULT_ASTRAFLOW_MODEL
+        self.default_model = default_model or env_model or DEFAULT_ASTRAFLOW_MODEL
         self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, _enforce_credentials=False)
         self._models = [
             ModelInfo(
@@ -131,24 +130,3 @@ class _AstraflowBaseProvider(LLMProvider):
 
     def get_default_model(self) -> str:
         return self.default_model
-
-
-class AstraflowProvider(_AstraflowBaseProvider):
-    """UModelVerse global endpoint using OpenAI-compatible chat completions."""
-
-    provider_type = ProviderType.ASTRAFLOW
-    api_key_env = "ASTRAFLOW_API_KEY"
-    base_url_env = "ASTRAFLOW_BASE_URL"
-    model_env = "ASTRAFLOW_MODEL"
-    default_base_url = ASTRAFLOW_BASE_URL
-
-
-class AstraflowCNProvider(_AstraflowBaseProvider):
-    """UModelVerse China endpoint using OpenAI-compatible chat completions."""
-
-    provider_type = ProviderType.ASTRAFLOW_CN
-    api_key_env = "ASTRAFLOW_CN_API_KEY"
-    base_url_env = "ASTRAFLOW_CN_BASE_URL"
-    model_env = "ASTRAFLOW_CN_MODEL"
-    fallback_model_env = "ASTRAFLOW_MODEL"
-    default_base_url = ASTRAFLOW_CN_BASE_URL
