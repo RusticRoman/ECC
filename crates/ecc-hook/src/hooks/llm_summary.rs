@@ -8,10 +8,11 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::hooks::session_common::{
-    is_safe_integer, js_number, js_parse_int, js_trim, read_file, utf16_len, utf16_prefix,
-    utf16_suffix,
+use crate::common::fs::read_file;
+use crate::common::js::{
+    js_parse_int, js_trim, string_to_number, utf16_len, utf16_prefix, utf16_suffix,
 };
+use crate::hooks::session_common::is_safe_integer;
 use crate::node_fallback::run_command;
 use crate::watchdog;
 use crate::Env;
@@ -192,7 +193,7 @@ fn known_family_match(model: &str, family: &str) -> bool {
 }
 
 fn positive_safe_int(env: &Env, key: &str) -> Option<f64> {
-    let value = js_number(env.get(key).map_or("", String::as_str));
+    let value = string_to_number(env.get(key).map_or("", String::as_str));
     (is_safe_integer(value) && value > 0.0).then_some(value)
 }
 
@@ -238,7 +239,7 @@ pub fn llm_timeout_ms(deadline: Option<&str>, now: u64) -> Result<u64, &'static 
     let Some(raw) = deadline else {
         return Ok(LLM_TIMEOUT_MS as u64);
     };
-    let deadline = js_number(raw);
+    let deadline = string_to_number(raw);
     if !is_safe_integer(deadline) || deadline <= 0.0 {
         return Err("invalid lifecycle deadline");
     }

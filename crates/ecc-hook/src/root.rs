@@ -59,7 +59,7 @@ pub fn home_dir(env: &Env) -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-fn os_home(env: &Env) -> PathBuf {
+pub fn os_home(env: &Env) -> PathBuf {
     env.get("HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

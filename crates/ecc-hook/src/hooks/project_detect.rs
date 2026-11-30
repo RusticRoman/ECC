@@ -5,6 +5,9 @@ use std::path::Path;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::common::js::is_js_space;
+use crate::flags::js_truthy;
+
 const LANGUAGE_RULES: &[(&str, &[&str], &[&str])] = &[
     (
         "python",
@@ -191,18 +194,8 @@ fn json_deps(dir: &Path, file: &str, keys: &[&str]) -> Vec<String> {
         return Vec::new();
     }
     keys.iter()
-        .flat_map(|k| json_keys(value.get(*k).filter(|v| truthy(v))))
+        .flat_map(|k| json_keys(value.get(*k).filter(|v| js_truthy(v))))
         .collect()
-}
-
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
 }
 
 fn dep_name(line: &str) -> String {
@@ -325,10 +318,6 @@ fn dependency_key(chars: &[char], index: usize) -> Option<usize> {
         i += 1;
     }
     (chars.get(i) == Some(&'[')).then_some(i + 1)
-}
-
-fn is_js_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
 }
 
 fn toml_dependency_array(content: &str) -> Vec<String> {

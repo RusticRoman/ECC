@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::common::js::{js_trim, utf16_prefix};
 use crate::node_fallback::{run_command, NodeOutcome};
 use crate::output::write_stderr_line;
 use crate::{Env, HookCtx, HookResult};
@@ -90,23 +91,6 @@ fn notify_windows(pwsh: &str, title: &str, body: &str) -> Result<(), String> {
         return Err(exit_text(&outcome));
     }
     Err(message)
-}
-
-fn utf16_prefix(text: &str, units: usize) -> String {
-    let mut out = String::new();
-    let mut used = 0;
-    for c in text.chars() {
-        if used + c.len_utf16() > units {
-            break;
-        }
-        used += c.len_utf16();
-        out.push(c);
-    }
-    out
-}
-
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}')
 }
 
 pub fn extract_summary(message: Option<&Value>) -> String {

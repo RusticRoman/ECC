@@ -78,9 +78,12 @@ the repo only and runs no tests.
 
 ## Follow-up from parallel ports
 
-- 2d (medium): merge duplicate modules written by parallel agents: `hooks/observer.rs` and
-  `hooks/observer_sessions.rs` (homunculus dir, project id, remote normalization), Node error
-  text helpers in `observer.rs` and `js_json.rs`, plus anything task 2b adds. Shared code moves
-  to `crates/ecc-hook/src/common/`. Later briefs must reuse these modules.
+- 2d (medium, done): duplicated helpers merged into `crates/ecc-hook/src/common/`: `fs`
+  (ensure_dir, read_file, realpath_or, node_tmpdir), `git` (git, repo_identity, project_name),
+  `js` (Json, JsError, js_trim, is_js_space, sha256_hex, utf16_*, js_parse_int,
+  string_to_number), `project` (homunculus_dir, resolve_project_context, alias_contexts),
+  `session` (sanitize_session_id, hook_session_id), `time` (date_parse, now_ms, mtime_ms,
+  iso_now). `hooks/observer.rs` and `hooks/js_json.rs` are gone. Later briefs must reuse these
+  modules instead of adding hook-local copies.
 - 2e (medium): retarget Cursor, Codex, Qoder, Pi, memory-persistence, OpenCode, config-health
   and harness-audit references to `bin/ecc-hook`, then delete the kept JS entry files.

@@ -4,14 +4,17 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::common::fs::{ensure_dir, read_file};
+use crate::common::git::{git, project_name, repo_identity};
+use crate::common::js::{js_parse_int, js_trim, utf16_prefix, utf16_suffix};
+use crate::common::session::sanitize_session_id;
+use crate::flags::strip_ansi;
 use crate::hooks::llm_summary::{
     context_remaining_pct, context_threshold, generate_session_summary, is_classifier_notice,
 };
 use crate::hooks::session_common::{
-    base_name, date_string, ensure_dir, git, js_parse_int, js_text, js_trim, lifecycle_env,
-    local_now, log, project_name, read_file, realpath_or, replace_summary_block,
-    sanitize_session_id, sessions_dir, strip_ansi, time_string, utf16_prefix, utf16_suffix,
-    write_file, SUMMARY_END_MARKER, SUMMARY_START_MARKER,
+    base_name, date_string, js_text, local_now, log, replace_summary_block, run_lifecycle,
+    sessions_dir, time_string, write_file, SUMMARY_END_MARKER, SUMMARY_START_MARKER,
 };
 use crate::root;
 use crate::{Env, HookCtx, HookResult};
@@ -201,7 +204,7 @@ fn session_id_short(env: &Env) -> String {
             return sanitized;
         }
     }
-    project_name(env)
+    project_name(None, env)
         .and_then(|name| sanitize_session_id(&name))
         .or_else(|| sanitize_session_id("default"))
         .unwrap_or_else(|| "default".to_string())
@@ -219,20 +222,11 @@ fn session_short_id(transcript: Option<&str>, env: &Env) -> String {
     derived.unwrap_or_else(|| session_id_short(env))
 }
 
-fn repo_identity(cwd: &Path, env: &Env) -> Option<String> {
-    let output = git(&["rev-parse", "--git-common-dir"], Some(cwd), env)?;
-    if output.is_empty() {
-        return None;
-    }
-    let common = root::resolve(cwd, Path::new(&output));
-    Some(realpath_or(&common.display().to_string()))
-}
-
 fn session_metadata(env: &Env) -> Metadata {
     let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"], None, env);
     let cwd = root::cwd();
     Metadata {
-        project: project_name(env).unwrap_or_else(|| "unknown".to_string()),
+        project: project_name(None, env).unwrap_or_else(|| "unknown".to_string()),
         branch: branch.unwrap_or_else(|| "unknown".to_string()),
         worktree: cwd.display().to_string(),
         repo: repo_identity(&cwd, env),
@@ -439,11 +433,5 @@ fn main(ctx: &HookCtx, env: &Env) -> Result<(), String> {
 }
 
 pub fn run(ctx: &HookCtx) -> HookResult {
-    let Some(env) = lifecycle_env(ctx) else {
-        return HookResult::Empty;
-    };
-    if let Err(message) = main(ctx, &env) {
-        log(&format!("[SessionEnd] Error: {message}"));
-    }
-    HookResult::Empty
+    run_lifecycle(ctx, "SessionEnd", main)
 }

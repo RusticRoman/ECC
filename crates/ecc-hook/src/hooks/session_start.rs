@@ -3,13 +3,19 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use serde_json::Value;
 
-use super::observer::{self, ProjectContext};
+use super::observer_sessions::write_session_lease;
 use super::project_detect::{self, ext_name};
+use crate::common::fs::{ensure_dir, read_file, realpath_or};
+use crate::common::git::{project_name, repo_identity};
+use crate::common::js::{js_parse_int, js_trim, utf16_len, utf16_prefix, JsError};
+use crate::common::project::{homunculus_dir, resolve_project_context, ProjectContext};
+use crate::common::session::{hook_session_id, sanitize_session_id};
+use crate::common::time::{date_parse, mtime_ms, now_ms};
+use crate::flags::js_truthy;
 use crate::output::{write_stderr, write_stderr_line};
 use crate::{root, Env, HookCtx, HookResult};
 
@@ -28,39 +34,6 @@ fn log(message: &str) {
     write_stderr_line(message);
 }
 
-fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-fn utf16_prefix(s: &str, units: usize) -> String {
-    let mut count = 0;
-    let mut out = String::new();
-    for c in s.chars() {
-        count += c.len_utf16();
-        if count > units {
-            break;
-        }
-        out.push(c);
-    }
-    out
-}
-
-fn js_parse_int(raw: &str) -> Option<i64> {
-    let s = raw.trim_start();
-    let (sign, digits) = match s.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, s.strip_prefix('+').unwrap_or(s)),
-    };
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits.len());
-    digits[..end]
-        .parse::<i64>()
-        .ok()
-        .map(|v| sign * v)
-        .or_else(|| (end > 0).then_some(i64::MAX * sign))
-}
-
 fn js_parse_float(raw: &str) -> f64 {
     let re = Regex::new(r"^[+-]?(?:Infinity|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)")
         .expect("regex");
@@ -75,12 +48,12 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
         .then_with(|| b.cmp(a))
 }
 
-fn env_value<'a>(env: &'a Env, key: &str) -> Option<&'a str> {
-    env.get(key).map(String::as_str).filter(|v| !v.is_empty())
-}
-
 fn retention_days(env: &Env) -> Option<i64> {
-    let Some(raw) = env_value(env, "ECC_SESSION_RETENTION_DAYS") else {
+    let Some(raw) = env
+        .get("ECC_SESSION_RETENTION_DAYS")
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+    else {
         return Some(30);
     };
     let normalized = raw.trim().to_lowercase();
@@ -99,14 +72,20 @@ fn context_disabled(env: &Env) -> bool {
 }
 
 fn max_context_chars(env: &Env) -> i64 {
-    env_value(env, "ECC_SESSION_START_MAX_CHARS")
+    env.get("ECC_SESSION_START_MAX_CHARS")
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
         .and_then(js_parse_int)
         .filter(|v| *v >= 0)
         .unwrap_or(8000)
 }
 
 fn confidence_threshold(env: &Env) -> f64 {
-    let Some(raw) = env_value(env, "ECC_INSTINCT_CONFIDENCE_THRESHOLD") else {
+    let Some(raw) = env
+        .get("ECC_INSTINCT_CONFIDENCE_THRESHOLD")
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+    else {
         return 0.7;
     };
     let normalized = raw.trim();
@@ -124,7 +103,11 @@ fn confidence_threshold(env: &Env) -> f64 {
 }
 
 fn max_instincts(env: &Env) -> usize {
-    let Some(raw) = env_value(env, "ECC_MAX_INJECTED_INSTINCTS") else {
+    let Some(raw) = env
+        .get("ECC_MAX_INJECTED_INSTINCTS")
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+    else {
         return 6;
     };
     let normalized = raw.trim();
@@ -196,25 +179,8 @@ fn limit_context(context: &str, max_chars: usize) -> String {
     utf16_prefix(&joined, max_chars)
 }
 
-fn now_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64() * 1000.0)
-        .unwrap_or(0.0)
-}
-
-fn mtime_ms(meta: &fs::Metadata) -> f64 {
-    meta.mtime() as f64 * 1000.0 + meta.mtime_nsec() as f64 / 1_000_000.0
-}
-
 fn age_days(mtime: f64) -> f64 {
     (now_ms() - mtime) / 86_400_000.0
-}
-
-fn read_file(path: &Path) -> Option<String> {
-    fs::read(path)
-        .ok()
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 struct Found {
@@ -298,7 +264,7 @@ fn prune_expired_sessions(dirs: &[PathBuf], retention: i64) -> usize {
                 Err(e) => log(&format!(
                     "[SessionStart] Warning: failed to prune expired session {}: {}",
                     full.display(),
-                    observer::node_error(&e, "rm", &full)
+                    JsError::io(&e, "rm", &full).message
                 )),
             }
         }
@@ -356,27 +322,6 @@ fn dedupe_recent_sessions(dirs: &[PathBuf]) -> Vec<Session> {
     sessions
 }
 
-fn normalize_path(p: &str) -> String {
-    fs::canonicalize(p)
-        .map(|r| r.display().to_string())
-        .unwrap_or_else(|_| p.to_string())
-}
-
-fn repo_identity(dir: &Path) -> Option<String> {
-    let target = root::resolve(&root::cwd(), dir);
-    let out = observer::git_output(&["rev-parse", "--git-common-dir"], &target)?;
-    if out.is_empty() {
-        return None;
-    }
-    let common = root::resolve(&target, Path::new(&out));
-    Some(
-        fs::canonicalize(&common)
-            .unwrap_or(common)
-            .display()
-            .to_string(),
-    )
-}
-
 fn normalize_repo_path(p: &str) -> String {
     let resolved =
         fs::canonicalize(p).unwrap_or_else(|_| root::resolve(&root::cwd(), Path::new(p)));
@@ -401,18 +346,6 @@ fn same_repo_identity(a: &str, b: &str) -> bool {
     }
 }
 
-fn project_name(cwd: &Path) -> String {
-    let base = |p: &Path| {
-        p.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
-    match observer::git_output(&["rev-parse", "--show-toplevel"], cwd) {
-        Some(top) if !base(Path::new(&top)).is_empty() => base(Path::new(&top)),
-        _ => base(cwd),
-    }
-}
-
 fn field(content: &str, name: &str) -> String {
     Regex::new(&format!(r"(?mR)\*\*{name}:\*\*\s*(.+)$"))
         .expect("regex")
@@ -425,9 +358,10 @@ fn select_matching_session(
     sessions: Vec<Session>,
     cwd: &Path,
     current_project: &str,
+    env: &Env,
 ) -> Option<(Session, String, &'static str)> {
-    let normalized_cwd = normalize_path(&cwd.display().to_string());
-    let current_repo = repo_identity(cwd);
+    let normalized_cwd = realpath_or(&cwd.display().to_string());
+    let current_repo = repo_identity(cwd, env);
     let mut repo_by_worktree: HashMap<String, Option<String>> = HashMap::new();
     let mut repo_match: Option<(Session, String)> = None;
     let mut project_match: Option<(Session, String)> = None;
@@ -439,7 +373,7 @@ fn select_matching_session(
         readable += 1;
         let worktree = field(&content, "Worktree");
         let repo = field(&content, "Repo");
-        if !worktree.is_empty() && normalize_path(&worktree) == normalized_cwd {
+        if !worktree.is_empty() && realpath_or(&worktree) == normalized_cwd {
             return Some((session, content, "worktree"));
         }
         let mut repo_hit = false;
@@ -448,7 +382,7 @@ fn select_matching_session(
                 let session_repo = if repo.is_empty() {
                     repo_by_worktree
                         .entry(worktree.clone())
-                        .or_insert_with(|| repo_identity(Path::new(&worktree)))
+                        .or_insert_with(|| repo_identity(Path::new(&worktree), env))
                         .clone()
                         .unwrap_or_default()
                 } else {
@@ -557,7 +491,7 @@ fn read_instincts_from_dir(dir: &Path, project: bool) -> Result<Vec<Instinct>, S
     if !dir.exists() {
         return Ok(Vec::new());
     }
-    let entries = fs::read_dir(dir).map_err(|e| observer::node_error(&e, "scandir", dir))?;
+    let entries = fs::read_dir(dir).map_err(|e| JsError::io(&e, "scandir", dir).message)?;
     let pattern = Regex::new(r"(?i)\.(ya?ml|md)$").expect("regex");
     let mut names: Vec<String> = entries
         .flatten()
@@ -577,7 +511,7 @@ fn read_instincts_from_dir(dir: &Path, project: bool) -> Result<Vec<Instinct>, S
             Err(e) => log(&format!(
                 "[SessionStart] Warning: failed to parse instinct file {}: {}",
                 path.display(),
-                observer::node_error(&e, "open", &path)
+                JsError::io(&e, "open", &path).message
             )),
         }
     }
@@ -710,7 +644,7 @@ fn summarize_active_instincts(
     env: &Env,
     cwd: &Path,
 ) -> Result<String, String> {
-    let homunculus = observer::homunculus_dir(env);
+    let homunculus = homunculus_dir(env);
     let mut dirs: Vec<(PathBuf, bool)> = Vec::new();
     if !context.is_global {
         dirs.push((context.project_dir.join("instincts").join("personal"), true));
@@ -974,22 +908,12 @@ fn summarize_learned_skills(files: &[Found]) -> String {
     lines.join("\n")
 }
 
-fn js_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
-
 fn list_aliases(agent_data: &Path) -> Result<Vec<String>, String> {
     let path = agent_data.join("session-aliases.json");
     let content = match fs::read(&path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(observer::node_error(&e, "read", &path)),
+        Err(e) => return Err(JsError::io(&e, "read", &path).message),
     };
     if content.is_empty() {
         return Ok(Vec::new());
@@ -1018,7 +942,7 @@ fn list_aliases(agent_data: &Path) -> Result<Vec<String>, String> {
             .into_iter()
             .flatten()
             .find(|v| js_truthy(v))
-            .map(observer::js_date_parse)
+            .map(alias_stamp)
             .unwrap_or(0.0);
         entries.push((name.clone(), if stamp.is_nan() { 0.0 } else { stamp }));
     }
@@ -1074,18 +998,17 @@ fn session_start(ctx: &HookCtx) -> Result<String, String> {
     let cwd = root::cwd();
     let agent_data = root::resolve_agent_data_home(env, &mut String::new());
     let sessions_dir = agent_data.join("session-data");
-    let search_dirs =
-        observer::unique_paths(vec![sessions_dir.clone(), agent_data.join("sessions")]);
+    let search_dirs = unique_paths(vec![sessions_dir.clone(), agent_data.join("sessions")]);
     let learned_dir = agent_data.join("skills").join("learned");
     let mut parts: Vec<String> = Vec::new();
-    let context = observer::resolve_project_context(env, &cwd)?;
+    let context = resolve_project_context(env, &cwd).map_err(|e| e.message)?;
     let max_chars = max_context_chars(env);
     let disabled = context_disabled(env);
     let inject = !disabled && max_chars != 0;
     let mode = session_start_mode(ctx.raw);
 
-    observer::ensure_dir(&sessions_dir)?;
-    observer::ensure_dir(&learned_dir)?;
+    ensure_dir(&sessions_dir)?;
+    ensure_dir(&learned_dir)?;
 
     match retention_days(env) {
         None => log("[SessionStart] Pruning disabled via ECC_SESSION_RETENTION_DAYS"),
@@ -1099,11 +1022,10 @@ fn session_start(ctx: &HookCtx) -> Result<String, String> {
         }
     }
 
-    let session_id =
-        observer::sanitize_session_id(&observer::resolve_hook_session_id(ctx.raw, env));
+    let session_id = sanitize_session_id(&hook_session_id(ctx.raw, env));
     match session_id {
         Some(id) => {
-            observer::write_session_lease(&context, &id, &cwd)?;
+            write_session_lease(&context, &id, &cwd)?;
             log(&format!(
                 "[SessionStart] Registered observer lease for {id}"
             ));
@@ -1143,8 +1065,8 @@ fn session_start(ctx: &HookCtx) -> Result<String, String> {
                     "[SessionStart] Found {} recent session(s)",
                     recent.len()
                 ));
-                let project = project_name(&cwd);
-                match select_matching_session(recent, &cwd, &project) {
+                let project = project_name(Some(&cwd), env).unwrap_or_default();
+                match select_matching_session(recent, &cwd, &project, env) {
                     Some((session, content, reason)) => {
                         log(&format!(
                             "[SessionStart] Selected: {} (match: {reason})",
@@ -1238,5 +1160,22 @@ pub fn run(ctx: &HookCtx) -> HookResult {
             log(&format!("[SessionStart] Error: {message}"));
             HookResult::Empty
         }
+    }
+}
+
+fn unique_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    paths
+        .into_iter()
+        .filter(|p| seen.insert(p.clone()))
+        .collect()
+}
+
+fn alias_stamp(value: &Value) -> f64 {
+    match value {
+        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        Value::Bool(b) => f64::from(u8::from(*b)),
+        Value::String(s) => date_parse(js_trim(s)).unwrap_or(f64::NAN),
+        _ => f64::NAN,
     }
 }

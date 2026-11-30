@@ -3,10 +3,9 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::hooks::js_json::{
-    date_parse, js_number, mtime_ms, node_tmpdir, now_ms, read_text_lossy, sha256_hex, JsError,
-    Json,
-};
+use crate::common::fs::{node_tmpdir, read_text_lossy};
+use crate::common::js::{js_number, sha256_hex, JsError, Json};
+use crate::common::time::{date_parse, mtime_ms, now_ms};
 use crate::output::write_stderr;
 use crate::root;
 use crate::Env;
@@ -212,7 +211,7 @@ struct LineScan<'a> {
 impl LineScan<'_> {
     fn process(&mut self, line: &[u8], committed: bool) {
         let text = String::from_utf8_lossy(line);
-        if crate::hooks::js_json::js_trim(&text).is_empty() {
+        if crate::common::js::js_trim(&text).is_empty() {
             return;
         }
         let Some(row) = Json::parse(&text) else {

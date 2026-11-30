@@ -1,3 +1,4 @@
+pub mod common;
 pub mod dispatch;
 pub mod flags;
 pub mod hooks;

@@ -4,11 +4,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::common::fs::{ensure_dir, read_file, realpath_or};
+use crate::common::git::project_name;
+use crate::common::js::js_trim;
 use crate::hooks::llm_summary::generate_session_summary;
 use crate::hooks::session_common::{
-    append_file, datetime_string, ensure_dir, find_session_files, js_trim, lifecycle_env,
-    local_now, log, project_name, read_file, realpath_or, replace_summary_block, sessions_dir,
-    time_string, write_file, SUMMARY_END_MARKER, SUMMARY_START_MARKER,
+    append_file, datetime_string, find_session_files, local_now, log, replace_summary_block,
+    run_lifecycle, sessions_dir, time_string, write_file, SUMMARY_END_MARKER, SUMMARY_START_MARKER,
 };
 use crate::root;
 use crate::{Env, HookCtx, HookResult};
@@ -82,7 +84,7 @@ fn main(ctx: &HookCtx, env: &Env) -> Result<(), String> {
         return Ok(());
     }
     let cwd = root::cwd().display().to_string();
-    let project = project_name(env);
+    let project = project_name(None, env);
     let Some(active) = select_active_session_path(&sessions, &cwd, project.as_deref(), read_file)
     else {
         log("[PreCompact] No session matches the current worktree; skipping annotation");
@@ -119,11 +121,5 @@ fn main(ctx: &HookCtx, env: &Env) -> Result<(), String> {
 }
 
 pub fn run(ctx: &HookCtx) -> HookResult {
-    let Some(env) = lifecycle_env(ctx) else {
-        return HookResult::Empty;
-    };
-    if let Err(message) = main(ctx, &env) {
-        log(&format!("[PreCompact] Error: {message}"));
-    }
-    HookResult::Empty
+    run_lifecycle(ctx, "PreCompact", main)
 }

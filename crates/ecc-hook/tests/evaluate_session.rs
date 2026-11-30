@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ecc_hook::hooks::session_common::sha256_hex;
+use ecc_hook::common::js::sha256_hex;
 use serde_json::{json, Value};
 
 static RUNS: AtomicUsize = AtomicUsize::new(0);
