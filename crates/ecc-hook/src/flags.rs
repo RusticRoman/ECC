@@ -237,3 +237,7 @@ pub fn is_hook_enabled(hook_id: &str, profiles: Option<&str>, env: &Env) -> bool
     }
     gate.enabled
 }
+
+pub fn strip_ansi(value: &str) -> String {
+    ANSI.replace_all(value, "").into_owned()
+}

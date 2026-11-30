@@ -24,7 +24,6 @@ const ROUTES = {
   'prompt:hookify-runtime': flags('prompt:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
   'user-prompt:context-gate': flags('user-prompt:context-gate', 'scripts/hooks/context-gate.js'),
   'pre:compact': flags('pre:compact', 'scripts/hooks/pre-compact.js'),
-  'session:start': { kind: 'bootstrap', script: 'scripts/hooks/session-start-bootstrap.js' },
   'session-start:plan-canvas-sessions': flags('session-start:plan-canvas-sessions', 'scripts/hooks/plan-canvas-sessions.js'),
   'post:dispatcher:sync': { kind: 'direct', mode: 'sync' },
   'post:dispatcher:async': { kind: 'direct', mode: 'async' },

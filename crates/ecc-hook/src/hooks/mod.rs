@@ -2,5 +2,8 @@ pub mod cost_snapshot;
 pub mod cost_tracker;
 pub mod desktop_notify;
 pub mod js_json;
+pub mod observer;
 pub mod observer_sessions;
+pub mod project_detect;
 pub mod session_end_marker;
+pub mod session_start;
