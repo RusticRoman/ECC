@@ -550,6 +550,46 @@ if (
   passed++;
 else failed++;
 
+for (const inherited of ['', String(Date.now() + 300000), '1']) {
+  if (
+    test(`direct legacy runner bounds the deadline ${inherited || '(unset)'}`, () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-runner-budget-'));
+      try {
+        fs.writeFileSync(path.join(home, 'legacy.js'), "process.stdout.write(JSON.stringify({deadline:Number(process.env.ECC_HOOK_DEADLINE_MS),now:Date.now()}));\n");
+        const res = spawnSync(process.execPath, [runner, 'session:stop:session-end', 'legacy.js', 'standard'], {
+          input: '{}',
+          encoding: 'utf8',
+          timeout: 5000,
+          env: {
+            ...process.env,
+            HOME: home,
+            USERPROFILE: home,
+            CLAUDE_PLUGIN_ROOT: home,
+            ECC_HOOK_PROFILE: 'standard',
+            ECC_DISABLED_HOOKS: '',
+            ECC_DRY_RUN: '0',
+            ECC_HOOKS_ENABLED: 'true',
+            ECC_HOOK_DEADLINE_MS: inherited
+          }
+        });
+        assert.strictEqual(res.status, 0, res.stderr);
+        if (inherited === '1') {
+          assert.strictEqual(res.stdout, '');
+          assert.match(res.stderr, /time budget exhausted/);
+        } else {
+          const result = JSON.parse(res.stdout);
+          assert.ok(result.deadline > result.now);
+          assert.ok(result.deadline - result.now <= 30000, 'Inherited far-future deadlines must not extend the runner budget');
+        }
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    })
+  )
+    passed++;
+  else failed++;
+}
+
 fs.rmSync(pluginRoot, { recursive: true, force: true });
 
 console.log(`\nPassed: ${passed}`);

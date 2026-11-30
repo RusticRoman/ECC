@@ -131,7 +131,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "pre:compact",
-        Route::Node("scripts/hooks/pre-compact.js"),
+        Route::Native(crate::hooks::pre_compact::run),
         STD,
         false,
     ),
@@ -206,13 +206,13 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:session-end",
-        Route::Node("scripts/hooks/session-end.js"),
+        Route::Native(crate::hooks::session_end::run),
         ALL,
         30_000,
     ),
     lifecycle(
         "stop:evaluate-session",
-        Route::Node("scripts/hooks/evaluate-session.js"),
+        Route::Native(crate::hooks::evaluate_session::run),
         ALL,
         30_000,
     ),
