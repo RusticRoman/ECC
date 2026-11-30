@@ -545,7 +545,7 @@ function getRepoChecks(rootDir) {
       category: 'Memory Persistence',
       points: 4,
       scopes: ['repo', 'hooks'],
-      path: 'bin/ecc-hook',
+      path: 'crates/ecc-hook/src/hooks/session_start.rs',
       description: 'Session start/end persistence hooks exist',
       pass: fileExists(rootDir, 'bin/ecc-hook')
         && fileExists(rootDir, 'crates/ecc-hook/src/hooks/session_start.rs')

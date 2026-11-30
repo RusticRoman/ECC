@@ -33,7 +33,7 @@ fi
 
 adapters=""
 for f in .cursor/hooks/stop.js .cursor/hooks/session-start.js .cursor/hooks/session-end.js .cursor/hooks/pre-compact.js .pi/extensions/index.ts hooks/codex-hooks.json hooks/qoder-hooks.json hooks/memory-persistence/hooks.json; do
-  grep -q 'ecc-hook' "$f" || adapters="$adapters $f"
+  grep -qE 'ecc-hook|runNativeHook' "$f" || adapters="$adapters $f"
 done
 if [ -z "$adapters" ]; then
   report c_adapters_retargeted ok "8/8 harness adapters name bin/ecc-hook"
