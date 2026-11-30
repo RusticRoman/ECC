@@ -137,7 +137,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     Hook {
         id: "session:start",
-        route: Route::Node("scripts/hooks/session-start-bootstrap.js"),
+        route: Route::Native(crate::hooks::session_start::run),
         launch: Launch::Bootstrap,
         flag_id: "session:start",
         profiles: ALL,
