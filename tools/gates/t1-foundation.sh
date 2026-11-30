@@ -28,7 +28,7 @@ else
 fi
 
 node_e=$(grep -c 'node -e' hooks/hooks.json)
-cmds=$(node -e "const c=require('./hooks/hooks.json');let n=0,b=0;for(const es of Object.values(c.hooks))for(const e of es)for(const h of e.hooks){n++;if(/^\"\\\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook\" [a-z:-]+$/.test(h.command))b++}console.log(b+'/'+n)")
+cmds=$(node -e "const c=require('./hooks/hooks.json');let n=0,b=0;for(const es of Object.values(c.hooks))for(const e of es)for(const h of e.hooks){n++;if(require('./tests/helpers/ecc-hook-command').LAUNCHER_COMMAND.test(h.command))b++}console.log(b+'/'+n)")
 if [ "$node_e" -eq 0 ] && [ "${cmds%/*}" = "${cmds#*/}" ]; then
   report c_no_node_e ok "node -e count=0, launcher commands $cmds"
 else

@@ -14,6 +14,7 @@
 'use strict';
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -169,16 +170,12 @@ const STOP_HOOKS = [
   ['stop:session-end', 'scripts/hooks/session-end.js'],
   ['stop:evaluate-session', 'scripts/hooks/evaluate-session.js'],
   ['stop:cost-tracker', 'scripts/hooks/cost-tracker.js']
-  // stop:desktop-notify is excluded from the valid-payload run because a
-  // successful run() fires a real OS notification; its truncation path is
-  // covered separately below (run() bails on JSON.parse before notifying).
 ];
 
 // Direct-invocation legacy paths that echo stdin.
 const ECHOING_STOP_HOOKS = [
   'scripts/hooks/stop-format-typecheck.js',
-  'scripts/hooks/cost-tracker.js',
-  'scripts/hooks/desktop-notify.js'
+  'scripts/hooks/cost-tracker.js'
 ];
 
 console.log('\nStop hook stdout contract tests (#2090):');
@@ -302,10 +299,16 @@ if (
       ...hooksConfig.hooks.Stop,
       ...hooksConfig.hooks.SessionEnd
     ];
+    const registry = fs.readFileSync(path.join(repoRoot, 'crates/ecc-hook/src/registry.rs'), 'utf8');
     for (const entry of lifecycleEntries) {
-      assert.strictEqual(entry.hooks[0].command, `"\${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" ${entry.id}`);
+      assert.strictEqual(entry.hooks[0].command, launcherCommand(entry.id));
+      const route = require('../../scripts/hooks/legacy-route').ROUTES[entry.id];
+      if (!route) {
+        assert.ok(registry.includes(`"${entry.id}",\n        Route::Native(`), `${entry.id}: unrouted id must be native`);
+        continue;
+      }
       assert.strictEqual(
-        require('../../scripts/hooks/legacy-route').ROUTES[entry.id].kind,
+        route.kind,
         'lifecycle',
         `${entry.id}: expected the shared lifecycle bootstrap`
       );
@@ -395,7 +398,7 @@ if (
   passed++;
 else failed++;
 
-for (const [hookId, script] of [...STOP_HOOKS, ['stop:desktop-notify', 'scripts/hooks/desktop-notify.js']]) {
+for (const [hookId, script] of STOP_HOOKS) {
   if (
     test(`${hookId} via runner fails open on a >1MB Stop payload`, () => {
       const result = runViaRunner(hookId, script, oversizedPayload);

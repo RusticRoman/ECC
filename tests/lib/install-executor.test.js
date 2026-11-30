@@ -580,7 +580,7 @@ function runTests() {
           .filter(command => typeof command === 'string');
         const quotedRoot = expectedRoot.replace(/[\\"$`]/g, match => `\\${match}`);
         assert.ok(
-          commands.every(command => command.startsWith(`"${quotedRoot}/bin/ecc-hook" `)),
+          commands.every(command => command.startsWith(`[ -x "${quotedRoot}/bin/ecc-hook" ] && exec "${quotedRoot}/bin/ecc-hook" `)),
           `${target} commands should run the installed launcher by absolute path`
         );
         assert.ok(

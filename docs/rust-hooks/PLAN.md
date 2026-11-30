@@ -63,6 +63,14 @@ implementer agent, one checkpoint commit on `rust-hooks`, a gate script written 
 tests are deleted, the JS test assertions for those ids exist as Rust tests in
 `crates/ecc-hook/tests/`, `cargo clippy -p ecc-hook --all-targets -- -D warnings` clean.
 
+Task 2 progress: `stop:desktop-notify` is native. Still on `Node`: `session:start`,
+`stop:session-end`, `session:end:marker`, `pre:compact`, `stop:evaluate-session`,
+`stop:cost-tracker`. Their JS entry files are also run by `.cursor/hooks/*.js`,
+`hooks/codex-hooks.json`, `hooks/qoder-hooks.json`, `hooks/memory-persistence/hooks.json` and
+checked by `scripts/harness-audit.js`, so deleting them needs those adapters retargeted to
+`bin/ecc-hook` first. Node tests that run a native id need `target/release/ecc-hook` (the
+`bin/ecc-hook` Node fallback prints `unknown hook id` for it).
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads

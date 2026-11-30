@@ -5,6 +5,7 @@
  */
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -93,9 +94,9 @@ function runTests() {
   })) passed++; else failed++;
 
   if (test('mapCommand resolves the launcher placeholder to a double-quote-safe root', () => {
-    const out = gen.mapCommand('"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" session:start', '/home/u/$p "x"');
-    assert.strictEqual(out, 'CLAUDE_PLUGIN_ROOT=\'/home/u/$p "x"\' ECC_PLUGIN_ROOT=\'/home/u/$p "x"\' "/home/u/\\$p \\"x\\"/bin/ecc-hook" session:start');
-    const argv = spawnSync('/bin/sh', ['-c', `set -- ${out.slice(out.indexOf('"/home'))}; printf '%s|' "$@"`], { encoding: 'utf8' }).stdout;
+    const out = gen.mapCommand(launcherCommand('session:start'), '/home/u/$p "x"');
+    assert.strictEqual(out, 'CLAUDE_PLUGIN_ROOT=\'/home/u/$p "x"\' ECC_PLUGIN_ROOT=\'/home/u/$p "x"\' ' + launcherCommand('session:start', '/home/u/\\$p \\"x\\"'));
+    const argv = spawnSync('/bin/sh', ['-c', `set -- ${out.slice(out.indexOf('exec ') + 5, out.indexOf('; echo'))}; printf '%s|' "$@"`], { encoding: 'utf8' }).stdout;
     assert.strictEqual(argv, '/home/u/$p "x"/bin/ecc-hook|session:start|');
   })) passed++; else failed++;
 

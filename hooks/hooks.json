@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:bash:dispatcher"
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:bash:dispatcher; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2"
           }
         ]
       },
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:powershell:gateguard-fact-force",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:powershell:gateguard-fact-force; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 5
           }
         ]
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:write:doc-file-warning",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:write:doc-file-warning; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:edit-write:suggest-compact",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:edit-write:suggest-compact; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:observe:continuous-learning",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:observe:continuous-learning; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "async": true,
             "timeout": 10
           }
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:governance-capture",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:governance-capture; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 10
           }
         ]
@@ -66,7 +66,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:config-protection",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:config-protection; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 5
           }
         ]
@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:mcp-health-check",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:mcp-health-check; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -86,7 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:edit-write:gateguard-fact-force",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:edit-write:gateguard-fact-force; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 5
           }
         ]
@@ -96,7 +96,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:hookify-runtime",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:hookify-runtime; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 10
           }
         ]
@@ -107,7 +107,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" prompt:hookify-runtime",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" prompt:hookify-runtime; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 10
           }
         ]
@@ -116,7 +116,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" user-prompt:context-gate",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" user-prompt:context-gate; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 10
           }
         ]
@@ -128,7 +128,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:compact",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" pre:compact; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -140,7 +140,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" session:start"
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" session:start; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2"
           }
         ]
       },
@@ -149,7 +149,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" session-start:plan-canvas-sessions",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" session-start:plan-canvas-sessions; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -161,7 +161,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:dispatcher:sync",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:dispatcher:sync; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -171,7 +171,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:dispatcher:async",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:dispatcher:async; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "async": true,
             "timeout": 45
           }
@@ -184,7 +184,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:mcp-health-check",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:mcp-health-check; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -194,7 +194,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:skill:track",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" post:skill:track; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 30
           }
         ]
@@ -206,7 +206,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:hookify-runtime",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:hookify-runtime; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 10
           }
         ]
@@ -216,7 +216,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:plan-canvas-pending"
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:plan-canvas-pending; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2"
           }
         ]
       },
@@ -225,7 +225,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:format-typecheck",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:format-typecheck; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 300
           }
         ]
@@ -235,7 +235,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:check-console-log"
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:check-console-log; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2"
           }
         ]
       },
@@ -244,7 +244,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:session-end",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:session-end; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "async": true,
             "timeout": 10
           }
@@ -255,7 +255,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:evaluate-session",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:evaluate-session; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "timeout": 10
           }
         ]
@@ -265,7 +265,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:cost-tracker",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:cost-tracker; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "async": true,
             "timeout": 10
           }
@@ -276,7 +276,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:desktop-notify",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" stop:desktop-notify; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "async": true,
             "timeout": 10
           }
@@ -289,7 +289,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" session:end:marker",
+            "command": "[ -x \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" ] && exec \"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook\" session:end:marker; echo \"[ecc-hook] ECC plugin root unavailable; skipping hook\" >&2",
             "async": true,
             "timeout": 10
           }

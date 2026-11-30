@@ -76,17 +76,26 @@ pub fn run(call: NodeCall<'_>) -> NodeOutcome {
         } else {
             Stdio::inherit()
         });
+    run_command(command, NODE, call.stdin, call.timeout)
+}
+
+pub fn run_command(
+    mut command: Command,
+    label: &str,
+    stdin: &[u8],
+    timeout: Option<Duration>,
+) -> NodeOutcome {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
             return NodeOutcome {
-                error: Some(format!("spawnSync {NODE} {}", error_code(&error))),
+                error: Some(format!("spawnSync {label} {}", error_code(&error))),
                 ..NodeOutcome::default()
             }
         }
     };
     let pid = child.id() as libc::pid_t;
-    let input = call.stdin.to_vec();
+    let input = stdin.to_vec();
     let mut stdin = child.stdin.take();
     let writer = thread::spawn(move || {
         if let Some(pipe) = stdin.as_mut() {
@@ -101,7 +110,7 @@ pub fn run(call: NodeCall<'_>) -> NodeOutcome {
         let _ = tx.send(child.wait());
     });
     let mut timed_out = false;
-    let status = match call.timeout {
+    let status = match timeout {
         Some(limit) => match rx.recv_timeout(limit) {
             Ok(status) => status,
             Err(_) => {
@@ -138,7 +147,7 @@ pub fn run(call: NodeCall<'_>) -> NodeOutcome {
     }
     if timed_out {
         outcome.status = None;
-        outcome.error = Some(format!("spawnSync {NODE} ETIMEDOUT"));
+        outcome.error = Some(format!("spawnSync {label} ETIMEDOUT"));
     }
     outcome
 }

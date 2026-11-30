@@ -224,7 +224,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:desktop-notify",
-        Route::Node("scripts/hooks/desktop-notify.js"),
+        Route::Native(crate::hooks::desktop_notify::run),
         STD,
         30_000,
     ),

@@ -7,6 +7,7 @@
  */
 
 const assert = require('assert');
+const { LAUNCHER_COMMAND } = require('../helpers/ecc-hook-command');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -981,7 +982,7 @@ async function runTests() {
       commandText.startsWith('sh "') ||
       commandText.startsWith('bash -lc ') ||
       commandText.startsWith('sh -c ');
-    const isLauncher = /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" \S+$/.test(commandText);
+    const isLauncher = LAUNCHER_COMMAND.test(commandText);
     assert.ok(
       isLauncher || isNodeInline || isNodeScript || isShellWrapper,
       `Async hook command should be runnable (ecc-hook launcher, node -e, node script, or shell wrapper), got: ${commandText.substring(0, 80)}`
@@ -1014,7 +1015,7 @@ async function runTests() {
           const isShellScriptPath =
             (Array.isArray(command) && typeof command[0] === 'string' && command[0].endsWith('.sh')) ||
             commandText.endsWith('.sh');
-          const isLauncher = /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" \S+$/.test(commandText);
+          const isLauncher = LAUNCHER_COMMAND.test(commandText);
 
           if (isInline) {
             assert.ok(

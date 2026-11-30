@@ -37,7 +37,6 @@ const ROUTES = {
   'stop:session-end': lifecycle('stop:session-end', 'scripts/hooks/session-end.js', ALL, '30000'),
   'stop:evaluate-session': lifecycle('stop:evaluate-session', 'scripts/hooks/evaluate-session.js', ALL, '30000'),
   'stop:cost-tracker': lifecycle('stop:cost-tracker', 'scripts/hooks/cost-tracker.js', ALL, '30000'),
-  'stop:desktop-notify': lifecycle('stop:desktop-notify', 'scripts/hooks/desktop-notify.js', STD, '30000'),
   'session:end:marker': lifecycle('session:end:marker', 'scripts/hooks/session-end-marker.js', ALL, '30000'),
 };
 

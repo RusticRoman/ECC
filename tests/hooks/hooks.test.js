@@ -5,6 +5,7 @@
  */
 
 const assert = require('assert');
+const { LAUNCHER_COMMAND, launcherCommand } = require('../helpers/ecc-hook-command');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -2776,8 +2777,12 @@ async function runTests() {
   // hooks.json validation
   console.log('\nhooks.json Validation:');
   const { ROUTES: LEGACY_ROUTES } = require('../../scripts/hooks/legacy-route');
-  const LAUNCHER_COMMAND = /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" (\S+)$/;
-  const routeOf = command => LEGACY_ROUTES[(String(command).match(LAUNCHER_COMMAND) || [])[1]] || {};
+    const routeOf = command => LEGACY_ROUTES[(String(command).match(LAUNCHER_COMMAND) || [])[1]] || {};
+  const ECC_HOOK_REGISTRY = fs.readFileSync(path.join(__dirname, '..', '..', 'crates', 'ecc-hook', 'src', 'registry.rs'), 'utf8');
+  const isNativeCommand = command => {
+    const id = (String(command).match(LAUNCHER_COMMAND) || [])[1];
+    return Boolean(id) && ECC_HOOK_REGISTRY.includes(`"${id}",\n        Route::Native(`);
+  };
 
   if (
     test('hooks.json is valid JSON', () => {
@@ -3079,7 +3084,7 @@ async function runTests() {
       assert.ok(sessionStartHook, 'Should define a SessionStart hook');
       const commandText = sessionStartHook.command;
       assert.strictEqual(typeof sessionStartHook.command, 'string', 'SessionStart should use string command form for Claude Code compatibility');
-      assert.strictEqual(commandText, '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" session:start');
+      assert.strictEqual(commandText, launcherCommand('session:start'));
       assert.strictEqual(routeOf(commandText).script, 'scripts/hooks/session-start-bootstrap.js', 'SessionStart should delegate to the extracted bootstrap script');
       const launcherSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'bin', 'ecc-hook'), 'utf8');
       assert.ok(launcherSrc.includes('CLAUDE_PLUGIN_ROOT'), 'Launcher should export CLAUDE_PLUGIN_ROOT');
@@ -3108,6 +3113,10 @@ async function runTests() {
 
       for (const hook of [...stopHooks, ...sessionEndHooks]) {
         assert.match(hook.command, LAUNCHER_COMMAND, 'Lifecycle hook should use the launcher');
+        if (isNativeCommand(hook.command)) {
+          assert.deepStrictEqual(routeOf(hook.command), {}, 'Native lifecycle hook should have no legacy route');
+          continue;
+        }
         const route = routeOf(hook.command);
         assert.strictEqual(route.kind, 'lifecycle', 'Lifecycle hook should resolve the shared lifecycle bootstrap');
         assert.ok(fs.existsSync(path.join(__dirname, '..', '..', route.script)), `Lifecycle script should exist: ${route.script}`);
@@ -3126,6 +3135,9 @@ async function runTests() {
         for (const entry of hookArray) {
           for (const hook of entry.hooks) {
             assert.match(hook.command, LAUNCHER_COMMAND, `Hook command should use the launcher: ${hook.command}`);
+            if (isNativeCommand(hook.command)) {
+              continue;
+            }
             const route = routeOf(hook.command);
             assert.ok(route.kind, `Launcher id should have a legacy route: ${hook.command}`);
             const script = route.script || 'scripts/hooks/posttooluse-dispatcher.js';

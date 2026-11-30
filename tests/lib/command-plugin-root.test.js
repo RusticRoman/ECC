@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { LAUNCHER_COMMAND } = require('../helpers/ecc-hook-command');
 const path = require('path');
 const os = require('os');
 const assert = require('assert');
@@ -227,7 +228,7 @@ test('hooks.json commands run the bin/ecc-hook launcher with no inline resolver'
   for (const entries of Object.values(config.hooks || {})) {
     for (const entry of entries) {
       for (const hook of entry.hooks || []) {
-        assert.match(hook.command, /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/ecc-hook" [a-z0-9:-]+$/);
+        assert.match(hook.command, LAUNCHER_COMMAND);
         assert.ok(!hook.command.includes('\\'), 'hooks.json command must not contain a backslash');
         checked++;
       }

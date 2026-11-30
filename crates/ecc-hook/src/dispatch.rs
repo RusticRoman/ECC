@@ -65,7 +65,7 @@ fn read_input(env: &Env, honor_upstream: bool) -> (Input, usize) {
     (input, max_stdin)
 }
 
-fn child_env(env: &Env, root: &str, max_stdin: usize, truncated: bool) -> Env {
+fn child_env(env: &Env, root: &str, max_stdin: usize, input: &Input) -> Env {
     let mut child = env.clone();
     child.insert("CLAUDE_PLUGIN_ROOT".to_string(), root.to_string());
     child.insert("ECC_PLUGIN_ROOT".to_string(), root.to_string());
@@ -75,9 +75,9 @@ fn child_env(env: &Env, root: &str, max_stdin: usize, truncated: bool) -> Env {
     );
     child.insert(
         "ECC_HOOK_INPUT_TRUNCATED_UPSTREAM".to_string(),
-        if truncated { "1" } else { "0" }.to_string(),
+        if input.truncated { "1" } else { "0" }.to_string(),
     );
-    child.insert("ECC_HOOK_CONTEXT_JSON".to_string(), "{}".to_string());
+    child.insert("ECC_HOOK_CONTEXT_JSON".to_string(), input.context.to_json());
     child
 }
 
@@ -123,7 +123,7 @@ fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
         ));
     }
     write_stderr(&root::ensure_agent_data_home_env(&mut env));
-    let env = child_env(&env, &root_dir, max_stdin, input.truncated);
+    let env = child_env(&env, &root_dir, max_stdin, &input);
     let raw = input.raw.as_bytes();
     if hook.launch == Launch::Flags && !input.truncated && disabled(hook, &env) {
         output::bootstrap_passthrough(raw, b"", Some(0));
@@ -194,7 +194,7 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
         budget_ms.min(LIFECYCLE_MAX_TIMEOUT_MS)
     };
     let root_text = resolved.display().to_string();
-    let mut env = child_env(&env, &root_text, max_stdin, input.truncated);
+    let mut env = child_env(&env, &root_text, max_stdin, &input);
     if !input.truncated && disabled(hook, &env) {
         return 0;
     }
@@ -362,6 +362,7 @@ pub fn run_native(
         max_stdin,
         plugin_root: PathBuf::from(plugin_root),
         env,
+        context: &input.context,
     };
     let (stdout, code) = match panic::catch_unwind(AssertUnwindSafe(|| handler(&ctx))) {
         Ok(result) => resolve_hook_result(result),

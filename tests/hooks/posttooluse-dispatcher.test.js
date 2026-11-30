@@ -5,6 +5,7 @@
 'use strict';
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -114,7 +115,7 @@ function runTests() {
       assert.strictEqual(entries[1].hooks[0].async, true);
       assert.deepStrictEqual(
         entries.map(entry => entry.hooks[0].command),
-        ['"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" post:dispatcher:sync', '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" post:dispatcher:async']
+        [launcherCommand('post:dispatcher:sync'), launcherCommand('post:dispatcher:async')]
       );
       const { ROUTES } = require('../../scripts/hooks/legacy-route');
       assert.deepStrictEqual(ROUTES['post:dispatcher:sync'], { kind: 'direct', mode: 'sync' }, 'PostToolUse dispatchers should not spawn a second Node bootstrap process');

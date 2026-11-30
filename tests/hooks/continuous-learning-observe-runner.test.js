@@ -7,6 +7,7 @@
 'use strict';
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -118,7 +119,7 @@ function runTests() {
 
   if (test('observe hooks use node-mode runner instead of shell-mode dispatch', () => {
     const preCommand = loadHook('pre:observe:continuous-learning');
-    assert.strictEqual(preCommand, '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" pre:observe:continuous-learning');
+    assert.strictEqual(preCommand, launcherCommand('pre:observe:continuous-learning'));
     assert.deepStrictEqual(require('../../scripts/hooks/legacy-route').ROUTES['pre:observe:continuous-learning'], {
       kind: 'flags',
       id: 'pre:observe',

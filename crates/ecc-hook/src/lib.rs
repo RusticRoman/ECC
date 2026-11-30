@@ -1,5 +1,6 @@
 pub mod dispatch;
 pub mod flags;
+pub mod hooks;
 pub mod input;
 pub mod node_fallback;
 pub mod output;
@@ -21,6 +22,7 @@ pub struct HookCtx<'a> {
     pub max_stdin: usize,
     pub plugin_root: PathBuf,
     pub env: &'a Env,
+    pub context: &'a input::HookContext,
 }
 
 #[derive(Debug, Default, Clone)]

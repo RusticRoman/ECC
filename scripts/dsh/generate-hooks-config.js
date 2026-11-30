@@ -83,7 +83,8 @@ function mapMatcher(matcher) {
  *
  * The bridge runs commands with bash -c but does not export the plugin
  * root as an environment variable for every hook process. Each ECC hook
- * command runs `"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" <hook-id>`, so the
+ * command runs `"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" <hook-id>` behind an
+ * existence check, so every
  * placeholder is replaced with the root and the variables are prefixed
  * inline for the hook process.
  */

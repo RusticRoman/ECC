@@ -3,6 +3,7 @@
  */
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -131,12 +132,12 @@ function runTests() {
   })) passed++; else failed++;
 
   if (test('Grok hook projection resolves the launcher root from GROK_PLUGIN_ROOT first', () => {
-    const source = { hooks: { SessionStart: [{ matcher: '.*', hooks: [{ type: 'command', command: '"${CLAUDE_PLUGIN_ROOT}/bin/ecc-hook" session:start' }] }] } };
+    const source = { hooks: { SessionStart: [{ matcher: '.*', hooks: [{ type: 'command', command: launcherCommand('session:start') }] }] } };
     const projected = JSON.parse(transformInstallContent({
       sourceRelativePath: 'hooks/hooks.json',
       contentTransform: { type: 'grok-hooks', nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe' },
     }, JSON.stringify(source)));
-    assert.strictEqual(projected.hooks.SessionStart[0].hooks[0].command, '"${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/bin/ecc-hook" session:start');
+    assert.strictEqual(projected.hooks.SessionStart[0].hooks[0].command, launcherCommand('session:start', '${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}'));
   })) passed++; else failed++;
 
   if (test('Grok hook projection keeps Node lookup portable outside Windows', () => {

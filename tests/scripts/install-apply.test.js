@@ -3,6 +3,7 @@
  */
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -1182,7 +1183,7 @@ function runTests() {
         const command = installedBashDispatcherEntry.hooks[0].command;
         assert.strictEqual(
           command,
-          `"${installedRoot.replace(/[\\"$`]/g, match => `\\${match}`)}/bin/ecc-hook" pre:bash:dispatcher`,
+          launcherCommand('pre:bash:dispatcher', installedRoot.replace(/[\\"$`]/g, match => `\\${match}`)),
           `${target} command should run the installed launcher with its root quoted for the shell`
         );
         assert.ok(fs.existsSync(path.join(installedRoot, 'bin', 'ecc-hook')), `${target} should install the launcher`);

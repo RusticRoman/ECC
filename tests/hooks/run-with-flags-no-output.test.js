@@ -404,7 +404,7 @@ if (
   test('SessionEnd unresolved-root fallback stays silent', () => {
     const result = runConfiguredHookWithMissingRoot(sessionEndEntry);
     assertSilent(result);
-    assert.match(result.stderr, /lifecycle bootstrap unavailable/);
+    assert.match(result.stderr, /ECC plugin root unavailable/);
   })
 )
   passed++;

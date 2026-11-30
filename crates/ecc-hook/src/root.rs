@@ -67,7 +67,7 @@ fn os_home(env: &Env) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-fn is_wsl() -> bool {
+pub fn is_wsl() -> bool {
     cfg!(target_os = "linux")
         && fs::read_to_string("/proc/version")
             .map(|v| v.to_lowercase().contains("microsoft"))
