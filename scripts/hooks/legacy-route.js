@@ -23,7 +23,6 @@ const ROUTES = {
   'pre:hookify-runtime': flags('pre:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
   'prompt:hookify-runtime': flags('prompt:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
   'user-prompt:context-gate': flags('user-prompt:context-gate', 'scripts/hooks/context-gate.js'),
-  'pre:compact': flags('pre:compact', 'scripts/hooks/pre-compact.js'),
   'session-start:plan-canvas-sessions': flags('session-start:plan-canvas-sessions', 'scripts/hooks/plan-canvas-sessions.js'),
   'post:dispatcher:sync': { kind: 'direct', mode: 'sync' },
   'post:dispatcher:async': { kind: 'direct', mode: 'async' },
@@ -33,8 +32,6 @@ const ROUTES = {
   'stop:plan-canvas-pending': lifecycle('stop:plan-canvas-pending', 'scripts/hooks/plan-canvas-pending.js', ALL, '30000'),
   'stop:format-typecheck': lifecycle('stop:format-typecheck', 'scripts/hooks/stop-format-typecheck.js', STD, '300000'),
   'stop:check-console-log': lifecycle('stop:check-console-log', 'scripts/hooks/check-console-log.js', STD, '30000'),
-  'stop:session-end': lifecycle('stop:session-end', 'scripts/hooks/session-end.js', ALL, '30000'),
-  'stop:evaluate-session': lifecycle('stop:evaluate-session', 'scripts/hooks/evaluate-session.js', ALL, '30000'),
 };
 
 function resolveRoot() {

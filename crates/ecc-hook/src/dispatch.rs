@@ -198,6 +198,10 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
     if !input.truncated && disabled(hook, &env) {
         return 0;
     }
+    env.insert(
+        "ECC_HOOK_DEADLINE_MS".to_string(),
+        (watchdog::now_ms() + timeout).to_string(),
+    );
     let script = match hook.route {
         Route::Native(handler) => {
             let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_text, &env);
@@ -208,10 +212,6 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
         }
         Route::Node(script) => script,
     };
-    env.insert(
-        "ECC_HOOK_DEADLINE_MS".to_string(),
-        (watchdog::now_ms() + timeout).to_string(),
-    );
     let outcome: NodeOutcome = node_fallback::run(NodeCall {
         script: runner,
         args: runner_args(hook, script),

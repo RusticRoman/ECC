@@ -15,7 +15,7 @@ name = "ecc_hook"
 path = "src/lib.rs"
 
 [dependencies]
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 dirs = "6"
 libc = "0.2"

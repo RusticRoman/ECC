@@ -75,3 +75,12 @@ checked by `scripts/harness-audit.js`, so deleting them needs those adapters ret
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads
 the repo only and runs no tests.
+
+## Follow-up from parallel ports
+
+- 2d (medium): merge duplicate modules written by parallel agents: `hooks/observer.rs` and
+  `hooks/observer_sessions.rs` (homunculus dir, project id, remote normalization), Node error
+  text helpers in `observer.rs` and `js_json.rs`, plus anything task 2b adds. Shared code moves
+  to `crates/ecc-hook/src/common/`. Later briefs must reuse these modules.
+- 2e (medium): retarget Cursor, Codex, Qoder, Pi, memory-persistence, OpenCode, config-health
+  and harness-audit references to `bin/ecc-hook`, then delete the kept JS entry files.
