@@ -8,7 +8,6 @@ import pytest
 from llm.cli.selector import interactive_select, save_config
 from llm.core.types import LLMInput, Message, ProviderType, Role
 from llm.providers import (
-    AstraflowCNProvider,
     AstraflowProvider,
     AtlasProvider,
     ClaudeProvider,
@@ -41,11 +40,10 @@ class TestGetProvider:
         assert isinstance(provider, AstraflowProvider)
         assert provider.provider_type == ProviderType.ASTRAFLOW
 
-    def test_get_astraflow_cn_provider(self):
-        provider = get_provider("astraflow_cn")
-        assert isinstance(provider, AstraflowCNProvider)
-
-        assert provider.provider_type == ProviderType.ASTRAFLOW_CN
+    def test_astraflow_cn_provider_is_not_available(self):
+        """China-hosted Astraflow endpoint must not be selectable."""
+        with pytest.raises(ValueError, match="Unknown provider type"):
+            get_provider("astraflow_cn")
 
     def test_get_atlas_provider(self):
         provider = get_provider("atlas")
@@ -106,15 +104,6 @@ class TestGetProvider:
 
         assert isinstance(provider, OllamaProvider)
 
-    def test_saved_llm_env_selects_astraflow_cn_provider(self, monkeypatch, tmp_path):
-        monkeypatch.delenv("LLM_PROVIDER", raising=False)
-        monkeypatch.chdir(tmp_path)
-        tmp_path.joinpath(".llm.env").write_text("LLM_PROVIDER=astraflow_cn\n")
-
-        provider = get_provider()
-
-        assert isinstance(provider, AstraflowCNProvider)
-
 
 def test_default_selector_includes_minimax(
     monkeypatch: pytest.MonkeyPatch, tmp_path
@@ -132,7 +121,7 @@ class TestSelectedModel:
         monkeypatch.chdir(tmp_path)
         for name in (
             "LLM_PROVIDER", "LLM_MODEL", "OLLAMA_MODEL", "ATLAS_MODEL",
-            "ASTRAFLOW_MODEL", "ASTRAFLOW_CN_MODEL",
+            "ASTRAFLOW_MODEL",
         ):
             # save_config(persist=True) writes os.environ directly; restore it after each test.
             monkeypatch.setenv(name, "")
@@ -179,8 +168,6 @@ class TestSelectedModel:
         ("ollama", "OLLAMA_MODEL"),
         ("atlas", "ATLAS_MODEL"),
         ("astraflow", "ASTRAFLOW_MODEL"),
-        ("astraflow_cn", "ASTRAFLOW_CN_MODEL"),
-        ("astraflow_cn", "ASTRAFLOW_MODEL"),
     ])
     def test_provider_environment_retains_precedence(
         self, monkeypatch: pytest.MonkeyPatch, provider_type: str, model_env: str,
@@ -190,13 +177,6 @@ class TestSelectedModel:
         monkeypatch.setenv(model_env, "provider-model")
 
         assert get_provider().get_default_model() == "provider-model"
-
-    def test_cn_specific_environment_overrides_shared_fallback(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        save_config("astraflow_cn", "saved-model")
-        monkeypatch.setenv("ASTRAFLOW_MODEL", "shared-model")
-        monkeypatch.setenv("ASTRAFLOW_CN_MODEL", "cn-model")
-
-        assert get_provider().get_default_model() == "cn-model"
 
     @pytest.mark.parametrize("provider_type", list(ProviderType))
     def test_explicit_default_model_overrides_selection(

@@ -317,10 +317,10 @@ export async function createEccRuntime(input: {
         typeof input.args?.filePath === "string" &&
         /\.tsx?$/.test(input.args.filePath)
       ) {
-        const result = await run("npx", ["tsc", "--noEmit"], { cwd: worktreePath }).catch(() => null)
+        const result = await run("npx", ["--no-install", "tsc", "--noEmit"], { cwd: worktreePath }).catch(() => null)
         if (result && result.code === 0) {
           log("info", "[ECC] TypeScript check passed")
-        } else if (result) {
+        } else if (result && /error TS\d+/.test(result.stdout || "")) {
           log("warn", "[ECC] TypeScript errors detected:")
           const out = (result.stdout || result.stderr || "").split("\n").slice(0, 5)
           out.forEach((line) => line.trim() && log("warn", `  ${line}`))

@@ -64,7 +64,7 @@ fi
 
 # ── 2. Type check ───────────────────────────────────────────
 if command -v npx &>/dev/null && [ -f "tsconfig.json" ]; then
-  run_check "Type check" npx tsc --noEmit
+  run_check "Type check" npx --no-install tsc --noEmit
 elif [ -f "pyrightconfig.json" ] || [ -f "mypy.ini" ]; then
   if command -v pyright &>/dev/null; then
     run_check "Type check" pyright

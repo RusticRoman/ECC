@@ -59,8 +59,8 @@ for (const extension of extensions) {
       const unsafe = path.join(root, `unsafe${character}module.${extension}`);
       assert.strictEqual(runHook('post-edit-format', unsafe).length, 0, `direct formatter rejects ${character}`);
       const calls = runHook('stop-format-typecheck', unsafe);
-      assert.ok(calls.every(call => call.args[0] === 'tsc'), `Stop formatter rejects ${character}`);
-      for (const call of calls) assert.deepStrictEqual(call.args, ['tsc', '--noEmit', '--pretty', 'false']);
+      assert.ok(calls.every(call => call.args.includes('tsc')), `Stop formatter rejects ${character}`);
+      for (const call of calls) assert.deepStrictEqual(call.args, ['--no-install', 'tsc', '--noEmit', '--pretty', 'false']);
     }
   });
   test(`.${extension} plugin-clone edits never reach Stop formatters or typecheck`, () => {

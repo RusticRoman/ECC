@@ -11,7 +11,7 @@ import pytest
 from llm.cli.selector import save_config
 from llm.core.interface import LLMProvider
 from llm.core.types import LLMInput, Message, ProviderType, Role
-from llm.providers.astraflow import AstraflowCNProvider, AstraflowProvider
+from llm.providers.astraflow import AstraflowProvider
 from llm.providers.atlas import AtlasProvider
 from llm.providers.ollama import OllamaProvider
 from llm.providers.resolver import get_provider
@@ -31,7 +31,6 @@ PROVIDERS = (
     ProviderCase(ProviderType.OLLAMA, OllamaProvider, "OLLAMA_MODEL", "llama3.2"),
     ProviderCase(ProviderType.ATLAS, AtlasProvider, "ATLAS_MODEL", "deepseek-ai/deepseek-v4-pro"),
     ProviderCase(ProviderType.ASTRAFLOW, AstraflowProvider, "ASTRAFLOW_MODEL", "gpt-4o-mini"),
-    ProviderCase(ProviderType.ASTRAFLOW_CN, AstraflowCNProvider, "ASTRAFLOW_CN_MODEL", "gpt-4o-mini"),
 )
 PROVIDER_IDS = tuple(case.provider_type.value for case in PROVIDERS)
 BLANK_MODELS = (" \t ", ' " \t " ')
@@ -42,13 +41,13 @@ def isolated_model_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     monkeypatch.chdir(tmp_path)
     for name in (
         "LLM_PROVIDER", "LLM_MODEL", "OLLAMA_MODEL", "ATLAS_MODEL",
-        "ASTRAFLOW_MODEL", "ASTRAFLOW_CN_MODEL", "OLLAMA_BASE_URL",
-        "ATLAS_BASE_URL", "ASTRAFLOW_BASE_URL", "ASTRAFLOW_CN_BASE_URL",
+        "ASTRAFLOW_MODEL", "OLLAMA_BASE_URL",
+        "ATLAS_BASE_URL", "ASTRAFLOW_BASE_URL",
     ):
         # Record even absent variables: save_config(persist=True) writes them directly.
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
-    for name in ("ATLAS_API_KEY", "ASTRAFLOW_API_KEY", "ASTRAFLOW_CN_API_KEY"):
+    for name in ("ATLAS_API_KEY", "ASTRAFLOW_API_KEY"):
         monkeypatch.setenv(name, "test-key")
 
 
@@ -56,8 +55,6 @@ def set_provider_model(
     monkeypatch: pytest.MonkeyPatch, case: ProviderCase, value: str
 ) -> None:
     monkeypatch.setenv(case.model_env, value)
-    if case.provider_type == ProviderType.ASTRAFLOW_CN:
-        monkeypatch.setenv("ASTRAFLOW_MODEL", value)
 
 
 @pytest.mark.parametrize("case", PROVIDERS, ids=PROVIDER_IDS)
@@ -108,18 +105,6 @@ def test_explicit_default_model_keeps_precedence_and_original_value(
 
     assert get_provider(default_model=explicit_model).get_default_model() == explicit_model
     assert case.constructor(default_model=explicit_model).get_default_model() == explicit_model
-
-
-@pytest.mark.parametrize("blank_model", BLANK_MODELS, ids=("whitespace", "quoted-whitespace"))
-def test_cn_blank_specific_model_uses_normalized_shared_model(
-    monkeypatch: pytest.MonkeyPatch, blank_model: str
-) -> None:
-    monkeypatch.setenv("ASTRAFLOW_CN_MODEL", blank_model)
-    monkeypatch.setenv("ASTRAFLOW_MODEL", ' "Shared/MixedCase-model" ')
-    monkeypatch.setenv("LLM_MODEL", "selected-model")
-
-    assert get_provider(ProviderType.ASTRAFLOW_CN).get_default_model() == "Shared/MixedCase-model"
-    assert AstraflowCNProvider().get_default_model() == "Shared/MixedCase-model"
 
 
 @pytest.mark.parametrize("default_model", (None, ""))
