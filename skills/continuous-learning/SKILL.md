@@ -92,8 +92,8 @@ Add to your `~/.claude/settings.json`:
 
 The shell entry above only counts messages and logs to stderr; it never
 delivers a nudge to the model and does not read `stop_nudge_opt_in`.
-Delivery requires the JavaScript evaluator
-(`scripts/hooks/evaluate-session.js`) registered through the plugin
+Delivery requires the native evaluator
+(`bin/ecc-hook stop:evaluate-session`) registered through the plugin
 hooks, which also registers the SessionStart hook that writes the lease
 delivery depends on.
 

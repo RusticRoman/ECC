@@ -668,11 +668,7 @@ ECC/
 |   |   |-- utils.js             # Cross-Platform-Datei-/Pfad-/System-Utilities
 |   |   |-- package-manager.js   # Paketmanager-Erkennung und -Auswahl
 |   |-- hooks/                   # Hook-Implementierungen
-|   |   |-- session-start.js     # Kontext bei Session-Start laden
-|   |   |-- session-end.js       # Status bei Session-Ende speichern
-|   |   |-- pre-compact.js       # Statusspeicherung vor der Compaction
 |   |   |-- suggest-compact.js   # Strategische Compaction-Vorschläge
-|   |   |-- evaluate-session.js  # Muster aus Sessions extrahieren
 |   |-- setup-package-manager.js # Interaktives PM-Setup
 |
 |-- tests/            # Test-Suite (NEU)

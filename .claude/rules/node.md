@@ -24,7 +24,7 @@
 - `scripts/` — Node.js utilities, hooks. CommonJS (`require`/`module.exports`)
 - `agents/`, `commands/`, `skills/`, `rules/` — Markdown with YAML frontmatter
 - `tests/` — Mirror the `scripts/` structure. Test files named `*.test.js`
-- File naming: **lowercase with hyphens** (e.g. `session-start.js`, `post-edit-format.js`)
+- File naming: **lowercase with hyphens** (e.g. `check-console-log.js`, `post-edit-format.js`)
 
 ## Code Style
 

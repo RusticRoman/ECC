@@ -2,7 +2,7 @@
 /**
  * Cursor-to-Claude Code Hook Adapter
  * Transforms Cursor stdin JSON to Claude Code hook format,
- * then delegates to existing scripts/hooks/*.js
+ * then delegates to bin/ecc-hook or existing scripts/hooks/*.js
  */
 
 const { spawnSync } = require('child_process');
@@ -174,8 +174,19 @@ function createStopFormatTypecheckOptions(sessionEnv = {}) {
 }
 
 function runExistingHook(scriptName, stdinData, options = {}) {
+  return runHookProcess(scriptName, () => [process.execPath, [resolveRuntimePath('scripts', 'hooks', scriptName)]], stdinData, options);
+}
+
+function runNativeHook(hookId, stdinData, options = {}) {
+  return runHookProcess(hookId, () => ['sh', [resolveRuntimePath('bin', 'ecc-hook'), hookId]], stdinData, {
+    ...options,
+    env: { CLAUDE_PLUGIN_ROOT: getPluginRoot(), ...(options.env || {}) },
+  });
+}
+
+function runHookProcess(label, resolveCommand, stdinData, options = {}) {
   try {
-    const scriptPath = resolveRuntimePath('scripts', 'hooks', scriptName);
+    const [command, args] = resolveCommand();
     let cursorSessionId = '';
     try {
       const input = typeof stdinData === 'string' ? JSON.parse(stdinData) : stdinData;
@@ -186,7 +197,7 @@ function runExistingHook(scriptName, stdinData, options = {}) {
     } catch {
       // Raw non-JSON hook input has no session identifier to propagate.
     }
-    const result = spawnSync(process.execPath, [scriptPath], {
+    const result = spawnSync(command, args, {
       input: typeof stdinData === 'string' ? stdinData : JSON.stringify(stdinData),
       stdio: ['pipe', 'pipe', 'pipe'],
       encoding: 'utf8',
@@ -213,15 +224,15 @@ function runExistingHook(scriptName, stdinData, options = {}) {
         : result.signal
           ? `signal ${result.signal}`
           : 'missing exit status';
-      process.stderr.write(`[Cursor Hook] ${scriptName} failed: ${reason}\n`);
+      process.stderr.write(`[Cursor Hook] ${label} failed: ${reason}\n`);
     } else if (Number.isInteger(result.status) && result.status !== 0) {
       process.stderr.write(
-        `[Cursor Hook] ${scriptName} exited with code ${result.status}; continuing\n`
+        `[Cursor Hook] ${label} exited with code ${result.status}; continuing\n`
       );
     }
     return result;
   } catch (error) {
-    process.stderr.write(`[Cursor Hook] ${scriptName} skipped: ${error.message}\n`);
+    process.stderr.write(`[Cursor Hook] ${label} skipped: ${error.message}\n`);
     return null;
   }
 }
@@ -247,5 +258,6 @@ module.exports = {
   mergeSessionStartOutputs,
   createStopFormatTypecheckOptions,
   runExistingHook,
+  runNativeHook,
   hookEnabled,
 };

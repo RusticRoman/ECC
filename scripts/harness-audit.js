@@ -545,10 +545,12 @@ function getRepoChecks(rootDir) {
       category: 'Memory Persistence',
       points: 4,
       scopes: ['repo', 'hooks'],
-      path: 'scripts/hooks/session-start.js',
-      description: 'Session start/end persistence scripts exist',
-      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),
-      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',
+      path: 'bin/ecc-hook',
+      description: 'Session start/end persistence hooks exist',
+      pass: fileExists(rootDir, 'bin/ecc-hook')
+        && fileExists(rootDir, 'crates/ecc-hook/src/hooks/session_start.rs')
+        && fileExists(rootDir, 'crates/ecc-hook/src/hooks/session_end.rs'),
+      fix: 'Ship bin/ecc-hook with the native session:start and stop:session-end hooks.',
     },
     {
       id: 'memory-learning-skill',

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-const { readStdin, runExistingHook, transformToClaude, hookEnabled } = require('./adapter');
+const { readStdin, runNativeHook, transformToClaude, hookEnabled } = require('./adapter');
 readStdin().then(raw => {
   try {
     const claudeInput = JSON.parse(raw || '{}');
     if (hookEnabled('pre:compact', ['standard', 'strict'])) {
-      runExistingHook('pre-compact.js', transformToClaude(claudeInput));
+      runNativeHook('pre:compact', transformToClaude(claudeInput));
     }
   } catch {
     // PreCompact is advisory; malformed payloads fail open.

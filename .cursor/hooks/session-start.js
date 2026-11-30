@@ -5,6 +5,7 @@ const {
   normalizeSessionStartOutput,
   readStdin,
   runExistingHook,
+  runNativeHook,
   transformToClaude,
 } = require('./adapter');
 readStdin().then(raw => {
@@ -41,7 +42,7 @@ readStdin().then(raw => {
   }
 
   const sessionEnv = outputs[0]?.env || {};
-  const sessionResult = runExistingHook('session-start.js', claudeInput, {
+  const sessionResult = runNativeHook('session:start', claudeInput, {
     env: {
       ...sessionEnv,
       ...(transformedInput.session_id

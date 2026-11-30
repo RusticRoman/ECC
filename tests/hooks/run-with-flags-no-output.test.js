@@ -12,7 +12,6 @@ const { spawnSync } = require('child_process');
 
 const repoRoot = path.join(__dirname, '..', '..');
 const runner = path.join(repoRoot, 'scripts', 'hooks', 'run-with-flags.js');
-const sessionStartBootstrap = path.join(repoRoot, 'scripts', 'hooks', 'session-start-bootstrap.js');
 const { readHooksConfig } = require(path.join(repoRoot, 'scripts', 'lib', 'hooks-config.js'));
 const hooksConfig = readHooksConfig(path.join(repoRoot, 'hooks', 'hooks.json'));
 const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-hook-no-output-'));
@@ -85,60 +84,6 @@ function runConfiguredHook(entry, env = {}, input = payload) {
     timeout: 30000,
     maxBuffer: 4 * 1024 * 1024
   });
-}
-
-function runSessionStartBootstrapWithMissingRoot(input = payload) {
-  const missingRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-session-start-missing-root-'));
-  fs.rmSync(missingRoot, { recursive: true, force: true });
-  return spawnSync(process.execPath, [sessionStartBootstrap], {
-    input,
-    encoding: 'utf8',
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      CLAUDE_PLUGIN_ROOT: missingRoot,
-      ECC_PLUGIN_ROOT: missingRoot
-    },
-    timeout: 30000,
-    maxBuffer: 4 * 1024 * 1024
-  });
-}
-
-function runSessionStartBootstrapWithLargeOutput(channel, exitCode) {
-  const outputBytes = 512 * 1024;
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-session-start-output-'));
-  const fixtureRunner = path.join(root, 'scripts', 'hooks', 'run-with-flags.js');
-  fs.mkdirSync(path.dirname(fixtureRunner), { recursive: true });
-  fs.writeFileSync(
-    fixtureRunner,
-    [
-      "const size = Number(process.env.ECC_TEST_OUTPUT_BYTES);",
-      "const output = 'x'.repeat(size);",
-      "if (process.env.ECC_TEST_OUTPUT_CHANNEL !== 'stderr') process.stdout.write(output);",
-      "if (process.env.ECC_TEST_OUTPUT_CHANNEL !== 'stdout') process.stderr.write(output.replaceAll('x', 'y'));",
-      "process.exitCode = Number(process.env.ECC_TEST_EXIT_CODE);"
-    ].join('\n') + '\n'
-  );
-
-  try {
-    return spawnSync(process.execPath, [sessionStartBootstrap], {
-      input: payload,
-      encoding: 'utf8',
-      cwd: repoRoot,
-      env: {
-        ...process.env,
-        CLAUDE_PLUGIN_ROOT: root,
-        ECC_PLUGIN_ROOT: root,
-        ECC_TEST_OUTPUT_BYTES: String(outputBytes),
-        ECC_TEST_OUTPUT_CHANNEL: channel,
-        ECC_TEST_EXIT_CODE: String(exitCode)
-      },
-      timeout: 30000,
-      maxBuffer: 4 * 1024 * 1024
-    });
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 }
 
 function runConfiguredHookWithMissingRoot(entry, input = payload) {
@@ -500,51 +445,6 @@ if (
     }, input);
     assert.strictEqual(result.status, 0, result.stderr);
     assert.strictEqual(result.stdout, '');
-  })
-)
-  passed++;
-else failed++;
-
-if (
-  test('SessionStart bootstrap unresolved-root fallback stays silent', () => {
-    const result = runSessionStartBootstrapWithMissingRoot();
-    assertSilent(result);
-    assert.match(result.stderr, /could not resolve ECC plugin root/);
-  })
-)
-  passed++;
-else failed++;
-
-if (
-  test('SessionStart bootstrap flushes large additionalContext output before exit', () => {
-    const result = runSessionStartBootstrapWithLargeOutput('stdout', 0);
-    assert.strictEqual(result.status, 0, result.stderr);
-    assert.strictEqual(Buffer.byteLength(result.stdout, 'utf8'), 512 * 1024);
-    assert.match(result.stdout, /^x+$/);
-  })
-)
-  passed++;
-else failed++;
-
-if (
-  test('SessionStart bootstrap flushes large non-zero exit output before exit', () => {
-    const result = runSessionStartBootstrapWithLargeOutput('stderr', 7);
-    assert.strictEqual(result.status, 7, result.stderr.slice(-200));
-    assert.strictEqual(Buffer.byteLength(result.stderr, 'utf8'), 512 * 1024);
-    assert.match(result.stderr, /^y+$/);
-  })
-)
-  passed++;
-else failed++;
-
-if (
-  test('SessionStart bootstrap flushes both large output streams before exit', () => {
-    const result = runSessionStartBootstrapWithLargeOutput('both', 9);
-    assert.strictEqual(result.status, 9, result.stderr.slice(-200));
-    assert.strictEqual(Buffer.byteLength(result.stdout, 'utf8'), 512 * 1024);
-    assert.strictEqual(Buffer.byteLength(result.stderr, 'utf8'), 512 * 1024);
-    assert.match(result.stdout, /^x+$/);
-    assert.match(result.stderr, /^y+$/);
   })
 )
   passed++;

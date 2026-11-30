@@ -156,7 +156,7 @@ function runTests() {
 
   if (test('dry-run preview handles non-JSON stdin gracefully', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/session-start.js';
+    const hookScript = 'scripts/hooks/check-console-log.js';
     const input = 'not valid json at all';
 
     const result = spawnSync(process.execPath, [
@@ -185,7 +185,7 @@ function runTests() {
 
   if (test('dry-run preview handles empty stdin gracefully', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/session-start.js';
+    const hookScript = 'scripts/hooks/check-console-log.js';
 
     const result = spawnSync(process.execPath, [
       runWithFlags,

@@ -17,7 +17,7 @@ This adapter contains **only the integration logic**. No copies, no duplication.
   prompt on every turn, so coding style, testing, security, git workflow, and
   code-review standards apply in Pi as they do in other harnesses
 - **Session lifecycle hooks** — ECC's SessionStart and SessionEnd hooks, run through ECC's own
-  `run-with-flags.js`, so `ECC_HOOK_PROFILE` and `ECC_DISABLED_HOOKS` keep working under Pi
+  `bin/ecc-hook` launcher, so `ECC_HOOK_PROFILE` and `ECC_DISABLED_HOOKS` keep working under Pi
 - **Session context injection** — whatever ECC's SessionStart hook returns as
   `additionalContext` is folded into Pi's system prompt for the next turn
 - **`/ecc-doctor`** — diagnostic command to verify the integration
@@ -74,10 +74,11 @@ The `extensions/index.ts` file handles:
    `pi` key in `package.json`. No transformation is needed: ECC's `SKILL.md` files already
    follow the Agent Skills standard Pi implements, and ECC's command frontmatter
    (`description`, `argument-hint`) is already Pi's prompt-template format
-2. **Lifecycle hooks** — Maps Pi's `session_start` to ECC's `session:start` hook
-   (`scripts/hooks/session-start.js`) and Pi's `session_shutdown` to ECC's `session:end:marker`
-   hook (`scripts/hooks/session-end-marker.js`), both invoked through
-   `scripts/hooks/run-with-flags.js` so ECC's profile and disable flags are honored
+2. **Lifecycle hooks** — Maps Pi's `session_start` to ECC's `session:start` hook and Pi's
+   `session_shutdown` to ECC's `session:end:marker` hook, both invoked as
+   `sh bin/ecc-hook <id>` so ECC's profile and disable flags are honored. Both ids are native
+   Rust; without a built `target/release/ecc-hook` the launcher prints one stderr line and
+   skips them
 3. **Rule injection** — Reads ECC's portable engineering rules from the canonical
    `rules/common/` directory at runtime and appends them to the system prompt inside an
    `<ecc-engineering-rules>` block on every turn. Nothing is copied into `.pi/`.
@@ -97,15 +98,15 @@ The `extensions/index.ts` file handles:
    never from `process.cwd()`, so a global install works from any project directory. Hooks
    still *run* in the user's project directory, so project detection stays correct
 
-All hook execution is non-shell (`execFile` without shell interpretation), so paths containing
-spaces, tabs, or shell metacharacters are safe.
+All hook execution passes the launcher path and hook id to `sh` as arguments (`execFile`
+without a command string), so paths containing spaces, tabs, or shell metacharacters are safe.
 
-Hook runtime selection uses the host `process.execPath` only under Node.
+`/ecc-doctor` uses the host `process.execPath` only under Node when it validates agents.
 Without an override, compiled OMP/Bun falls back to `node` instead of
-recursively launching the OMP binary as a hook runner. Set `ECC_HOOK_NODE` to
+recursively launching the OMP binary. Set `ECC_HOOK_NODE` to
 an explicit absolute Node executable path when `node` is not available on
 `PATH`.
-Relative values are rejected when the hook runs and surfaced as a warning.
+Relative values are rejected and surfaced as a warning.
 
 ## Scope
 
@@ -177,7 +178,7 @@ registered with `pi list`.
 3. Run `/ecc-doctor` again
 
 `/ecc-doctor` prints the resolved package root, the skill and command counts it found, the
-hook runner path, the active hook profile, and which optional companion packages are present.
+hook launcher path, the active hook profile, and which optional companion packages are present.
 A `NOT FOUND` line points at the specific path that failed to resolve.
 
 ### Hooks not firing
@@ -185,7 +186,7 @@ A `NOT FOUND` line points at the specific path that failed to resolve.
 **Cause:** the extension is not loaded, or the hooks are gated off by an ECC hook profile.
 
 **Fix:**
-1. Confirm `pi list` shows ECC and that `/ecc-doctor` reports the hook runner as found
+1. Confirm `pi list` shows ECC and that `/ecc-doctor` reports the hook launcher as found
 2. Check `ECC_HOOK_PROFILE` and `ECC_DISABLED_HOOKS` — `/ecc-doctor` prints both. A hook
    listed in `ECC_DISABLED_HOOKS` is skipped by design
 3. Restart Pi so the extension reloads

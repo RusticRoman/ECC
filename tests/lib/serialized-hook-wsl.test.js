@@ -10,7 +10,7 @@ if (process.platform === 'win32') {
 const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../hooks/codex-hooks.json'), 'utf8'));
 const CODEX_ROOT_GUARD = "if(!process.env.PLUGIN_ROOT)throw new Error('Missing Codex PLUGIN_ROOT');process.env.CLAUDE_PLUGIN_ROOT=process.env.PLUGIN_ROOT;";
 const shipped = Object.values(config.hooks).flat().flatMap(entry => entry.hooks || [])
-  .map(hook => hook.command).find(value => typeof value === 'string' && value.includes('CLAUDE_CONFIG_DIR') && value.endsWith('node scripts/hooks/session-start-bootstrap.js'));
+  .map(hook => hook.command).find(value => typeof value === 'string' && value.includes('CLAUDE_CONFIG_DIR') && value.endsWith('shell bin/ecc-hook session:start'));
 assert.ok(shipped && shipped.includes(CODEX_ROOT_GUARD), 'Expected the shipped Codex SessionStart bootstrap command');
 const command = shipped.replace(CODEX_ROOT_GUARD, '');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-shell-wsl-'));
@@ -67,7 +67,7 @@ try {
   const actual = execute(command);
   assert.strictEqual(actual.root, expected);
   assert.strictEqual(actual.bootstrap, expected + '/scripts/hooks/plugin-hook-bootstrap.js');
-  assert.deepStrictEqual(actual.args, ['node', 'scripts/hooks/session-start-bootstrap.js']);
+  assert.deepStrictEqual(actual.args, ['shell', 'bin/ecc-hook', 'session:start']);
   console.log('PASS full JSON-decoded SessionStart hook resolves exact WSL path through Bash and forwards continuation');
   // Native Windows runs hooks as `bash.exe -c "<command>"` through the Windows command line;
   // that extra argv/MSYS layer collapses each `\\` pair to `\` before Bash sees it (#3746).
