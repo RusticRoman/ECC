@@ -6,12 +6,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { LAUNCHER_COMMAND } = require('../helpers/ecc-hook-command');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const hooks = JSON.parse(fs.readFileSync(path.join(repoRoot, 'hooks/hooks.json'), 'utf8')).hooks;
 const bashCommand = hooks.PreToolUse.find(group => group.matcher === 'Bash').hooks[0].command;
 const stopCommand = hooks.Stop.flatMap(group => group.hooks)
-  .find(hook => hook.command.endsWith(' stop:check-console-log')).command;
+  .find(hook => (hook.command.match(LAUNCHER_COMMAND) || [])[1] === 'stop:check-console-log').command;
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-registered-profile-'));

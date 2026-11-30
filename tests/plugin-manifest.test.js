@@ -20,6 +20,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { readHooksConfig } = require('../scripts/lib/hooks-config');
+const { LAUNCHER_COMMAND } = require('./helpers/ecc-hook-command');
 
 const repoRoot = path.resolve(__dirname, '..');
 const packageJsonPath = path.join(repoRoot, 'package.json');
@@ -409,7 +410,7 @@ test('codex lifecycle hook bundle contains only Codex 0.146-supported schema', (
   };
   assert.deepStrictEqual(config.hooks.SessionStart[0], expectedSessionStart, 'Codex SessionStart hook must track its canonical implementation with a Codex-root bootstrap');
   const { ROUTES } = require('../scripts/hooks/legacy-route');
-  const route = ROUTES[sourceSessionStart.hooks[0].command.split(' ').pop()];
+  const route = ROUTES[sourceSessionStart.hooks[0].command.match(LAUNCHER_COMMAND)[1]];
   for (const handler of codexHandlers) {
     assert.ok(handler.command.startsWith('node -e "if(!process.env.PLUGIN_ROOT)throw new Error(\'Missing Codex PLUGIN_ROOT\');'));
     assert.ok(handler.command.includes('scripts/hooks/plugin-hook-bootstrap.js'));
