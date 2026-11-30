@@ -411,7 +411,7 @@ test('codex lifecycle hook bundle contains only Codex 0.146-supported schema', (
   for (const handler of codexHandlers) {
     assert.ok(handler.command.startsWith('node -e "if(!process.env.PLUGIN_ROOT)throw new Error(\'Missing Codex PLUGIN_ROOT\');'));
     assert.ok(handler.command.includes('scripts/hooks/plugin-hook-bootstrap.js'));
-    assert.ok(handler.command.endsWith('" node scripts/hooks/session-start-bootstrap.js'), 'Codex SessionStart must run the canonical session:start script');
+    assert.ok(handler.command.endsWith('" shell bin/ecc-hook session:start'), 'Codex SessionStart must run the canonical session:start hook id');
   }
 });
 

@@ -8,7 +8,6 @@
 
 const assert = require('assert');
 const { LAUNCHER_COMMAND } = require('../helpers/ecc-hook-command');
-const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -98,14 +97,6 @@ function runHookWithInput(scriptPath, input = {}, env = {}, timeoutMs = 10000) {
       reject(err);
     });
   });
-}
-
-function getSessionStartPayload(stdout) {
-  assert.ok(stdout.trim(), 'Expected SessionStart hook to emit stdout payload');
-  const payload = JSON.parse(stdout);
-  assert.strictEqual(payload.hookSpecificOutput?.hookEventName, 'SessionStart');
-  assert.strictEqual(typeof payload.hookSpecificOutput?.additionalContext, 'string');
-  return payload;
 }
 
 /**
@@ -235,35 +226,6 @@ function cleanupTestDir(testDir) {
   fs.rmSync(testDir, { recursive: true, force: true });
 }
 
-function getTestHomunculusEnv(testDir) {
-  const xdgDataHome = path.join(testDir, '.local', 'share');
-  return {
-    HOME: testDir,
-    XDG_DATA_HOME: xdgDataHome,
-    homunculusDir: path.join(xdgDataHome, 'ecc-homunculus'),
-  };
-}
-
-function writeInstinctFile(filePath, entries) {
-  const body = entries.map(entry => `---
-id: ${entry.id}
-trigger: "${entry.trigger}"
-confidence: ${entry.confidence}
-domain: ${entry.domain || 'general'}
-scope: ${entry.scope}
----
-
-## Action
-${entry.action}
-
-## Evidence
-${entry.evidence || 'Learned from repeated observations.'}
-`).join('\n');
-
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, body);
-}
-
 function getHookCommandByDescription(hooks, lifecycle, descriptionText) {
   const hookGroup = hooks.hooks[lifecycle]?.find(
     entry => entry.description && entry.description.includes(descriptionText)
@@ -299,12 +261,12 @@ async function runTests() {
   console.log('Hook Input Format Handling:');
 
   if (await asyncTest('hooks handle empty stdin gracefully', async () => {
-    const result = await runHookWithInput(path.join(scriptsDir, 'session-start.js'), {});
+    const result = await runHookWithInput(path.join(scriptsDir, 'check-console-log.js'), {});
     assert.strictEqual(result.code, 0, `Should exit 0, got ${result.code}`);
   })) passed++; else failed++;
 
   if (await asyncTest('hooks handle malformed JSON input', async () => {
-    const proc = spawn('node', [path.join(scriptsDir, 'session-start.js')], {
+    const proc = spawn('node', [path.join(scriptsDir, 'check-console-log.js')], {
       env: { ...process.env, ...ISOLATED_HOME_ENV },
       stdio: ['pipe', 'pipe', 'pipe']
     });
@@ -351,21 +313,6 @@ async function runTests() {
   // ==========================================
   console.log('\nHook Output Format:');
 
-  if (await asyncTest('session-start logs diagnostics to stderr and emits structured stdout when context exists', async () => {
-    const result = await runHookWithInput(path.join(scriptsDir, 'session-start.js'), {});
-    // Session-start should write info to stderr
-    assert.ok(result.stderr.length > 0, 'Should have stderr output');
-    assert.ok(result.stderr.includes('[SessionStart]'), 'Should have [SessionStart] prefix');
-    const payload = getSessionStartPayload(result.stdout);
-    assert.ok(payload.hookSpecificOutput, 'Should include hookSpecificOutput');
-    assert.strictEqual(payload.hookSpecificOutput.hookEventName, 'SessionStart');
-  })) passed++; else failed++;
-
-  if (await asyncTest('PreCompact hook logs to stderr', async () => {
-    const result = await runHookWithInput(path.join(scriptsDir, 'pre-compact.js'), {});
-    assert.ok(result.stderr.includes('[PreCompact]'), 'Should output to stderr with prefix');
-  })) passed++; else failed++;
-
   if (await asyncTest('dev server hook transforms command to tmux session', async () => {
     const hookCommand = getHookCommandById(hooks, 'PreToolUse', 'pre:bash:dispatcher');
     const result = await runHookCommand(hookCommand, {
@@ -388,168 +335,8 @@ async function runTests() {
   console.log('\nHook Exit Codes:');
 
   if (await asyncTest('non-blocking hooks exit with code 0', async () => {
-    const result = await runHookWithInput(path.join(scriptsDir, 'session-end.js'), {});
+    const result = await runHookWithInput(path.join(scriptsDir, 'check-console-log.js'), {});
     assert.strictEqual(result.code, 0, 'Non-blocking hook should exit 0');
-  })) passed++; else failed++;
-
-  if (await asyncTest('session-start registers an observer lease for the active session', async () => {
-    const testDir = createTestDir();
-    const projectDir = path.join(testDir, 'project');
-    fs.mkdirSync(projectDir, { recursive: true });
-
-    try {
-      const sessionId = `session-${Date.now()}`;
-      const homunculusEnv = getTestHomunculusEnv(testDir);
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'session-start.js'),
-        {},
-        {
-          HOME: homunculusEnv.HOME,
-          XDG_DATA_HOME: homunculusEnv.XDG_DATA_HOME,
-          CLAUDE_PROJECT_DIR: projectDir,
-          CLAUDE_SESSION_ID: sessionId
-        }
-      );
-
-      assert.strictEqual(result.code, 0, 'SessionStart should exit 0');
-      const projectsDir = path.join(homunculusEnv.homunculusDir, 'projects');
-      const projectEntries = fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : [];
-      assert.ok(projectEntries.length > 0, 'SessionStart should create a homunculus project directory');
-      const leaseDir = path.join(projectsDir, projectEntries[0], '.observer-sessions');
-      const leaseFiles = fs.existsSync(leaseDir) ? fs.readdirSync(leaseDir).filter(name => name.endsWith('.json')) : [];
-      assert.ok(leaseFiles.length === 1, `Expected one observer lease file, found ${leaseFiles.length}`);
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
-  if (await asyncTest('session-start injects high-confidence instincts into additionalContext', async () => {
-    const testDir = createTestDir();
-    const projectDir = path.join(testDir, 'project');
-    fs.mkdirSync(projectDir, { recursive: true });
-
-    try {
-      const projectId = crypto.createHash('sha256').update(projectDir).digest('hex').slice(0, 12);
-      const homunculusEnv = getTestHomunculusEnv(testDir);
-      const homunculusDir = homunculusEnv.homunculusDir;
-      const projectInstinctDir = path.join(homunculusDir, 'projects', projectId, 'instincts', 'personal');
-      const globalInstinctDir = path.join(homunculusDir, 'instincts', 'inherited');
-
-      writeInstinctFile(path.join(projectInstinctDir, 'project-instincts.yaml'), [
-        {
-          id: 'project-tests-first',
-          trigger: 'when changing tests',
-          confidence: 0.9,
-          scope: 'project',
-          action: 'Run the targeted *.test.js file first, then widen to node tests/run-all.js.',
-        },
-        {
-          id: 'project-low-confidence',
-          trigger: 'when guessing',
-          confidence: 0.4,
-          scope: 'project',
-          action: 'This should never be injected.',
-        },
-      ]);
-
-      writeInstinctFile(path.join(globalInstinctDir, 'global-instincts.yaml'), [
-        {
-          id: 'global-validation',
-          trigger: 'when editing hooks',
-          confidence: 0.82,
-          scope: 'global',
-          action: 'Keep hook scripts, tests, and docs aligned in the same change set.',
-        },
-      ]);
-
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'session-start.js'),
-        {},
-        {
-          HOME: homunculusEnv.HOME,
-          XDG_DATA_HOME: homunculusEnv.XDG_DATA_HOME,
-          CLAUDE_PROJECT_DIR: projectDir,
-        }
-      );
-
-      assert.strictEqual(result.code, 0, 'SessionStart should exit 0');
-      const payload = getSessionStartPayload(result.stdout);
-      const additionalContext = payload.hookSpecificOutput.additionalContext;
-
-      assert.ok(additionalContext.includes('Active instincts:'), 'Should inject instinct summary into additionalContext');
-      assert.ok(additionalContext.includes('[project 90%] Run the targeted *.test.js file first, then widen to node tests/run-all.js.'), 'Should include project-scoped instinct');
-      assert.ok(additionalContext.includes('[global 82%] Keep hook scripts, tests, and docs aligned in the same change set.'), 'Should include global instinct');
-      assert.ok(!additionalContext.includes('This should never be injected.'), 'Should exclude low-confidence instincts');
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
-  if (await asyncTest('session-end-marker removes the last lease and stops the observer process', async () => {
-    const testDir = createTestDir();
-    const projectDir = path.join(testDir, 'project');
-    fs.mkdirSync(projectDir, { recursive: true });
-
-    const sessionId = `session-${Date.now()}`;
-    const sleeper = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"], {
-      stdio: 'ignore'
-    });
-
-    try {
-      const homunculusEnv = getTestHomunculusEnv(testDir);
-      await runHookWithInput(
-        path.join(scriptsDir, 'session-start.js'),
-        {},
-        {
-          HOME: homunculusEnv.HOME,
-          XDG_DATA_HOME: homunculusEnv.XDG_DATA_HOME,
-          CLAUDE_PROJECT_DIR: projectDir,
-          CLAUDE_SESSION_ID: sessionId
-        }
-      );
-
-      const projectsDir = path.join(homunculusEnv.homunculusDir, 'projects');
-      const projectEntries = fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : [];
-      assert.ok(projectEntries.length > 0, 'Expected SessionStart to create a homunculus project directory');
-      const projectStorageDir = path.join(projectsDir, projectEntries[0]);
-      const pidFile = path.join(projectStorageDir, '.observer.pid');
-      fs.writeFileSync(pidFile, `${sleeper.pid}\n`);
-
-      const markerInput = { hook_event_name: 'SessionEnd' };
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'session-end-marker.js'),
-        markerInput,
-        {
-          HOME: homunculusEnv.HOME,
-          XDG_DATA_HOME: homunculusEnv.XDG_DATA_HOME,
-          CLAUDE_PROJECT_DIR: projectDir,
-          CLAUDE_SESSION_ID: sessionId
-        }
-      );
-
-      assert.strictEqual(result.code, 0, 'SessionEnd marker should exit 0');
-      assert.strictEqual(result.stdout, JSON.stringify(markerInput), 'SessionEnd marker should pass stdin through unchanged');
-
-      await new Promise(resolve => setTimeout(resolve, 150));
-      const exited = sleeper.exitCode !== null || sleeper.signalCode !== null;
-      let processAlive = !exited;
-      if (processAlive) {
-        try {
-          process.kill(sleeper.pid, 0);
-        } catch {
-          processAlive = false;
-        }
-      }
-      assert.strictEqual(processAlive, false, 'SessionEnd marker should stop the observer process when the last lease ends');
-
-      const leaseDir = path.join(projectStorageDir, '.observer-sessions');
-      const leaseFiles = fs.existsSync(leaseDir) ? fs.readdirSync(leaseDir).filter(name => name.endsWith('.json')) : [];
-      assert.strictEqual(leaseFiles.length, 0, 'SessionEnd marker should remove the finished session lease');
-      assert.strictEqual(fs.existsSync(pidFile), false, 'SessionEnd marker should remove the observer pid file after stopping it');
-    } finally {
-      sleeper.kill();
-      cleanupTestDir(testDir);
-    }
   })) passed++; else failed++;
 
   if (await asyncTest('dev server hook transforms yarn dev to tmux session', async () => {
@@ -612,23 +399,6 @@ async function runTests() {
     }
   })) passed++; else failed++;
 
-  if (await asyncTest('hooks handle missing files gracefully', async () => {
-    const testDir = createTestDir();
-    const transcriptPath = path.join(testDir, 'nonexistent.jsonl');
-
-    try {
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'evaluate-session.js'),
-        { transcript_path: transcriptPath }
-      );
-
-      // Should not crash, just skip processing
-      assert.strictEqual(result.code, 0, 'Should exit 0 for missing file');
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
   // ==========================================
   // Realistic Scenario Tests
   // ==========================================
@@ -657,33 +427,6 @@ async function runTests() {
     }
   })) passed++; else failed++;
 
-  if (await asyncTest('evaluate-session processes transcript with sufficient messages', async () => {
-    const testDir = createTestDir();
-    const transcriptPath = path.join(testDir, 'transcript.jsonl');
-
-    // Create a transcript with 15 user messages
-    const messages = Array(15).fill(null).map((_, i) => ({
-      type: 'user',
-      content: `Test message ${i + 1}`
-    }));
-
-    fs.writeFileSync(
-      transcriptPath,
-      messages.map(m => JSON.stringify(m)).join('\n')
-    );
-
-    try {
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'evaluate-session.js'),
-        { transcript_path: transcriptPath }
-      );
-
-      assert.ok(result.stderr.includes('15 messages'), 'Should process session');
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
   if (await asyncTest('PostToolUse PR hook extracts PR URL', async () => {
     const hookCommand = getHookCommandById(hooks, 'PostToolUse', 'post:dispatcher:async');
     const testDir = createTestDir();
@@ -705,125 +448,6 @@ async function runTests() {
   })) passed++; else failed++;
 
   // ==========================================
-  // Session End Transcript Parsing Tests
-  // ==========================================
-  console.log('\nSession End Transcript Parsing:');
-
-  if (await asyncTest('session-end extracts summary from mixed JSONL formats', async () => {
-    const testDir = createTestDir();
-    const transcriptPath = path.join(testDir, 'mixed-transcript.jsonl');
-
-    // Create transcript with both direct tool_use and nested assistant message formats
-    const lines = [
-      JSON.stringify({ type: 'user', content: 'Fix the login bug' }),
-      JSON.stringify({ type: 'tool_use', name: 'Read', input: { file_path: 'src/auth.ts' } }),
-      JSON.stringify({ type: 'assistant', message: { content: [
-        { type: 'tool_use', name: 'Edit', input: { file_path: 'src/auth.ts' } }
-      ]}}),
-      JSON.stringify({ type: 'user', content: 'Now add tests' }),
-      JSON.stringify({ type: 'assistant', message: { content: [
-        { type: 'tool_use', name: 'Write', input: { file_path: 'tests/auth.test.ts' } },
-        { type: 'text', text: 'Here are the tests' }
-      ]}}),
-      JSON.stringify({ type: 'user', content: 'Looks good, commit' })
-    ];
-    fs.writeFileSync(transcriptPath, lines.join('\n'));
-
-    try {
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'session-end.js'),
-        { transcript_path: transcriptPath },
-        { HOME: testDir, USERPROFILE: testDir }
-      );
-
-      assert.strictEqual(result.code, 0, 'Should exit 0');
-      assert.ok(result.stderr.includes('[SessionEnd]'), 'Should have SessionEnd log');
-
-      // Verify a session file was created
-      const sessionsDir = path.join(testDir, '.claude', 'sessions');
-      if (fs.existsSync(sessionsDir)) {
-        const files = fs.readdirSync(sessionsDir).filter(f => f.endsWith('.tmp'));
-        assert.ok(files.length > 0, 'Should create a session file');
-
-        // Verify session content includes tasks from user messages
-        const content = fs.readFileSync(path.join(sessionsDir, files[0]), 'utf8');
-        assert.ok(content.includes('Fix the login bug'), 'Should include first user message');
-        assert.ok(content.includes('auth.ts'), 'Should include modified files');
-      }
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
-  if (await asyncTest('session-end handles transcript with malformed lines gracefully', async () => {
-    const testDir = createTestDir();
-    const transcriptPath = path.join(testDir, 'malformed-transcript.jsonl');
-
-    const lines = [
-      JSON.stringify({ type: 'user', content: 'Task 1' }),
-      '{broken json here',
-      JSON.stringify({ type: 'user', content: 'Task 2' }),
-      '{"truncated":',
-      JSON.stringify({ type: 'user', content: 'Task 3' })
-    ];
-    fs.writeFileSync(transcriptPath, lines.join('\n'));
-
-    try {
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'session-end.js'),
-        { transcript_path: transcriptPath },
-        { HOME: testDir, USERPROFILE: testDir }
-      );
-
-      assert.strictEqual(result.code, 0, 'Should exit 0 despite malformed lines');
-      // Should still process the valid lines
-      assert.ok(result.stderr.includes('[SessionEnd]'), 'Should have SessionEnd log');
-      assert.ok(result.stderr.includes('unparseable'), 'Should warn about unparseable lines');
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
-  if (await asyncTest('session-end creates session file with nested user messages', async () => {
-    const testDir = createTestDir();
-    const transcriptPath = path.join(testDir, 'nested-transcript.jsonl');
-
-    // Claude Code JSONL format uses nested message.content arrays
-    const lines = [
-      JSON.stringify({ type: 'user', message: { role: 'user', content: [
-        { type: 'text', text: 'Refactor the utils module' }
-      ]}}),
-      JSON.stringify({ type: 'assistant', message: { content: [
-        { type: 'tool_use', name: 'Read', input: { file_path: 'lib/utils.js' } }
-      ]}}),
-      JSON.stringify({ type: 'user', message: { role: 'user', content: 'Approve the changes' }})
-    ];
-    fs.writeFileSync(transcriptPath, lines.join('\n'));
-
-    try {
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'session-end.js'),
-        { transcript_path: transcriptPath },
-        { HOME: testDir, USERPROFILE: testDir }
-      );
-
-      assert.strictEqual(result.code, 0, 'Should exit 0');
-
-      // Check session file was created
-      const sessionsDir = path.join(testDir, '.claude', 'sessions');
-      if (fs.existsSync(sessionsDir)) {
-        const files = fs.readdirSync(sessionsDir).filter(f => f.endsWith('.tmp'));
-        assert.ok(files.length > 0, 'Should create session file');
-        const content = fs.readFileSync(path.join(sessionsDir, files[0]), 'utf8');
-        assert.ok(content.includes('Refactor the utils module') || content.includes('Approve'),
-          'Should extract user messages from nested format');
-      }
-    } finally {
-      cleanupTestDir(testDir);
-    }
-  })) passed++; else failed++;
-
-  // ==========================================
   // Error Handling Tests
   // ==========================================
   console.log('\nError Handling:');
@@ -839,7 +463,7 @@ async function runTests() {
 
   if (await asyncTest('hooks handle null and missing values in input', async () => {
     const result = await runHookWithInput(
-      path.join(scriptsDir, 'session-start.js'),
+      path.join(scriptsDir, 'check-console-log.js'),
       { tool_input: null }
     );
 
@@ -854,7 +478,7 @@ async function runTests() {
 
     const startTime = Date.now();
     const result = await runHookWithInput(
-      path.join(scriptsDir, 'session-start.js'),
+      path.join(scriptsDir, 'check-console-log.js'),
       largeInput
     );
     const elapsed = Date.now() - startTime;
@@ -893,9 +517,7 @@ async function runTests() {
   })) passed++; else failed++;
 
   if (await asyncTest('hooks handle truncated JSON from overflow gracefully', async () => {
-    // session-end parses stdin JSON. If input is > 1MB and truncated mid-JSON,
-    // JSON.parse should fail and fall back to env var
-    const proc = spawn('node', [path.join(scriptsDir, 'session-end.js')], {
+    const proc = spawn('node', [path.join(scriptsDir, 'check-console-log.js')], {
       env: { ...process.env, ...ISOLATED_HOME_ENV },
       stdio: ['pipe', 'pipe', 'pipe']
     });
@@ -918,7 +540,6 @@ async function runTests() {
       proc.on('close', (c) => { code = c; resolve(); });
     });
 
-    // Should exit 0 even if JSON parse fails (falls back to env var or null)
     assert.strictEqual(code, 0, 'Should not crash on truncated JSON');
   })) passed++; else failed++;
 

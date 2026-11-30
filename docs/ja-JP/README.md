@@ -994,11 +994,7 @@ ECC/
 |   |   |-- utils.js             # クロスプラットフォームのファイル/パス/システムユーティリティ
 |   |   |-- package-manager.js   # パッケージマネージャーの検出と選択
 |   |-- hooks/                   # Hook の実装
-|   |   |-- session-start.js     # セッション開始時にコンテキストを読み込む
-|   |   |-- session-end.js       # セッション終了時に状態を保存する
-|   |   |-- pre-compact.js       # コンパクション前の状態保存
 |   |   |-- suggest-compact.js   # 戦略的コンパクション提案
-|   |   |-- evaluate-session.js  # セッションからパターンを抽出
 |   |-- setup-package-manager.js # インタラクティブなパッケージマネージャー設定
 |
 |-- tests/            # テストスイート

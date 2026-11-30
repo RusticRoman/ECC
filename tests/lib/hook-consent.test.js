@@ -34,7 +34,7 @@ function buildHookPlan() {
     SessionStart: [{
       id: 'session:start',
       matcher: '.*',
-      hooks: [{ type: 'command', command: 'node /target/scripts/hooks/session-start.js' }],
+      hooks: [{ type: 'command', command: 'node /target/scripts/hooks/check-console-log.js' }],
     }],
   };
   return {
@@ -47,7 +47,7 @@ function buildHookPlan() {
         destinationPath: '/target/settings.json',
         managedHooks,
       },
-      { kind: 'copy-file', moduleId: 'hooks-runtime', sourceRelativePath: 'scripts/hooks/session-start.js', destinationPath: '/target/scripts/hooks/session-start.js' },
+      { kind: 'copy-file', moduleId: 'hooks-runtime', sourceRelativePath: 'scripts/hooks/check-console-log.js', destinationPath: '/target/scripts/hooks/check-console-log.js' },
     ],
     selectedModuleIds: ['rules-core', 'hooks-runtime'],
     excludedModuleIds: [],

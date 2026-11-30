@@ -163,19 +163,15 @@ function formatSpawnFailure(result, elapsedMs) {
   });
 }
 
-// All registered Stop hooks (hooks/hooks.json).
+// Registered Stop hooks that are still Node scripts (hooks/hooks.json).
 const STOP_HOOKS = [
   ['stop:format-typecheck', 'scripts/hooks/stop-format-typecheck.js'],
-  ['stop:check-console-log', 'scripts/hooks/check-console-log.js'],
-  ['stop:session-end', 'scripts/hooks/session-end.js'],
-  ['stop:evaluate-session', 'scripts/hooks/evaluate-session.js'],
-  ['stop:cost-tracker', 'scripts/hooks/cost-tracker.js']
+  ['stop:check-console-log', 'scripts/hooks/check-console-log.js']
 ];
 
 // Direct-invocation legacy paths that echo stdin.
 const ECHOING_STOP_HOOKS = [
-  'scripts/hooks/stop-format-typecheck.js',
-  'scripts/hooks/cost-tracker.js'
+  'scripts/hooks/stop-format-typecheck.js'
 ];
 
 console.log('\nStop hook stdout contract tests (#2090):');
@@ -184,7 +180,7 @@ let passed = 0;
 let failed = 0;
 
 // A 100KB last_assistant_message is a realistic long-session Stop payload.
-// Before the fix, cost-tracker echoed it cut at 64KB through the production
+// Before the fix, Stop hooks echoed it cut at 64KB through the production
 // runner path, making the harness report "JSON validation failed".
 const realisticPayload = stopPayload(100 * 1024);
 
@@ -438,17 +434,6 @@ if (
     const result = runDirect('scripts/hooks/check-console-log.js', realisticPayload);
     assert.strictEqual(result.status, 0);
     assert.strictEqual(result.stdout, realisticPayload, 'pass-through must not be cut at the pipe buffer');
-    JSON.parse(result.stdout);
-  })
-)
-  passed++;
-else failed++;
-
-if (
-  test('cost-tracker invoked directly echoes a sub-cap >64KB payload uncut', () => {
-    const result = runDirect('scripts/hooks/cost-tracker.js', realisticPayload);
-    assert.strictEqual(result.status, 0);
-    assert.strictEqual(result.stdout, realisticPayload, 'the old 64KB cap must not cut realistic Stop payloads');
     JSON.parse(result.stdout);
   })
 )

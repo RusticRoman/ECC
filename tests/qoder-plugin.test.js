@@ -95,14 +95,10 @@ if (fs.existsSync(manifestPath) && fs.existsSync(hooksPath)) {
     assert.strictEqual(registrations[0].hooks.length, 1);
     const hook = registrations[0].hooks[0];
     assert.strictEqual(hook.type, 'command');
-    assert.strictEqual(hook.command, 'node');
+    assert.strictEqual(hook.command, 'sh');
     assert.ok(Array.isArray(hook.args));
     assert.ok(Number.isInteger(hook.timeout) && hook.timeout > 0);
-    assert.strictEqual(hook.args[0], '${QODER_PLUGIN_ROOT}/scripts/hooks/plugin-hook-bootstrap.js');
-    assert.deepStrictEqual(hook.args.slice(1), [
-      'node',
-      'scripts/hooks/session-start-bootstrap.js',
-    ]);
+    assert.deepStrictEqual(hook.args, ['${QODER_PLUGIN_ROOT}/bin/ecc-hook', 'session:start']);
   });
 
   test('declared Qoder SessionStart launcher executes from QODER_PLUGIN_ROOT', () => {

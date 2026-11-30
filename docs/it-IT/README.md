@@ -1058,11 +1058,7 @@ ECC/
 |   |   |-- utils.js             # Utility multipiattaforma per file/percorsi/sistema
 |   |   |-- package-manager.js   # Rilevamento e selezione del package manager
 |   |-- hooks/                   # Implementazioni degli hook
-|   |   |-- session-start.js     # Carica il contesto all'avvio della sessione
-|   |   |-- session-end.js       # Salva lo stato alla fine della sessione
-|   |   |-- pre-compact.js       # Salvataggio dello stato prima della compattazione
 |   |   |-- suggest-compact.js   # Suggerimenti di compattazione strategica
-|   |   |-- evaluate-session.js  # Estrai pattern dalle sessioni
 |   |-- setup-package-manager.js # Configurazione interattiva del package manager
 |
 |-- tests/            # Suite di test

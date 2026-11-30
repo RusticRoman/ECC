@@ -6,11 +6,10 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node",
+            "command": "sh",
             "args": [
-              "${QODER_PLUGIN_ROOT}/scripts/hooks/plugin-hook-bootstrap.js",
-              "node",
-              "scripts/hooks/session-start-bootstrap.js"
+              "${QODER_PLUGIN_ROOT}/bin/ecc-hook",
+              "session:start"
             ],
             "timeout": 30,
             "statusMessage": "Loading ECC session context"

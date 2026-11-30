@@ -200,7 +200,7 @@ function runTests() {
 
   if (
     test('readSessionCost returns the LAST cumulative row, not the sum (cost-tracker contract)', () => {
-      // cost-tracker.js writes one row per Stop event; each row is already
+      // the native stop:cost-tracker hook writes one row per Stop event; each row is already
       // a cumulative session total ("To get per-session cost, take the
       // last row per session_id."). Summing across rows over-counts:
       // 0.01 + 0.02 + 0.03 = 0.06, but the correct answer is 0.03.

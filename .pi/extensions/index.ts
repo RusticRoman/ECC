@@ -7,7 +7,7 @@
  * generated under `.pi/`.
  *
  * What this file adapts:
- *   - Pi lifecycle events -> ECC's existing hook runner (`run-with-flags.js`),
+ *   - Pi lifecycle events -> ECC's hook launcher (`bin/ecc-hook <id>`),
  *     so ECC hook profiles and disable flags keep working under Pi.
  *   - ECC's SessionStart `additionalContext` payload -> Pi's system prompt.
  *   - A `/ecc-doctor` command for install diagnostics.
@@ -15,11 +15,8 @@
  * Design constraints (see .pi/README.md):
  *   - Hooks resolve relative to THIS file, never `process.cwd()`, so a global
  *     `pi install` works from any project directory.
- *   - Hooks execute via `execFile(hookRuntime, [...])` with no shell, so paths
- *     containing spaces or shell metacharacters are safe. The hook runtime is
- *     selected separately because compiled OMP may report `process.release.name`
- *     as `node` while `process.execPath` points back to `omp`; Bun is detected
- *     separately via `process.versions.bun`.
+ *   - Hooks execute via `execFile("sh", [launcher, id])` with no command
+ *     string, so paths containing spaces or shell metacharacters are safe.
  *   - Hook failures are isolated: a broken, missing, slow, or misconfigured hook
  *     degrades to a warning and never terminates the Pi session.
  */
@@ -119,8 +116,8 @@ interface ExtensionAPI {
  */
 const ECC_ROOT = path.resolve(__dirname, "..", "..")
 
-/** ECC's universal hook runner. It applies hook-profile and disable flags. */
-const HOOK_RUNNER = path.join(ECC_ROOT, "scripts", "hooks", "run-with-flags.js")
+/** ECC's hook launcher. It applies hook-profile and disable flags. */
+const HOOK_LAUNCHER = path.join(ECC_ROOT, "bin", "ecc-hook")
 
 const HOOK_TIMEOUT_MS = 30_000
 const MAX_HOOK_OUTPUT_BYTES = 1024 * 1024
@@ -164,28 +161,11 @@ const COMPANION_PACKAGES = [
   "@juicesharp/rpiv-todo",
 ] as const
 
-interface HookSpec {
-  /** ECC hook id, used for profile gating and disable flags. */
-  id: string
-  /** Hook script path relative to the ECC package root. */
-  script: string
-  /** Hook profiles the hook participates in. */
-  profiles: string
-}
-
 /** Mirrors the SessionStart wiring in `hooks/hooks.json`. */
-const SESSION_START_HOOK: HookSpec = {
-  id: "session:start",
-  script: "scripts/hooks/session-start.js",
-  profiles: "minimal,standard,strict",
-}
+const SESSION_START_HOOK = "session:start"
 
 /** Mirrors the SessionEnd wiring in `hooks/hooks.json`. */
-const SESSION_END_HOOK: HookSpec = {
-  id: "session:end:marker",
-  script: "scripts/hooks/session-end-marker.js",
-  profiles: "minimal,standard,strict",
-}
+const SESSION_END_HOOK = "session:end:marker"
 
 interface HookResult {
   stdout: string
@@ -193,41 +173,30 @@ interface HookResult {
 }
 
 /**
- * Run an ECC hook through ECC's own runner.
+ * Run an ECC hook through ECC's own launcher.
  *
- * Never rejects: an invalid runtime override, a missing runner, a non-zero exit,
+ * Never rejects: a missing launcher, a non-zero exit,
  * a timeout, or a spawn error all resolve to a `failure` string that the caller
  * surfaces as a warning.
  */
 function runEccHook(
-  spec: HookSpec,
+  hookId: string,
   payload: unknown,
   env: NodeJS.ProcessEnv,
   cwd: string
 ): Promise<HookResult> {
   return new Promise(resolve => {
-    if (!fs.existsSync(HOOK_RUNNER)) {
-      resolve({ stdout: "", failure: `hook runner not found at ${HOOK_RUNNER}` })
-      return
-    }
-    let hookRuntime: string
-    try {
-      hookRuntime = resolveHookRuntime()
-    } catch (error) {
-      resolve({
-        stdout: "",
-        failure: `${spec.id}: ${(error as Error).message}`,
-      })
+    if (!fs.existsSync(HOOK_LAUNCHER)) {
+      resolve({ stdout: "", failure: `hook launcher not found at ${HOOK_LAUNCHER}` })
       return
     }
 
     const child = execFile(
-      hookRuntime,
-      [HOOK_RUNNER, spec.id, spec.script, spec.profiles],
+      "sh",
+      [HOOK_LAUNCHER, hookId],
       {
-        // Hooks inspect the user's project, so they run there. Only the script
-        // path is package-relative, and the runner resolves that from
-        // CLAUDE_PLUGIN_ROOT rather than from the working directory.
+        // Hooks inspect the user's project, so they run there. The launcher
+        // resolves the package from CLAUDE_PLUGIN_ROOT, not the working directory.
         cwd,
         env,
         timeout: HOOK_TIMEOUT_MS,
@@ -237,7 +206,7 @@ function runEccHook(
       (error, stdout) => {
         const text = typeof stdout === "string" ? stdout : ""
         if (error) {
-          resolve({ stdout: text, failure: `${spec.id}: ${error.message}` })
+          resolve({ stdout: text, failure: `${hookId}: ${error.message}` })
           return
         }
         resolve({ stdout: text })
@@ -245,7 +214,7 @@ function runEccHook(
     )
 
     child.on("error", error => {
-      resolve({ stdout: "", failure: `${spec.id}: ${error.message}` })
+      resolve({ stdout: "", failure: `${hookId}: ${error.message}` })
     })
 
     // stdin.end() writes asynchronously. A hook that exits, short-circuits, or
@@ -254,7 +223,7 @@ function runEccHook(
     // Without this listener that event is unhandled and would take the Pi
     // session down, breaking the isolation guarantee documented above.
     child.stdin?.on("error", error => {
-      resolve({ stdout: "", failure: `${spec.id}: could not write hook payload (${error.message})` })
+      resolve({ stdout: "", failure: `${hookId}: could not write hook payload (${error.message})` })
     })
 
     try {
@@ -262,7 +231,7 @@ function runEccHook(
     } catch (error) {
       resolve({
         stdout: "",
-        failure: `${spec.id}: could not write hook payload (${(error as Error).message})`,
+        failure: `${hookId}: could not write hook payload (${(error as Error).message})`,
       })
     }
   })
@@ -652,8 +621,8 @@ function buildDoctorReport(ctx: ExtensionContext): string {
     "Engineering rules (injected into the system prompt)",
     `  ${describeRulesStatus()}`,
     "",
-    "Hook runner",
-    `  ${fs.existsSync(HOOK_RUNNER) ? "found" : "NOT FOUND"} (${HOOK_RUNNER})`,
+    "Hook launcher",
+    `  ${fs.existsSync(HOOK_LAUNCHER) ? "found" : "NOT FOUND"} (${HOOK_LAUNCHER})`,
     `  profile:       ${process.env.ECC_HOOK_PROFILE || "standard (default)"}`,
     `  disabled:      ${process.env.ECC_DISABLED_HOOKS || "none"}`,
     "",

@@ -4,14 +4,14 @@
     {
       "event": "SessionStart",
       "id": "session:start",
-      "script": "scripts/hooks/session-start-bootstrap.js",
+      "command": "bin/ecc-hook session:start",
       "purpose": "Load bounded prior context and detect project state at session start.",
       "blocking": false
     },
     {
       "event": "PreCompact",
       "id": "pre:compact",
-      "script": "scripts/hooks/pre-compact.js",
+      "command": "bin/ecc-hook pre:compact",
       "purpose": "Persist session state before context compaction.",
       "blocking": false
     },
@@ -37,9 +37,9 @@
       "blocking": false
     },
     {
-      "event": "SessionEnd",
-      "id": "session:end",
-      "script": "scripts/hooks/session-end.js",
+      "event": "Stop",
+      "id": "stop:session-end",
+      "command": "bin/ecc-hook stop:session-end",
       "purpose": "Persist session-end summaries when transcript metadata is available.",
       "blocking": false
     }

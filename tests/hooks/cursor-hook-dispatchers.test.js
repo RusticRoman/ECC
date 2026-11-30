@@ -154,16 +154,6 @@ function createInstalledCursorFixture(options = {}) {
     ].join('\n')
   );
   writeFile(
-    path.join(scriptsRoot, 'hooks', 'session-end.js'),
-    [
-      "'use strict';",
-      "const fs = require('fs');",
-      "fs.appendFileSync(process.env.CURSOR_HOOK_LOG, 'session-end\\n');",
-      "process.stdout.write(require('fs').readFileSync(0, 'utf8'));",
-      '',
-    ].join('\n')
-  );
-  writeFile(
     path.join(scriptsRoot, 'hooks', 'post-edit-accumulator.js'),
     [
       "'use strict';",
@@ -186,13 +176,26 @@ function createInstalledCursorFixture(options = {}) {
     "process.stdout.write(JSON.stringify({ env: { ECC_AGENT_DATA_HOME: '/tmp/cursor-ecc' }, additional_context: 'cursor env' }));\n"
   );
   writeFile(
-    path.join(scriptsRoot, 'hooks', 'session-start.js'),
+    path.join(cursorRoot, 'bin', 'ecc-hook'),
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$(dirname "$0")/fake-ecc-hook.js" "$@"\n`
+  );
+  writeFile(
+    path.join(cursorRoot, 'bin', 'fake-ecc-hook.js'),
     [
       "const fs = require('fs');",
-      "const input = JSON.parse(fs.readFileSync(0, 'utf8'));",
-      "if (input.hook_event_name !== 'SessionStart' || input.source !== 'startup') process.exit(3);",
-      "if (process.env.ECC_AGENT_DATA_HOME !== '/tmp/cursor-ecc') process.exit(4);",
-      "process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'shared context' } }));",
+      "const path = require('path');",
+      "const id = process.argv[2];",
+      "const raw = fs.readFileSync(0, 'utf8');",
+      "if (process.env.CLAUDE_PLUGIN_ROOT !== path.resolve(__dirname, '..')) process.exit(5);",
+      "if (id === 'session:start') {",
+      "  const input = JSON.parse(raw);",
+      "  if (input.hook_event_name !== 'SessionStart' || input.source !== 'startup') process.exit(3);",
+      "  if (process.env.ECC_AGENT_DATA_HOME !== '/tmp/cursor-ecc') process.exit(4);",
+      "  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'shared context' } }));",
+      "} else {",
+      "  fs.appendFileSync(process.env.CURSOR_HOOK_LOG, `${id}\\n`);",
+      "  process.stdout.write(raw);",
+      "}",
       '',
     ].join('\n')
   );
@@ -448,7 +451,7 @@ if (test('Stop reserves time for lifecycle hooks before the format batch', () =>
     assert.strictEqual(result.status, 0, result.stderr);
     assert.deepStrictEqual(
       fs.readFileSync(fixture.logPath, 'utf8').trim().split('\n'),
-      ['session-end', 'stop-format-typecheck:210000']
+      ['stop:session-end', 'stop-format-typecheck:210000']
     );
     assert.deepStrictEqual(createStopFormatTypecheckOptions({ CLAUDE_SESSION_ID: 'abc' }), {
       timeout: 225000,

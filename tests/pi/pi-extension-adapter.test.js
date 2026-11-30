@@ -17,9 +17,9 @@
  * `require()`d or `import()`ed from a plain Node test — source inspection is
  * the only option available without adding a build step or a new dependency.
  *
- * Group 2 exercises ECC's real hook runner (`scripts/hooks/run-with-flags.js`)
- * with the exact argv/env shape the adapter builds, so the fix is proven by
- * behavior, not just by grep.
+ * Group 2 exercises ECC's real hook launcher (`bin/ecc-hook`) with the exact
+ * argv/env shape the adapter builds, so the fix is proven by behavior, not
+ * just by grep.
  *
  * Group 3 covers three fixes a code review added on top of the above: EPIPE
  * isolation on `child.stdin`, clearing stale `pendingContext` at session
@@ -92,43 +92,45 @@ const ISOLATED_HOME_ENV = { HOME: ISOLATED_HOME, USERPROFILE: ISOLATED_HOME }
 process.on("exit", () => fs.rmSync(ISOLATED_HOME, { recursive: true, force: true }))
 
 /**
- * Invokes ECC's hook runner like the adapter (`runEccHook` in
- * .pi/extensions/index.ts): it uses the test host's Node executable with the
- * same argv shape and JSON payload on stdin. No shell is used.
+ * Invokes ECC's hook launcher like the adapter (`runEccHook` in
+ * .pi/extensions/index.ts): `sh` with the launcher path and hook id as argv
+ * and the JSON payload on stdin. No command string is interpreted.
  */
-function runHookRunner(eccRoot, hookId, relScript, profiles, payload, extraEnv, cwd) {
-  const runner = path.join(eccRoot, "scripts", "hooks", "run-with-flags.js")
-  return spawnSync(process.execPath, [runner, hookId, relScript, profiles], {
+function runHookLauncher(eccRoot, hookId, payload, extraEnv, cwd) {
+  const launcher = path.join(eccRoot, "bin", "ecc-hook")
+  const result = spawnSync("sh", [launcher, hookId], {
     input: JSON.stringify(payload),
     encoding: "utf8",
     cwd: cwd || eccRoot,
     timeout: 30000,
     env: { ...process.env, ...ISOLATED_HOME_ENV, CLAUDE_PLUGIN_ROOT: eccRoot, ECC_PLUGIN_ROOT: eccRoot, ...extraEnv },
   })
+  assert.ok(
+    !String(result.stderr || "").includes("unknown hook id"),
+    `${hookId} fell back to the Node router instead of running natively; build target/release/ecc-hook first (stderr: ${result.stderr})`
+  )
+  return result
 }
 
 /**
  * Builds a minimal, standalone ECC package skeleton under a fresh temp
  * directory so tests 8/9 can simulate a global install without touching the
- * real repo. Only the files `run-with-flags.js` -> `session-end-marker.js`
- * actually `require()` at runtime are copied.
+ * real repo: the launcher, its Node fallback, and the release binary when built.
  */
 function buildEccSkeleton(repoRoot) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ecc pi test-"))
-  const hooksDir = path.join(root, "scripts", "hooks")
-  fs.mkdirSync(hooksDir, { recursive: true })
-
-  for (const name of [
-    "hook-input.js",
-    "hook-input-limits.js",
-    "run-with-flags.js",
-    "hook-watchdog.js",
-    "session-end-marker.js",
-    "pretooluse-visible-output.js",
-  ]) {
-    fs.cpSync(path.join(repoRoot, "scripts", "hooks", name), path.join(hooksDir, name))
+  fs.mkdirSync(path.join(root, "bin"), { recursive: true })
+  fs.mkdirSync(path.join(root, "scripts", "hooks"), { recursive: true })
+  fs.cpSync(path.join(repoRoot, "bin", "ecc-hook"), path.join(root, "bin", "ecc-hook"))
+  fs.cpSync(
+    path.join(repoRoot, "scripts", "hooks", "legacy-route.js"),
+    path.join(root, "scripts", "hooks", "legacy-route.js")
+  )
+  const binary = path.join(repoRoot, "target", "release", "ecc-hook")
+  if (fs.existsSync(binary)) {
+    fs.mkdirSync(path.join(root, "target", "release"), { recursive: true })
+    fs.cpSync(binary, path.join(root, "target", "release", "ecc-hook"))
   }
-  fs.cpSync(path.join(repoRoot, "scripts", "lib"), path.join(root, "scripts", "lib"), { recursive: true })
 
   return root
 }
@@ -423,7 +425,7 @@ async function main() {
           "the path-with-spaces / injection risk execFile(...) with no shell was meant to avoid"
       )
     }],
-    ["selects a real Node runtime instead of compiled OMP's masquerading process.execPath", () => {
+    ["runs hooks through bin/ecc-hook and keeps the Node runtime selector for doctor", () => {
       const runtimeSource = fs.readFileSync(
         path.join(repoRoot, ".pi", "extensions", "hook-runtime.js"),
         "utf8"
@@ -431,17 +433,14 @@ async function main() {
       const runHookStart = extensionSource.indexOf("function runEccHook")
       const runHookEnd = extensionSource.indexOf("function resolveHookCwd")
       const runHookSource = extensionSource.slice(runHookStart, runHookEnd)
-      const beforeRunHookSource = extensionSource.slice(0, runHookStart)
       assert.ok(
         extensionSource.includes('from "./hook-runtime.js"'),
         "expected the adapter to import the shared hook runtime selector"
       )
       assert.ok(
-        !beforeRunHookSource.includes("resolveHookRuntime()") &&
-          /try\s*\{\s*hookRuntime = resolveHookRuntime\(\)\s*\}\s*catch/.test(runHookSource) &&
-          /execFile\(\s*hookRuntime,/.test(runHookSource),
-        "expected runEccHook to resolve its runtime inside the guarded hook path rather than " +
-          "during module initialization"
+        /path\.join\(\s*ECC_ROOT\s*,\s*"bin"\s*,\s*"ecc-hook"\s*\)/.test(extensionSource) &&
+          /execFile\(\s*"sh",\s*\[HOOK_LAUNCHER, hookId\]/.test(runHookSource),
+        "expected runEccHook to pass the package-relative launcher and hook id to sh as argv"
       )
       assert.ok(
         runtimeSource.includes("process.versions?.bun") &&
@@ -640,7 +639,7 @@ async function main() {
       )
     }],
 
-    // ---- Group 2: real hook-runner behavior ---------------------------
+    // ---- Group 2: real hook-launcher behavior ---------------------------
 
     ["GLOBAL INSTALL + SPACE IN PATH: hook execution succeeds from a package root whose path contains a space", () => {
       const skeletonRoot = buildEccSkeleton(repoRoot)
@@ -651,25 +650,23 @@ async function main() {
             "a global-install path (e.g. 'Application Support') — got: " + skeletonRoot
         )
 
-        const result = runHookRunner(
+        const result = runHookLauncher(
           skeletonRoot,
           "session:end:marker",
-          "scripts/hooks/session-end-marker.js",
-          "minimal,standard,strict",
           { hook_event_name: "SessionEnd", reason: "quit", cwd: skeletonRoot, session_id: "pi-adapter-test" }
         )
 
         assert.strictEqual(
           result.error,
           undefined,
-          "hook runner failed to spawn from a package root containing a space " +
+          "hook launcher failed to spawn from a package root containing a space " +
             `(${skeletonRoot}); this is exactly the shell-interpolation regression ` +
             `PR #2352 was rejected for (error: ${result.error && result.error.message})`
         )
         assert.strictEqual(
           result.status,
           0,
-          "hook runner exited non-zero when invoked from a package root containing a " +
+          "hook launcher exited non-zero when invoked from a package root containing a " +
             `space (${skeletonRoot}); a path with a space broke hook execution ` +
             `(stderr: ${result.stderr})`
         )
@@ -681,11 +678,9 @@ async function main() {
     ["hook resolution is package-relative, not cwd-relative: still succeeds when cwd points elsewhere", () => {
       const skeletonRoot = buildEccSkeleton(repoRoot)
       try {
-        const result = runHookRunner(
+        const result = runHookLauncher(
           skeletonRoot,
           "session:end:marker",
-          "scripts/hooks/session-end-marker.js",
-          "minimal,standard,strict",
           { hook_event_name: "SessionEnd", reason: "quit", cwd: os.tmpdir(), session_id: "pi-adapter-test" },
           {},
           os.tmpdir()
@@ -694,14 +689,14 @@ async function main() {
         assert.strictEqual(
           result.error,
           undefined,
-          "hook runner failed to spawn when cwd pointed away from the ECC package root; " +
+          "hook launcher failed to spawn when cwd pointed away from the ECC package root; " +
             "a globally installed ECC must resolve its own hooks regardless of which " +
             `project directory the user is in (error: ${result.error && result.error.message})`
         )
         assert.strictEqual(
           result.status,
           0,
-          "hook runner exited non-zero when cwd pointed away from the ECC package root " +
+          "hook launcher exited non-zero when cwd pointed away from the ECC package root " +
             `(cwd=${os.tmpdir()}, CLAUDE_PLUGIN_ROOT=${skeletonRoot}); this means hook ` +
             "resolution is leaking cwd-dependence instead of being package-relative " +
             `(stderr: ${result.stderr})`
@@ -713,16 +708,14 @@ async function main() {
 
     ["profile gating is honored: a disabled hook and a restrictive profile both degrade cleanly", () => {
       // Uses the same isolated skeleton as tests 8/9 (not repoRoot) so that
-      // session-end-marker.js never executes against the real checkout: a
+      // session:end:marker never executes against the real checkout: a
       // real run can leave marker artifacts behind and would make this
       // test's outcome depend on whatever state the repo happens to be in.
       const skeletonRoot = buildEccSkeleton(repoRoot)
       try {
-        const disabledResult = runHookRunner(
+        const disabledResult = runHookLauncher(
           skeletonRoot,
           "session:end:marker",
-          "scripts/hooks/session-end-marker.js",
-          "minimal,standard,strict",
           { hook_event_name: "SessionEnd", reason: "quit", cwd: skeletonRoot, session_id: "pi-adapter-test" },
           { ECC_DISABLED_HOOKS: "session:end:marker" }
         )
@@ -730,22 +723,20 @@ async function main() {
         assert.strictEqual(
           disabledResult.error,
           undefined,
-          "hook runner failed to spawn when session:end:marker was listed in " +
+          "hook launcher failed to spawn when session:end:marker was listed in " +
             `ECC_DISABLED_HOOKS (error: ${disabledResult.error && disabledResult.error.message})`
         )
         assert.strictEqual(
           disabledResult.status,
           0,
-          "hook runner exited non-zero for a hook disabled via ECC_DISABLED_HOOKS; a " +
+          "hook launcher exited non-zero for a hook disabled via ECC_DISABLED_HOOKS; a " +
             "disabled hook must be skipped cleanly rather than crashing the Pi session " +
             `(stderr: ${disabledResult.stderr})`
         )
 
-        const minimalResult = runHookRunner(
+        const minimalResult = runHookLauncher(
           skeletonRoot,
           "session:end:marker",
-          "scripts/hooks/session-end-marker.js",
-          "minimal,standard,strict",
           { hook_event_name: "SessionEnd", reason: "quit", cwd: skeletonRoot, session_id: "pi-adapter-test" },
           { ECC_HOOK_PROFILE: "minimal" }
         )
@@ -753,13 +744,13 @@ async function main() {
         assert.strictEqual(
           minimalResult.error,
           undefined,
-          "hook runner failed to spawn under ECC_HOOK_PROFILE=minimal " +
+          "hook launcher failed to spawn under ECC_HOOK_PROFILE=minimal " +
             `(error: ${minimalResult.error && minimalResult.error.message})`
         )
         assert.strictEqual(
           minimalResult.status,
           0,
-          "hook runner exited non-zero under ECC_HOOK_PROFILE=minimal; hook-profile " +
+          "hook launcher exited non-zero under ECC_HOOK_PROFILE=minimal; hook-profile " +
             `gating must degrade cleanly, not crash the session (stderr: ${minimalResult.stderr})`
         )
       } finally {
