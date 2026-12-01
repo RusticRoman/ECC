@@ -1,0 +1,108 @@
+use crate::common::js::is_js_space;
+
+pub const SHELL_SEGMENT_SEPARATORS: [char; 5] = [';', '|', '&', '\n', '\r'];
+
+pub fn is_segment_separator(ch: char) -> bool {
+    SHELL_SEGMENT_SEPARATORS.contains(&ch)
+}
+
+#[derive(Default)]
+struct Segmenter {
+    segments: Vec<Vec<String>>,
+    words: Vec<String>,
+    current: String,
+    has_word: bool,
+}
+
+impl Segmenter {
+    fn flush_word(&mut self) {
+        if self.has_word {
+            self.words.push(std::mem::take(&mut self.current));
+        }
+        self.current.clear();
+        self.has_word = false;
+    }
+
+    fn flush_segment(&mut self) {
+        self.flush_word();
+        if !self.words.is_empty() {
+            self.segments.push(std::mem::take(&mut self.words));
+        }
+    }
+
+    fn push(&mut self, ch: char) {
+        self.current.push(ch);
+        self.has_word = true;
+    }
+}
+
+pub fn quote_aware_segments(input: &str) -> Vec<Vec<String>> {
+    let source: Vec<char> = input.chars().collect();
+    let mut s = Segmenter::default();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < source.len() {
+        let ch = source[i];
+        i += 1;
+        if escaped {
+            s.push(ch);
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            let next = source.get(i).copied();
+            if quote == Some('"')
+                && next.is_some_and(|n| !matches!(n, '$' | '`' | '"' | '\\' | '\n'))
+            {
+                s.push(ch);
+                continue;
+            }
+            if next == Some('\n') {
+                i += 1;
+                continue;
+            }
+            escaped = true;
+            s.has_word = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                s.current.push(ch);
+            }
+            s.has_word = true;
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            s.has_word = true;
+            continue;
+        }
+        if is_segment_separator(ch) {
+            s.flush_segment();
+            continue;
+        }
+        if is_js_space(ch) {
+            s.flush_word();
+            continue;
+        }
+        s.push(ch);
+    }
+    s.flush_segment();
+    s.segments
+}
+
+pub fn command_basename(token: Option<&str>) -> String {
+    let Some(token) = token.filter(|t| !t.is_empty()) else {
+        return String::new();
+    };
+    let base = token.rsplit(['/', '\\']).next().unwrap_or("");
+    let cut = base.len().saturating_sub(4);
+    let stem = match base.get(cut..) {
+        Some(tail) if tail.eq_ignore_ascii_case(".exe") => &base[..cut],
+        _ => base,
+    };
+    stem.to_lowercase()
+}
