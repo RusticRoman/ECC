@@ -21,3 +21,4 @@ dirs = "6"
 libc = "0.2"
 serde = "1"
 sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls"] }

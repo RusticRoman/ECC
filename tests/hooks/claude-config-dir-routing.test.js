@@ -60,7 +60,6 @@ function runHook(hookFile, { profile, home, stdin = '{}', args = [], env = {} })
       USERPROFILE: home,
       CLAUDE_CONFIG_DIR: profile,
       ECC_PLAN_CANVAS_STATE_DIR: undefined,
-      ECC_MCP_HEALTH_STATE_PATH: undefined,
       ...env,
     },
   });
@@ -158,29 +157,6 @@ function runTests() {
     assert.match(
       fs.readFileSync(path.join(home, '.claude-work', 'bash-commands.log'), 'utf8'),
       /echo tilde/
-    );
-  }));
-
-  console.log('\nmcp-health-check.js');
-
-  record(test('writes the health cache under CLAUDE_CONFIG_DIR', () => {
-    const { home, profile } = makeProfile();
-    fs.mkdirSync(home, { recursive: true });
-    // Without a configured server the hook skips the probe and never writes.
-    // The command does not exist, so the probe fails and the result is cached.
-    fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
-      mcpServers: { routing_probe: { command: 'ecc-no-such-mcp-binary', args: [] } },
-    }));
-    runHook('mcp-health-check.js', {
-      home,
-      profile,
-      stdin: JSON.stringify({ tool_name: 'mcp__routing_probe__ping', tool_input: {} }),
-    });
-    const cache = path.join(profile, 'mcp-health-cache.json');
-    assert.ok(fs.existsSync(cache), `expected ${cache} to exist`);
-    assert.ok(
-      !fs.existsSync(path.join(home, '.claude', 'mcp-health-cache.json')),
-      'the cache must not also land in ~/.claude'
     );
   }));
 
