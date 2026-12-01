@@ -5,6 +5,7 @@ use super::{
     post_bash, post_edit, quality_gate, session_activity_tracker, skill_run_tracker,
 };
 use crate::common::js::Json;
+use crate::dispatch::panic_message;
 use crate::flags;
 use crate::input::HookContext;
 use crate::{HookCtx, HookResult};
@@ -366,14 +367,6 @@ pub fn merge_hook_stdout(outputs: &[(&str, String)]) -> (String, String) {
             dropped.join(", ")
         ),
     )
-}
-
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "panic".to_string())
 }
 
 pub fn run_hooks(ctx: &HookCtx, hooks: &[SubHook], tool_name: &str) -> Outcome {

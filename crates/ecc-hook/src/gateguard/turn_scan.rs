@@ -52,10 +52,6 @@ fn is_object(value: &Json) -> bool {
     matches!(value, Json::Obj(_) | Json::Arr(_))
 }
 
-fn str_field<'a>(value: &'a Json, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Json::as_str)
-}
-
 fn truthy_field<'a>(value: &'a Json, key: &str) -> Option<&'a Json> {
     value.get(key).filter(|v| v.truthy())
 }
@@ -73,7 +69,7 @@ pub fn transcript_path_for(data: &Json, env: &Env) -> String {
 }
 
 pub fn pending_tool_use_id(data: &Json) -> String {
-    str_field(data, "tool_use_id").unwrap_or("").to_string()
+    data.get_str("tool_use_id").unwrap_or("").to_string()
 }
 
 fn record_content(record: &Json) -> Option<&Json> {
@@ -91,25 +87,26 @@ fn is_skipped_transcript_record(record: &Json) -> bool {
     !matches!(record, Json::Obj(_))
         || is_true(record, "isSidechain")
         || is_true(record, "isMeta")
-        || !matches!(str_field(record, "type"), Some("user" | "assistant"))
+        || !matches!(record.get_str("type"), Some("user" | "assistant"))
 }
 
 pub fn is_compaction_boundary(record: &Json) -> bool {
     is_object(record)
         && !is_true(record, "isSidechain")
         && (is_true(record, "isCompactSummary")
-            || (str_field(record, "type") == Some("system")
-                && str_field(record, "subtype") == Some("compact_boundary")))
+            || (record.get_str("type") == Some("system")
+                && record.get_str("subtype") == Some("compact_boundary")))
 }
 
 fn record_prompt_id(record: &Json) -> Option<String> {
-    str_field(record, "promptId")
+    record
+        .get_str("promptId")
         .filter(|id| !id.is_empty() && id.encode_utf16().count() <= MAX_PROMPT_ID_CHARS)
         .map(str::to_string)
 }
 
 fn boundary_turn_id(record: &Json, line: &str) -> String {
-    match str_field(record, "uuid").filter(|u| !u.is_empty()) {
+    match record.get_str("uuid").filter(|u| !u.is_empty()) {
         Some(uuid) => uuid.to_string(),
         None => format!("h:{}", &sha256_hex(line)[..16]),
     }
@@ -121,7 +118,7 @@ pub fn is_tool_result_record(record: &Json) -> bool {
             !blocks.is_empty()
                 && blocks
                     .iter()
-                    .all(|b| is_object(b) && str_field(b, "type") == Some("tool_result"))
+                    .all(|b| is_object(b) && b.get_str("type") == Some("tool_result"))
         }
         _ => false,
     }
@@ -132,8 +129,8 @@ fn tool_result_text(content: Option<&Json>) -> &str {
         Some(Json::Str(s)) => s,
         Some(Json::Arr(blocks)) => blocks
             .iter()
-            .find(|b| is_object(b) && str_field(b, "type") == Some("text"))
-            .and_then(|b| str_field(b, "text"))
+            .find(|b| is_object(b) && b.get_str("type") == Some("text"))
+            .and_then(|b| b.get_str("text"))
             .unwrap_or(""),
         _ => "",
     }
@@ -195,7 +192,7 @@ pub fn scan_current_turn(transcript_path: &str, pending_id: &str) -> Option<Turn
             break;
         }
         if matches!(record, Json::Obj(_))
-            && str_field(record, "type") == Some("user")
+            && record.get_str("type") == Some("user")
             && !is_true(record, "isSidechain")
         {
             if let Some(id) = record_prompt_id(record) {
@@ -207,7 +204,7 @@ pub fn scan_current_turn(transcript_path: &str, pending_id: &str) -> Option<Turn
         if is_skipped_transcript_record(record) {
             continue;
         }
-        if str_field(record, "type") == Some("user") {
+        if record.get_str("type") == Some("user") {
             if !is_tool_result_record(record) {
                 boundary = Some(Some(
                     record_prompt_id(record).unwrap_or_else(|| boundary_turn_id(record, line)),
@@ -216,7 +213,7 @@ pub fn scan_current_turn(transcript_path: &str, pending_id: &str) -> Option<Turn
             }
             if let Some(Json::Arr(blocks)) = record_content(record) {
                 for block in blocks {
-                    if let Some(id) = str_field(block, "tool_use_id") {
+                    if let Some(id) = block.get_str("tool_use_id") {
                         if !is_error_tool_result(block) {
                             ok_result_ids.push(id);
                         }
@@ -228,7 +225,8 @@ pub fn scan_current_turn(transcript_path: &str, pending_id: &str) -> Option<Turn
         let Some(message) = record.get("message").filter(|m| is_object(m)) else {
             continue;
         };
-        let message_id = str_field(message, "id")
+        let message_id = message
+            .get_str("id")
             .filter(|id| !id.is_empty())
             .map(str::to_string);
         if newest_message_id.is_none() {
@@ -238,14 +236,14 @@ pub fn scan_current_turn(transcript_path: &str, pending_id: &str) -> Option<Turn
             continue;
         };
         for block in content.iter().rev() {
-            if !is_object(block) || str_field(block, "type") != Some("tool_use") {
+            if !is_object(block) || block.get_str("type") != Some("tool_use") {
                 continue;
             }
             tool_uses.push(ToolUse {
                 block,
                 message_id: message_id.clone(),
             });
-            if let (Some(mid), Some(id)) = (&message_id, str_field(block, "id")) {
+            if let (Some(mid), Some(id)) = (&message_id, block.get_str("id")) {
                 match batch_ids.iter_mut().find(|(k, _)| k == id) {
                     Some(slot) => slot.1.clone_from(mid),
                     None => batch_ids.push((id.to_string(), mid.clone())),
@@ -277,7 +275,7 @@ fn prior_calls<'a, 'b>(
 ) -> impl Iterator<Item = &'b ToolUse<'a>> {
     tool_uses
         .iter()
-        .filter(move |t| pending_id.is_empty() || str_field(t.block, "id") != Some(pending_id))
+        .filter(move |t| pending_id.is_empty() || t.block.get_str("id") != Some(pending_id))
 }
 
 fn collect_turn_searches(
@@ -286,18 +284,21 @@ fn collect_turn_searches(
     pending_id: &str,
 ) -> Vec<Search> {
     let mut id_counts: HashMap<&str, usize> = HashMap::new();
-    for id in tool_uses.iter().filter_map(|t| str_field(t.block, "id")) {
+    for id in tool_uses.iter().filter_map(|t| t.block.get_str("id")) {
         *id_counts.entry(id).or_default() += 1;
     }
     let ok_ids: HashSet<&str> = ok_result_ids.iter().copied().collect();
     prior_calls(tool_uses, pending_id)
         .enumerate()
         .filter_map(|(index, t)| {
-            let id = str_field(t.block, "id")?;
+            let id = t.block.get_str("id")?;
             if !ok_ids.contains(id) || id_counts.get(id) != Some(&1) {
                 return None;
             }
-            let name = str_field(t.block, "name").filter(|n| SEARCH_TOOL_NAMES.contains(n))?;
+            let name = t
+                .block
+                .get_str("name")
+                .filter(|n| SEARCH_TOOL_NAMES.contains(n))?;
             let input = t.block.get("input").filter(|i| is_object(i))?;
             Some(Search {
                 name: name.to_string(),
@@ -313,13 +314,10 @@ fn collect_turn_reads(tool_uses: &[ToolUse], pending_id: &str) -> Vec<ReadCall> 
     prior_calls(tool_uses, pending_id)
         .enumerate()
         .filter_map(|(index, t)| {
-            if str_field(t.block, "name") != Some("Read") {
+            if t.block.get_str("name") != Some("Read") {
                 return None;
             }
-            let path = t
-                .block
-                .get("input")
-                .and_then(|i| str_field(i, "file_path"))?;
+            let path = t.block.get("input").and_then(|i| i.get_str("file_path"))?;
             Some(ReadCall {
                 name: "Read".to_string(),
                 path: path.to_string(),
@@ -332,9 +330,13 @@ fn collect_turn_reads(tool_uses: &[ToolUse], pending_id: &str) -> Vec<ReadCall> 
 fn collect_shell_commands(tool_uses: &[ToolUse]) -> Vec<String> {
     tool_uses
         .iter()
-        .filter(|t| str_field(t.block, "name").is_some_and(|n| SHELL_TOOL_NAMES.contains(&n)))
+        .filter(|t| {
+            t.block
+                .get_str("name")
+                .is_some_and(|n| SHELL_TOOL_NAMES.contains(&n))
+        })
         .filter_map(|t| t.block.get("input").filter(|i| is_object(i)))
-        .map(|input| str_field(input, "command").unwrap_or("").to_string())
+        .map(|input| input.get_str("command").unwrap_or("").to_string())
         .collect()
 }
 

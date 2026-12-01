@@ -4,6 +4,7 @@ use super::code_lexer::{
     rust_char_end, slice, split_lines, starts_at, trim_end, LexSpec, PS_SMART_QUOTES,
 };
 use crate::common::js::{js_trim, utf16_len};
+use crate::gateguard::code_lexer::is_newline;
 
 pub const MAX_FILE_CHARS: usize = 1024 * 1024;
 const MAX_WINDOW_CHARS: usize = 128 * 1024;
@@ -38,10 +39,6 @@ impl From<Option<usize>> for Scan {
     fn from(end: Option<usize>) -> Self {
         end.map_or(Scan::Fail, Scan::End)
     }
-}
-
-fn is_newline(ch: Option<char>) -> bool {
-    matches!(ch, Some('\n' | '\r'))
 }
 
 fn crlf_at(text: &[char], i: usize) -> bool {

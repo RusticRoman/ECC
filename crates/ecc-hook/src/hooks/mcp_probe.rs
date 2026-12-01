@@ -1,13 +1,13 @@
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use regex::Regex;
 
 use crate::common::js::{js_trim, utf16_prefix, Json};
+use crate::common::spawn::{drain, signal_name, spawn_error, terminate, wait_in_background};
 use crate::Env;
 
 const HEALTHY_HTTP_CODES: [u16; 16] = [
@@ -24,7 +24,6 @@ const BLOCKED_ENV_PREFIXES: [&str; 8] = [
     "PERL5LIB",
 ];
 const STDERR_LIMIT: usize = 4000;
-const POLL: Duration = Duration::from_millis(5);
 
 pub struct Probe {
     pub ok: bool,
@@ -40,7 +39,7 @@ fn fail(reason: String) -> Probe {
     }
 }
 
-fn timeout(ms: f64) -> Option<Duration> {
+pub fn timeout(ms: f64) -> Option<Duration> {
     (ms > 0.0 && ms.is_finite()).then(|| Duration::from_millis(ms as u64))
 }
 
@@ -132,75 +131,16 @@ pub fn http(url: &Json, headers: Option<&Json>, timeout_ms: f64) -> Result<Probe
     }
 }
 
-fn signal_name(signal: i32) -> String {
-    let name = match signal {
-        libc::SIGHUP => "SIGHUP",
-        libc::SIGINT => "SIGINT",
-        libc::SIGQUIT => "SIGQUIT",
-        libc::SIGILL => "SIGILL",
-        libc::SIGTRAP => "SIGTRAP",
-        libc::SIGABRT => "SIGABRT",
-        libc::SIGBUS => "SIGBUS",
-        libc::SIGFPE => "SIGFPE",
-        libc::SIGKILL => "SIGKILL",
-        libc::SIGUSR1 => "SIGUSR1",
-        libc::SIGSEGV => "SIGSEGV",
-        libc::SIGUSR2 => "SIGUSR2",
-        libc::SIGPIPE => "SIGPIPE",
-        libc::SIGALRM => "SIGALRM",
-        libc::SIGTERM => "SIGTERM",
-        _ => return signal.to_string(),
-    };
-    name.to_string()
-}
-
-pub fn spawn_error(syscall: &str, command: &str, error: &io::Error) -> String {
-    let code = match error.raw_os_error() {
-        Some(libc::ENOENT) => "ENOENT",
-        Some(libc::EACCES) => "EACCES",
-        Some(libc::EPERM) => "EPERM",
-        Some(libc::ENOTDIR) => "ENOTDIR",
-        Some(libc::E2BIG) => "E2BIG",
-        Some(libc::ENOEXEC) => "ENOEXEC",
-        _ => return format!("{syscall} {command} {error}"),
-    };
-    format!("{syscall} {command} {code}")
-}
-
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        let _ = tx.send(buf);
-    });
-    rx
-}
-
 fn collect(rx: &mpsc::Receiver<Vec<u8>>, wait: Duration) -> String {
     rx.recv_timeout(wait)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default()
 }
 
-fn wait_until(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
-    loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Some(status);
-        }
-        if deadline.is_some_and(|d| Instant::now() >= d) {
-            return None;
-        }
-        thread::sleep(POLL);
-    }
-}
-
 fn exited(stderr: &str, status: ExitStatus) -> Probe {
     let code = status.code().map(i64::from);
     let detail = match (status.signal(), code) {
-        (Some(signal), _) => signal_name(signal),
+        (Some(signal), _) => signal_name(signal).map_or_else(|| signal.to_string(), String::from),
         (None, Some(code)) if code != 0 => code.to_string(),
         _ => "unknown".to_string(),
     };
@@ -264,20 +204,22 @@ pub fn command(server: &str, config: &Json, env: &Env, timeout_ms: f64) -> Probe
     };
     let stdin = child.stdin.take();
     let stderr_rx = drain(child.stderr.take());
-    let deadline = Instant::now() + timeout(timeout_ms).unwrap_or(Duration::ZERO);
-    let status = wait_until(&mut child, Some(deadline));
-    let result = match status {
-        Some(status) => exited(
+    let (pid, exit_rx) = wait_in_background(child);
+    let waited = exit_rx
+        .recv_timeout(timeout(timeout_ms).unwrap_or(Duration::ZERO))
+        .ok()
+        .or_else(|| exit_rx.try_recv().ok());
+    let result = match waited {
+        Some(Ok(status)) => exited(
             &utf16_prefix(
                 &collect(&stderr_rx, Duration::from_millis(200)),
                 STDERR_LIMIT,
             ),
             status,
         ),
+        Some(Err(error)) => fail(error.to_string()),
         None => {
-            unsafe {
-                libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-            }
+            terminate(pid, libc::SIGTERM);
             Probe {
                 ok: true,
                 status: None,
@@ -287,53 +229,4 @@ pub fn command(server: &str, config: &Json, env: &Env, timeout_ms: f64) -> Probe
     };
     drop(stdin);
     result
-}
-
-pub struct SyncResult {
-    pub error: Option<String>,
-    pub status: Option<i32>,
-    pub stdout: String,
-    pub stderr: String,
-}
-
-pub fn spawn_sync(bin: &str, argv: &[String], env: &Env, timeout_ms: f64) -> SyncResult {
-    let spawned = Command::new(bin)
-        .args(argv)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(error) => {
-            return SyncResult {
-                error: Some(spawn_error("spawnSync", bin, &error)),
-                status: None,
-                stdout: String::new(),
-                stderr: String::new(),
-            }
-        }
-    };
-    let stdout_rx = drain(child.stdout.take());
-    let stderr_rx = drain(child.stderr.take());
-    let deadline = timeout(timeout_ms).map(|t| Instant::now() + t);
-    let status = wait_until(&mut child, deadline);
-    let error = if status.is_none() {
-        unsafe {
-            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-        }
-        let _ = child.wait();
-        Some(format!("spawnSync {bin} ETIMEDOUT"))
-    } else {
-        None
-    };
-    let wait = Duration::from_millis(200);
-    SyncResult {
-        error,
-        status: status.and_then(|s| s.code()),
-        stdout: collect(&stdout_rx, wait),
-        stderr: collect(&stderr_rx, wait),
-    }
 }

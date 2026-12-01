@@ -11,10 +11,10 @@ use crate::common::js::{
     is_safe_integer, js_parse_int, js_round, js_trim, positive_safe_int, string_to_number,
     utf16_len, utf16_prefix, utf16_suffix,
 };
+use crate::common::spawn::run_command;
 use crate::common::transcript::{
     read_latest_context_tokens, resolve_context_window, ContextWindow,
 };
-use crate::node_fallback::run_command;
 use crate::watchdog;
 use crate::Env;
 
@@ -99,7 +99,7 @@ pub fn extract_conversation_text(transcript: &Path) -> Option<String> {
         if turns.len() >= MAX_TURNS {
             break;
         }
-        let entry_turns = match serde_json::from_str::<Value>(line) {
+        let entry_turns = match crate::common::js::from_json_str::<Value>(line) {
             Ok(entry) => entry_turns(&entry),
             Err(_) => Vec::new(),
         };

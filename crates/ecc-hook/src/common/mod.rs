@@ -1,6 +1,7 @@
 pub mod canvas;
 pub mod context_gate;
 pub mod edit_accumulator;
+pub mod env;
 pub mod formatter;
 pub mod fs;
 pub mod git;

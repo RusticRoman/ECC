@@ -138,7 +138,7 @@ fn read_config(ctx: &HookCtx, env: &Env, config: &mut Config) {
     let Some(content) = read_file(&path).filter(|c| !c.is_empty()) else {
         return;
     };
-    let parsed = match serde_json::from_str::<Value>(&content) {
+    let parsed = match crate::common::js::from_json_str::<Value>(&content) {
         Ok(Value::Null) => {
             Err("Cannot read properties of null (reading 'min_session_length')".to_string())
         }
@@ -170,7 +170,7 @@ fn read_config(ctx: &HookCtx, env: &Env, config: &mut Config) {
 }
 
 fn main(ctx: &HookCtx, env: &Env) -> Result<Option<String>, String> {
-    let parsed = serde_json::from_str::<Value>(ctx.raw).ok();
+    let parsed = crate::common::js::from_json_str::<Value>(ctx.raw).ok();
     let input = parsed.as_ref().filter(|v| !v.is_null());
     let transcript = match &parsed {
         Some(Value::Null) | None => env.get("CLAUDE_TRANSCRIPT_PATH").cloned(),

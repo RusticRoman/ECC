@@ -1,3 +1,4 @@
+use crate::common::fs::last_segment;
 use crate::common::js::is_js_space;
 
 pub const SHELL_SEGMENT_SEPARATORS: [char; 5] = [';', '|', '&', '\n', '\r'];
@@ -119,7 +120,7 @@ pub fn command_basename(token: Option<&str>) -> String {
     let Some(token) = token.filter(|t| !t.is_empty()) else {
         return String::new();
     };
-    let base = token.rsplit(['/', '\\']).next().unwrap_or("");
+    let base = last_segment(token);
     let cut = base.len().saturating_sub(4);
     let stem = match base.get(cut..) {
         Some(tail) if tail.eq_ignore_ascii_case(".exe") => &base[..cut],

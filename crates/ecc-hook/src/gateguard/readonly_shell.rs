@@ -1,4 +1,5 @@
-use crate::common::js::{is_js_space, utf16_len};
+use crate::common::js::utf16_len;
+use crate::gateguard::shell_segments::quote_aware_segments;
 
 pub const MAX_COMMAND_CHARS: usize = 4096;
 
@@ -358,79 +359,6 @@ fn is_read_only_segment(words: &[String], tool: &str) -> bool {
         Rule::NoArg(matches) => !args.iter().any(|a| matches(a)),
         Rule::Git => is_read_only_git(args),
     }
-}
-
-pub fn quote_aware_segments(input: &str) -> Vec<Vec<String>> {
-    let source: Vec<char> = input.chars().collect();
-    let mut segments = Vec::new();
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut has_word = false;
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    let mut i = 0;
-    while i < source.len() {
-        let ch = source[i];
-        i += 1;
-        if escaped {
-            current.push(ch);
-            has_word = true;
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' && quote != Some('\'') {
-            let next = source.get(i).copied();
-            if quote == Some('"')
-                && next.is_some_and(|n| !matches!(n, '$' | '`' | '"' | '\\' | '\n'))
-            {
-                current.push(ch);
-                has_word = true;
-                continue;
-            }
-            if next == Some('\n') {
-                i += 1;
-                continue;
-            }
-            escaped = true;
-            has_word = true;
-            continue;
-        }
-        if let Some(q) = quote {
-            if ch == q {
-                quote = None;
-            } else {
-                current.push(ch);
-            }
-            has_word = true;
-            continue;
-        }
-        if ch == '"' || ch == '\'' {
-            quote = Some(ch);
-            has_word = true;
-            continue;
-        }
-        let separator = matches!(ch, ';' | '|' | '&' | '\n' | '\r');
-        if separator || is_js_space(ch) {
-            if has_word {
-                words.push(std::mem::take(&mut current));
-            }
-            current.clear();
-            has_word = false;
-            if separator && !words.is_empty() {
-                segments.push(std::mem::take(&mut words));
-            }
-            continue;
-        }
-        current.push(ch);
-        has_word = true;
-    }
-    if has_word {
-        words.push(current);
-    }
-    if !words.is_empty() {
-        segments.push(words);
-    }
-    segments
 }
 
 pub struct ReadOnlyShell {

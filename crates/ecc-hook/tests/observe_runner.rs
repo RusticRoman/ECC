@@ -87,3 +87,31 @@ fn reports_a_missing_observe_script() {
     )));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn hanging_shell_probe_times_out() {
+    //! A BASH runtime whose `-c :` probe hangs is abandoned after the timeout and the next shell runs observe.sh.
+    let root = plugin_root_with_fake_observe();
+    let text = root_env(&root);
+    let hang = root.join("hang.sh");
+    std::fs::write(&hang, "#!/bin/sh\nexec sleep 5\n").unwrap();
+    std::fs::set_permissions(&hang, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let hang_text = hang.display().to_string();
+    let started = std::time::Instant::now();
+    let out = run_hook(
+        HOOK,
+        b"payload",
+        &root,
+        &root.join("home"),
+        &[
+            ("CLAUDE_PLUGIN_ROOT", &text),
+            ("ECC_PLUGIN_ROOT", &text),
+            ("BASH", &hang_text),
+            ("ECC_OBSERVE_RUNNER_TIMEOUT_MS", "500"),
+        ],
+    );
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, format!("phase=pre input=payload root={text}"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    let _ = std::fs::remove_dir_all(&root);
+}

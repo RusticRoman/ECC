@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use crate::common::js::is_safe_integer;
+use crate::common::js::{from_json_str, is_safe_integer};
 
 pub const DEFAULT_MAX_STDIN: usize = 1024 * 1024;
 pub const DEFAULT_STDIN_IDLE_TIMEOUT_MS: u64 = 3000;
@@ -78,7 +78,7 @@ impl Default for ContextScanner {
 }
 
 fn decode_json_string(raw: &str) -> String {
-    serde_json::from_str::<String>(&format!("\"{raw}\"")).unwrap_or_default()
+    from_json_str::<String>(&format!("\"{raw}\"")).unwrap_or_default()
 }
 
 impl ContextScanner {
@@ -317,13 +317,6 @@ pub fn resolve_idle_timeout(value: Option<&str>, diagnostic: &mut dyn FnMut(&str
     }
 }
 
-pub fn is_truthy_flag(value: Option<&str>) -> bool {
-    matches!(
-        value.map(|v| v.to_ascii_lowercase()).as_deref(),
-        Some("1") | Some("true") | Some("yes")
-    )
-}
-
 pub fn decode(bytes: &[u8], drop_incomplete_tail: bool) -> String {
     if drop_incomplete_tail {
         let mut end = bytes.len();
@@ -353,7 +346,7 @@ pub fn decode(bytes: &[u8], drop_incomplete_tail: bool) -> String {
 }
 
 fn is_complete_json_object(text: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(text)
+    from_json_str::<serde_json::Value>(text)
         .map(|v| v.is_object())
         .unwrap_or(false)
 }

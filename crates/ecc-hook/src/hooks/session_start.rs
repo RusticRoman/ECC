@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::observer_sessions::write_session_lease;
 use super::project_detect::{self, ext_name};
+use crate::common::env::{env_is, OFF};
 use crate::common::fs::{ensure_dir, read_file, realpath_or};
 use crate::common::git::{project_name, repo_identity};
 use crate::common::js::{js_parse_int, js_trim, utf16_len, utf16_prefix, JsError};
@@ -50,19 +51,20 @@ fn retention_days(env: &Env) -> Option<i64> {
     else {
         return Some(30);
     };
-    let normalized = raw.trim().to_lowercase();
-    if ["0", "off", "false", "disabled", "never", "none"].contains(&normalized.as_str()) {
+    if env_is(
+        Some(raw),
+        &["0", "off", "false", "disabled", "never", "none"],
+    ) {
         return None;
     }
     Some(js_parse_int(raw).filter(|v| *v > 0).unwrap_or(30))
 }
 
 fn context_disabled(env: &Env) -> bool {
-    let raw = env
-        .get("ECC_SESSION_START_CONTEXT")
-        .map(|v| v.trim().to_lowercase())
-        .unwrap_or_default();
-    ["0", "false", "off", "none", "disabled"].contains(&raw.as_str())
+    env_is(
+        env.get("ECC_SESSION_START_CONTEXT").map(String::as_str),
+        &["0", "false", "off", "none", "disabled"],
+    )
 }
 
 fn max_context_chars(env: &Env) -> i64 {
@@ -125,7 +127,7 @@ fn session_start_mode(raw: &str) -> Option<Mode> {
     if raw.trim().is_empty() {
         return None;
     }
-    let Ok(payload) = serde_json::from_str::<Value>(raw) else {
+    let Ok(payload) = crate::common::js::from_json_str::<Value>(raw) else {
         log(&format!(
             "[SessionStart] Invalid stdin payload; skipping previous session summary injection. Length: {}",
             utf16_len(raw)
@@ -528,11 +530,11 @@ fn extract_instinct_action(content: &str) -> String {
 }
 
 fn relevance_enabled(env: &Env) -> bool {
-    match env.get("ECC_INSTINCT_RELEVANCE_RANKING") {
-        None => true,
-        Some(raw) if raw.is_empty() => true,
-        Some(raw) => !["off", "false", "0", "no"].contains(&raw.trim().to_lowercase().as_str()),
-    }
+    !env_is(
+        env.get("ECC_INSTINCT_RELEVANCE_RANKING")
+            .map(String::as_str),
+        &OFF,
+    )
 }
 
 fn stack_keywords(root_dir: &Path) -> HashSet<String> {
@@ -912,7 +914,7 @@ fn list_aliases(agent_data: &Path) -> Result<Vec<String>, String> {
     if content.is_empty() {
         return Ok(Vec::new());
     }
-    let data = match serde_json::from_str::<Value>(&content) {
+    let data = match crate::common::js::from_json_str::<Value>(&content) {
         Ok(Value::Null) => {
             log("[Aliases] Error parsing aliases file: Cannot read properties of null (reading 'aliases')");
             return Ok(Vec::new());

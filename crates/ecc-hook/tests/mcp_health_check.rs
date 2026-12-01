@@ -1096,3 +1096,27 @@ fn non_absolute_command_resolves_via_path() {
     assert_eq!(out.status, 0, "{}", out.stderr);
     assert_eq!(s.server("shelltest")["status"], "healthy");
 }
+
+#[test]
+fn post_hook_id_selects_post_failure_path() {
+    //! Without CLAUDE_HOOK_EVENT_NAME the post id takes the failure path, and the input hook_event_name wins over the id.
+    let s = Simple::new();
+    let failure =
+        json!({ "tool_name": "mcp__byid__messages", "tool_input": {}, "error": "403 Forbidden" });
+    let env = [("ECC_MCP_HEALTH_STATE_PATH", s.state_text.as_str())];
+    let out = run(POST, &failure, &s.dir, &env);
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert!(out.stderr.contains("reported 403"), "{}", out.stderr);
+    assert_eq!(s.server("byid")["status"], "unhealthy");
+
+    let pre = json!({ "hook_event_name": "PreToolUse", "tool_name": "mcp__other__messages", "tool_input": {}, "error": "403 Forbidden" });
+    let config = s.dir.join("missing-config.json").display().to_string();
+    let env = [
+        ("ECC_MCP_HEALTH_STATE_PATH", s.state_text.as_str()),
+        ("ECC_MCP_CONFIG_PATH", config.as_str()),
+    ];
+    let out = run(POST, &pre, &s.dir, &env);
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert!(!out.stderr.contains("reported 403"), "{}", out.stderr);
+    assert!(s.server("other").is_null());
+}

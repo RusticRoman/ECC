@@ -7,7 +7,7 @@ use regex::Regex;
 
 use crate::common::git::git;
 use crate::common::js::{is_js_space, js_trim, quote, utf16_len, Json, JS_SPACE_CLASS};
-use crate::node_fallback::run_command;
+use crate::common::spawn::run_command;
 use crate::output::write_stderr;
 use crate::{root, Env, HookResult};
 
@@ -806,7 +806,7 @@ fn command_of(raw: &str) -> Result<Parsed, String> {
     if raw.is_empty() {
         return Err("Unexpected end of JSON input".to_string());
     }
-    let input = serde_json::from_str::<Json>(raw).map_err(|e| e.to_string())?;
+    let input = crate::common::js::from_json_str::<Json>(raw).map_err(|e| e.to_string())?;
     if input == Json::Null {
         return Err("Cannot read properties of null (reading 'tool_input')".to_string());
     }

@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
 
+use crate::common::env::{env_choice, OFF, ON};
 use crate::Env;
 
 pub const VALID_PROFILES: [&str; 3] = ["minimal", "standard", "strict"];
@@ -10,21 +11,6 @@ const DEFAULT_PROFILES: [&str; 2] = ["standard", "strict"];
 
 pub fn normalize_id(value: &str) -> String {
     value.trim().to_lowercase()
-}
-
-pub fn parse_boolean(value: Option<&str>, fallback: bool) -> bool {
-    let Some(value) = value else {
-        return fallback;
-    };
-    let normalized = value.trim().to_lowercase();
-    if normalized.is_empty() {
-        return fallback;
-    }
-    match normalized.as_str() {
-        "1" | "true" | "yes" | "on" => true,
-        "0" | "false" | "no" | "off" => false,
-        _ => fallback,
-    }
 }
 
 static ANSI: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -116,7 +102,7 @@ pub fn read_managed_hook_config(env: &Env) -> ManagedConfig {
         .map_err(|e| e.to_string())
         .and_then(|text| {
             let text = text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_string();
-            serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())
+            crate::common::js::from_json_str::<Value>(&text).map_err(|e| e.to_string())
         });
     match parsed {
         Ok(config) => ManagedConfig {
@@ -158,7 +144,7 @@ pub fn are_hooks_enabled(env: &Env, managed: &ManagedConfig) -> bool {
         "CLAUDE_PLUGIN_OPTION_HOOKS_ENABLED",
         managed.hooks.get("enabled"),
     );
-    parse_boolean(raw.as_deref(), true)
+    env_choice(raw.as_deref(), &ON, &OFF, true)
 }
 
 pub fn get_hook_profile(env: &Env, managed: &ManagedConfig) -> String {

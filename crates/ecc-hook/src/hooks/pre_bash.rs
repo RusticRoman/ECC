@@ -181,7 +181,7 @@ fn is_permission_deny(raw: &str) -> bool {
     if !raw.contains("permissionDecision") {
         return false;
     }
-    serde_json::from_str::<Value>(raw)
+    crate::common::js::from_json_str::<Value>(raw)
         .ok()
         .is_some_and(|parsed| parsed["hookSpecificOutput"]["permissionDecision"] == "deny")
 }

@@ -46,6 +46,10 @@ pub fn relative(from: &Path, to: &Path) -> String {
     parts.join("/")
 }
 
+pub fn last_segment(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or("")
+}
+
 pub fn posix_basename(path: &str) -> &str {
     let trimmed = path.trim_end_matches('/');
     trimmed.rsplit('/').next().unwrap_or("")

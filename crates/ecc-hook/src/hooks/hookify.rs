@@ -14,13 +14,14 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
+use crate::common::env::{env_is, ON};
 use crate::common::js::{
     is_js_space, js_trim, utf16_len, utf16_prefix, JsError, Json, JS_SPACE_CLASS,
 };
 use crate::common::js_regex::JsRegex;
 use crate::common::locale::locale_compare;
+use crate::common::spawn::run_command;
 use crate::flags::{sanitize_diagnostic, strip_ansi};
-use crate::node_fallback::run_command;
 use crate::{root, Env, HookCtx, HookResult};
 
 pub const MAX_STDIN_BYTES: usize = 16 * 1024 * 1024;
@@ -654,17 +655,11 @@ fn list_tracked_rule_files(project_root: &Path, env: &Env) -> Option<HashSet<Str
     )
 }
 
-fn allow_tracked_rules(env: &Env) -> bool {
-    let value = js_trim(
-        env.get("ECC_HOOKIFY_ALLOW_TRACKED")
-            .map_or("", String::as_str),
-    )
-    .to_ascii_lowercase();
-    matches!(value.as_str(), "1" | "true" | "yes" | "on")
-}
-
 pub fn load_trusted_rules(project_root: &Path, env: &Env) -> Loaded {
-    if allow_tracked_rules(env) {
+    if env_is(
+        env.get("ECC_HOOKIFY_ALLOW_TRACKED").map(String::as_str),
+        &ON,
+    ) {
         return load_rules(project_root, &HashSet::new());
     }
     match list_tracked_rule_files(project_root, env) {

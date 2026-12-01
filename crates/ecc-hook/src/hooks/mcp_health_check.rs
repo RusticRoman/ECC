@@ -1,14 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::common::fs::read_file;
+use crate::common::env::truthy_var;
 use crate::common::js::{is_js_space, sha256_hex, string_to_number, utf16_prefix, Json};
+use crate::common::session_bridge::read_json;
+use crate::common::spawn::run_command;
 use crate::common::time::{iso_from_ms, now_ms};
 use crate::hooks::mcp_probe::{self, Probe};
-use crate::input::is_truthy_flag;
 use crate::root::{self, claude_default, normalize};
 use crate::{Env, HookCtx, HookResult};
 
@@ -68,10 +70,6 @@ fn env_number(env: &Env, name: &str, fallback: f64) -> f64 {
     } else {
         fallback
     }
-}
-
-fn truthy_env(env: &Env, name: &str) -> bool {
-    is_truthy_flag(env.get(name).map(String::as_str))
 }
 
 fn server_name_re() -> &'static Regex {
@@ -173,10 +171,6 @@ fn extract_target_from_raw(raw: &str) -> Option<Target> {
         fields.push(("tool".to_string(), tool));
     }
     extract_target(&Json::Obj(fields))
-}
-
-fn read_json(path: &Path) -> Option<Json> {
-    Json::parse(&read_file(path)?)
 }
 
 fn failure_summary(input: &Json) -> String {
@@ -447,7 +441,7 @@ impl Hook<'_> {
         let is_workspace = source == join(&self.cwd, &[".claude.json"])
             || source == join(&self.cwd, &[".claude", "settings.json"])
             || source.starts_with(&format!("{cwd}/.claude/"));
-        is_workspace && !truthy_env(self.env, "ECC_MCP_ALLOW_WORKSPACE_PROBE")
+        is_workspace && !truthy_var(self.env, "ECC_MCP_ALLOW_WORKSPACE_PROBE")
     }
 
     fn probe(&self, server: &str, resolved: &Resolved) -> Result<(Probe, Option<Json>), String> {
@@ -488,7 +482,7 @@ impl Hook<'_> {
     }
 
     fn reconnect_command(&self, server: &str) -> Option<String> {
-        if !truthy_env(self.env, "ECC_MCP_RECONNECT_ALLOW") || !server_name_re().is_match(server) {
+        if !truthy_var(self.env, "ECC_MCP_RECONNECT_ALLOW") || !server_name_re().is_match(server) {
             return None;
         }
         let suffix: String = server
@@ -528,7 +522,15 @@ impl Hook<'_> {
             return not_attempted("reconnect command contains unsafe characters");
         }
         let timeout = env_number(self.env, "ECC_MCP_RECONNECT_TIMEOUT_MS", DEFAULT_TIMEOUT_MS);
-        let result = mcp_probe::spawn_sync(bin, argv, self.env, timeout);
+        let mut command = Command::new(bin);
+        command
+            .args(argv)
+            .env_clear()
+            .envs(self.env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let result = run_command(command, bin, b"", mcp_probe::timeout(timeout));
         let attempted = |success: bool, reason: String| Reconnect {
             attempted: true,
             success,
@@ -542,17 +544,20 @@ impl Hook<'_> {
                 .status
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| "null".to_string());
-            let text = [result.stderr, result.stdout]
+            let text = [&result.stderr, &result.stdout]
                 .into_iter()
-                .find(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("reconnect exited {status}"));
+                .find(|bytes| !bytes.is_empty())
+                .map_or_else(
+                    || format!("reconnect exited {status}"),
+                    |bytes| String::from_utf8_lossy(bytes).into_owned(),
+                );
             return attempted(false, text.trim_matches(is_js_space).to_string());
         }
         attempted(true, "reconnect command completed".to_string())
     }
 
     fn fail_open(&self) -> bool {
-        truthy_env(self.env, "ECC_MCP_HEALTH_FAIL_OPEN")
+        truthy_var(self.env, "ECC_MCP_HEALTH_FAIL_OPEN")
     }
 
     fn blocking_code(&self) -> i32 {
@@ -793,7 +798,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
     let Some(target) = target else {
         return HookResult::Text(raw);
     };
-    let fail_open = truthy_env(env, "ECC_MCP_HEALTH_FAIL_OPEN");
+    let fail_open = truthy_var(env, "ECC_MCP_HEALTH_FAIL_OPEN");
     if truncated {
         let limit = ctx.max_stdin;
         let line = if fail_open {
@@ -811,11 +816,15 @@ pub fn run(ctx: &HookCtx) -> HookResult {
         };
         return result(Some(raw), vec![line], if fail_open { 0 } else { 2 });
     }
-    let event = env
-        .get("CLAUDE_HOOK_EVENT_NAME")
+    let event = input
+        .get_str("hook_event_name")
+        .or(env.get("CLAUDE_HOOK_EVENT_NAME").map(String::as_str))
         .filter(|v| !v.is_empty())
-        .map(String::as_str)
-        .unwrap_or("PreToolUse");
+        .unwrap_or(if ctx.hook_id.starts_with("post:") {
+            "PostToolUseFailure"
+        } else {
+            "PreToolUse"
+        });
     let cwd = root::cwd();
     let state_path = match env
         .get("ECC_MCP_HEALTH_STATE_PATH")

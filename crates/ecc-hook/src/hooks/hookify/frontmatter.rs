@@ -55,7 +55,7 @@ fn parse_scalar(raw: &str) -> Result<FmValue, String> {
         return Ok(FmValue::Bool(false));
     }
     if value.starts_with('"') && value.ends_with('"') {
-        return serde_json::from_str::<String>(value)
+        return crate::common::js::from_json_str::<String>(value)
             .map(FmValue::Str)
             .map_err(|_| "invalid double-quoted scalar".to_string());
     }

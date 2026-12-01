@@ -187,7 +187,7 @@ fn json_deps(dir: &Path, file: &str, keys: &[&str]) -> Vec<String> {
     let Some(content) = read(dir, file) else {
         return Vec::new();
     };
-    let Ok(value) = serde_json::from_str::<Value>(&content) else {
+    let Ok(value) = crate::common::js::from_json_str::<Value>(&content) else {
         return Vec::new();
     };
     if value.is_null() {
