@@ -263,6 +263,13 @@ pub fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)
 }
 
+pub fn parse_hook_input(raw: &str) -> Option<Json> {
+    if js_trim(raw).is_empty() {
+        return Some(Json::Obj(Vec::new()));
+    }
+    Json::parse(raw).filter(|i| *i != Json::Null)
+}
+
 fn decimal_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -489,4 +496,58 @@ impl Json {
             other => other.write(out),
         }
     }
+}
+
+pub fn base64url_decode(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            b'=' => break,
+            _ => continue,
+        };
+        acc = (acc << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    out
+}
+
+pub fn js_to_fixed(x: f64, digits: usize) -> String {
+    if !x.is_finite() || x.abs() >= 1e21 {
+        return js_number(x);
+    }
+    let wide = format!("{:.*}", digits + 30, x.abs());
+    let cut = wide.len() - 30;
+    let mut kept: Vec<u8> = wide.as_bytes()[..cut].to_vec();
+    if wide.as_bytes()[cut] >= b'5' {
+        let mut i = kept.len();
+        loop {
+            if i == 0 {
+                kept.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            match kept[i] {
+                b'.' => {}
+                b'9' => kept[i] = b'0',
+                d => {
+                    kept[i] = d + 1;
+                    break;
+                }
+            }
+        }
+    }
+    let text = String::from_utf8(kept).unwrap_or_default();
+    let text = text.strip_suffix('.').unwrap_or(&text);
+    format!("{}{text}", if x < 0.0 { "-" } else { "" })
 }

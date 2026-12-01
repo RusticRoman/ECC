@@ -5,7 +5,6 @@ pub mod formatter;
 pub mod fs;
 pub mod git;
 pub mod js;
-pub mod js_hooks;
 pub mod js_regex;
 pub mod locale;
 pub mod lock;
@@ -16,5 +15,6 @@ pub mod spawn;
 pub mod time;
 pub mod transcript;
 
+pub mod session_bridge;
 pub mod shell;
 pub mod shell_scan;

@@ -1,11 +1,12 @@
 use std::panic::{self, AssertUnwindSafe};
 
 use super::{
-    governance_capture, observe_runner, post_bash, post_edit, quality_gate, skill_run_tracker,
+    ecc_context_monitor, ecc_metrics_bridge, governance_capture, hookify, observe_runner,
+    post_bash, post_edit, quality_gate, session_activity_tracker, skill_run_tracker,
 };
 use crate::common::js::Json;
-use crate::common::js_hooks::{run_batch, JsCall, JsOutcome};
 use crate::flags;
+use crate::input::HookContext;
 use crate::{HookCtx, HookResult};
 
 const STD: &str = "standard,strict";
@@ -14,7 +15,6 @@ const ALL: &str = "minimal,standard,strict";
 #[derive(Clone, Copy)]
 pub enum Runner {
     Native(fn(&HookCtx) -> HookResult),
-    Js,
 }
 
 #[derive(Clone, Copy)]
@@ -48,7 +48,7 @@ pub const SYNC_HOOKS: [SubHook; 8] = [
         "*",
         ALL,
         "scripts/hooks/hookify-runtime.js",
-        Runner::Js,
+        Runner::Native(hookify_post),
     ),
     sub(
         "post:edit:design-quality-check",
@@ -83,21 +83,21 @@ pub const SYNC_HOOKS: [SubHook; 8] = [
         "*",
         STD,
         "scripts/hooks/session-activity-tracker.js",
-        Runner::Js,
+        Runner::Native(session_activity_tracker::run),
     ),
     sub(
         "post:ecc-metrics-bridge",
         "*",
         ALL,
         "scripts/hooks/ecc-metrics-bridge.js",
-        Runner::Js,
+        Runner::Native(ecc_metrics_bridge::run),
     ),
     sub(
         "post:ecc-context-monitor",
         "*",
         STD,
         "scripts/hooks/ecc-context-monitor.js",
-        Runner::Js,
+        Runner::Native(ecc_context_monitor::run),
     ),
 ];
 
@@ -131,6 +131,23 @@ pub const ASYNC_HOOKS: [SubHook; 4] = [
         Runner::Native(skill_run_tracker::run),
     ),
 ];
+
+fn hookify_post(ctx: &HookCtx) -> HookResult {
+    let context = HookContext {
+        hook_event_name: "PostToolUse".to_string(),
+        tool_name: if ctx.truncated && !ctx.context.tool_name.is_empty() {
+            ctx.context.tool_name.clone()
+        } else {
+            extract_tool_name(ctx.raw)
+        },
+        stop_hook_active: None,
+    };
+    hookify::run(&HookCtx {
+        context: &context,
+        plugin_root: ctx.plugin_root.clone(),
+        ..*ctx
+    })
+}
 
 pub struct Normalized {
     pub stdout: String,
@@ -379,22 +396,6 @@ pub fn run_hooks(ctx: &HookCtx, hooks: &[SubHook], tool_name: &str) -> Outcome {
             exit_code: 0,
         };
     }
-    let js_calls: Vec<JsCall> = selected
-        .iter()
-        .filter(|h| matches!(h.runner, Runner::Js))
-        .map(|h| JsCall {
-            id: h.id,
-            module: h.script,
-            mode: None,
-        })
-        .collect();
-    let options = vec![
-        ("hookEventName", Json::Str("PostToolUse".to_string())),
-        ("toolName", Json::Str(tool_name.to_string())),
-        ("truncated", Json::Bool(ctx.truncated)),
-        ("maxStdin", Json::Num(ctx.max_stdin as f64)),
-    ];
-    let mut js_results = run_batch(&ctx.plugin_root, ctx.raw, &js_calls, options, env).into_iter();
     let mut outputs: Vec<(&str, String)> = Vec::new();
     let mut exit_code = 0;
     for hook in selected {
@@ -413,23 +414,6 @@ pub fn run_hooks(ctx: &HookCtx, hooks: &[SubHook], tool_name: &str) -> Outcome {
                     .map(|r| normalize(ctx.raw, r))
                     .map_err(|p| panic_message(p.as_ref()))
             }
-            Runner::Js => match js_results.next() {
-                Some(JsOutcome::Done {
-                    stdout,
-                    stderr,
-                    exit_code,
-                }) => Ok(normalize(
-                    ctx.raw,
-                    HookResult::Object {
-                        stdout: Some(stdout.unwrap_or_default()),
-                        stderr: Some(stderr),
-                        exit_code: Some(exit_code),
-                        additional_context: None,
-                    },
-                )),
-                Some(JsOutcome::Failed(message)) => Err(message),
-                None => Err("node returned no result".to_string()),
-            },
         };
         match result {
             Ok(result) => {

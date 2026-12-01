@@ -2,16 +2,14 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::command_log;
 use super::governance_capture::tool_result_text;
 use super::posttooluse_dispatcher::append_line;
 use crate::common::js::Json;
-use crate::common::js_hooks::{run_batch, JsCall, JsOutcome};
 use crate::flags;
 use crate::{HookCtx, HookResult};
 
 type Check = fn(&Json) -> Option<String>;
-
-const COMMAND_LOG: &str = "scripts/hooks/post-bash-command-log.js";
 const NOT_EOL: &str = r"[^\n\r\u{2028}\u{2029}]";
 
 static PR_CREATE: LazyLock<Regex> =
@@ -56,26 +54,12 @@ fn build_complete(input: &Json) -> Option<String> {
 pub fn run(ctx: &HookCtx) -> HookResult {
     let env = ctx.env;
     let mut stderr = String::new();
-    let logs: Vec<JsCall> = [
+    for (id, mode) in [
         ("post:bash:command-log-audit", "audit"),
         ("post:bash:command-log-cost", "cost"),
-    ]
-    .into_iter()
-    .filter(|(id, _)| flags::is_hook_enabled(id, None, env))
-    .map(|(id, mode)| JsCall {
-        id,
-        module: COMMAND_LOG,
-        mode: Some(mode),
-    })
-    .collect();
-    let outcomes = run_batch(&ctx.plugin_root, ctx.raw, &logs, Vec::new(), env);
-    for (call, outcome) in logs.iter().zip(outcomes) {
-        match outcome {
-            JsOutcome::Done { stderr: text, .. } => append_line(&mut stderr, &text),
-            JsOutcome::Failed(message) => append_line(
-                &mut stderr,
-                &format!("[Hook] {} failed: {message}", call.id),
-            ),
+    ] {
+        if flags::is_hook_enabled(id, None, env) {
+            command_log::run(ctx.raw, mode, env);
         }
     }
     let input = Json::parse(ctx.raw).filter(|i| *i != Json::Null);

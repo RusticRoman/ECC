@@ -9,6 +9,7 @@ use crate::common::time::{date_parse, mtime_ms, now_ms};
 use crate::output::write_stderr;
 use crate::root;
 use crate::Env;
+use sha2::{Digest, Sha256};
 
 pub const SCHEMA_VERSION: &str = "ecc.cost-snapshot.v1";
 const SNAPSHOT_DIRECTORY: &str = "cost-snapshots";
@@ -24,24 +25,10 @@ const WARNING_CACHE_PREFIX: &str = "ecc-cost-snapshot-warnings-";
 
 type Fingerprint = [String; 3];
 
-pub fn bridge_sanitize(raw: &str) -> Option<String> {
-    if raw.is_empty() || raw.contains('/') || raw.contains('\\') || raw.contains("..") {
-        return None;
-    }
-    let mut safe = String::new();
-    for c in raw.chars() {
-        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-            safe.push(c);
-        } else {
-            safe.push_str(&"_".repeat(c.len_utf16()));
-        }
-    }
-    safe.truncate(64);
-    (!safe.is_empty()).then_some(safe)
-}
+use crate::common::session_bridge::sanitize_bridge_session_id;
 
 fn assert_safe(session_id: &str) -> Result<(), JsError> {
-    if bridge_sanitize(session_id).as_deref() == Some(session_id) {
+    if sanitize_bridge_session_id(session_id).as_deref() == Some(session_id) {
         Ok(())
     } else {
         Err(JsError::plain("Cost snapshot requires a safe session ID"))
@@ -205,6 +192,10 @@ struct LineScan<'a> {
     committed: Option<Json>,
     pending: Vec<u8>,
     discarding: bool,
+    malformed: u64,
+    invalid: u64,
+    malformed_hash: Sha256,
+    invalid_hash: Sha256,
 }
 
 impl LineScan<'_> {
@@ -213,12 +204,26 @@ impl LineScan<'_> {
         if crate::common::js::js_trim(&text).is_empty() {
             return;
         }
-        let Some(row) = Json::parse(&text) else {
-            return;
+        let row = match Json::parse(&text) {
+            Some(Json::Null) | None => {
+                if committed {
+                    self.malformed += 1;
+                    self.malformed_hash.update(text.as_bytes());
+                    self.malformed_hash.update(b"\0");
+                }
+                return;
+            }
+            Some(row) => row,
         };
-        if row.get("session_id").and_then(Json::as_str) != Some(self.session_id)
-            || !is_valid_row(&row, self.session_id)
-        {
+        if row.get("session_id").and_then(Json::as_str) != Some(self.session_id) {
+            return;
+        }
+        if !is_valid_row(&row, self.session_id) {
+            if committed {
+                self.invalid += 1;
+                self.invalid_hash.update(text.as_bytes());
+                self.invalid_hash.update(b"\0");
+            }
             return;
         }
         if committed {
@@ -233,6 +238,12 @@ impl LineScan<'_> {
             return;
         }
         if self.pending.len() + segment.len() > MAX_JSONL_LINE_BYTES {
+            let remaining = MAX_JSONL_LINE_BYTES.saturating_sub(self.pending.len());
+            self.malformed += 1;
+            self.malformed_hash.update(&self.pending);
+            self.malformed_hash
+                .update(&segment[..remaining.min(segment.len())]);
+            self.malformed_hash.update(b"\0<oversized>");
             self.pending.clear();
             self.discarding = !terminated;
             return;
@@ -263,10 +274,25 @@ impl LineScan<'_> {
     }
 }
 
+fn signature(count: u64, hash: Sha256) -> Option<String> {
+    (count > 0).then(|| {
+        hash.finalize()
+            .iter()
+            .take(8)
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    })
+}
+
 struct ScanResult {
+    latest: Option<Json>,
     committed: Option<Json>,
     processed: u64,
     discarding: bool,
+    malformed: u64,
+    invalid: u64,
+    malformed_signature: Option<String>,
+    invalid_signature: Option<String>,
 }
 
 fn scan_range(
@@ -283,6 +309,10 @@ fn scan_range(
         committed: row,
         pending: Vec::new(),
         discarding,
+        malformed: 0,
+        invalid: 0,
+        malformed_hash: Sha256::new(),
+        invalid_hash: Sha256::new(),
     };
     let mut buffer = vec![0u8; READ_CHUNK_BYTES];
     let mut position = start;
@@ -301,9 +331,14 @@ fn scan_range(
         scan.process(&line, false);
     }
     ScanResult {
+        latest: scan.latest,
         committed: scan.committed,
         processed,
         discarding: scan.discarding,
+        malformed: scan.malformed,
+        invalid: scan.invalid,
+        malformed_signature: signature(scan.malformed, scan.malformed_hash),
+        invalid_signature: signature(scan.invalid, scan.invalid_hash),
     }
 }
 
@@ -406,7 +441,17 @@ fn write_snapshot(
     })
 }
 
-fn refresh(metrics_dir: &Path, session_id: &str) -> Result<Option<JsError>, JsError> {
+#[derive(Default)]
+pub struct SnapshotRead {
+    pub row: Option<Json>,
+    pub malformed: u64,
+    pub invalid: u64,
+    pub malformed_signature: Option<String>,
+    pub invalid_signature: Option<String>,
+    pub snapshot_error: Option<JsError>,
+}
+
+fn refresh(metrics_dir: &Path, session_id: &str) -> Result<SnapshotRead, JsError> {
     assert_safe(session_id)?;
     let costs_path = metrics_dir.join(COST_LOG_FILENAME);
     let file = File::open(&costs_path).map_err(|e| JsError::io(&e, "open", &costs_path))?;
@@ -416,15 +461,34 @@ fn refresh(metrics_dir: &Path, session_id: &str) -> Result<Option<JsError>, JsEr
         .and_then(|text| Json::parse(&text));
     let base = snapshot.and_then(|s| valid_base(&s, &file, &stat, session_id));
     let start = base.as_ref().map_or(0, |b| b.offset);
-    if base.is_some() && start == stat.size {
-        return Ok(None);
+    if let Some(base) = base.as_ref().filter(|b| b.offset == stat.size) {
+        return Ok(SnapshotRead {
+            row: base.row.clone(),
+            ..SnapshotRead::default()
+        });
     }
     let end = stat.size.min(start + MAX_SCAN_BYTES);
     let scan = scan_range(&file, start, end, session_id, base);
-    if scan.committed.is_none() && scan.processed == 0 {
-        return Ok(None);
+    let snapshot_error = if scan.committed.is_none() && scan.processed == 0 {
+        None
+    } else {
+        write_snapshot(metrics_dir, session_id, &scan, &file, &costs_path, &stat).err()
+    };
+    Ok(SnapshotRead {
+        row: scan.latest,
+        malformed: scan.malformed,
+        invalid: scan.invalid,
+        malformed_signature: scan.malformed_signature,
+        invalid_signature: scan.invalid_signature,
+        snapshot_error,
+    })
+}
+
+pub fn read_snapshot(metrics_dir: &Path, session_id: &str) -> Result<SnapshotRead, JsError> {
+    match refresh(metrics_dir, session_id) {
+        Err(error) if error.code == "ENOENT" => Ok(SnapshotRead::default()),
+        other => other,
     }
-    Ok(write_snapshot(metrics_dir, session_id, &scan, &file, &costs_path, &stat).err())
 }
 
 fn needs_separator(costs_path: &Path) -> Result<bool, JsError> {
@@ -468,7 +532,7 @@ pub fn append_row(
         .open(&costs_path)
         .and_then(|mut f| f.write_all(format!("{prefix}{}\n", row.stringify()).as_bytes()))
         .map_err(|e| JsError::io(&e, "open", &costs_path))?;
-    if let Some(error) = refresh(metrics_dir, session_id)? {
+    if let Some(error) = refresh(metrics_dir, session_id)?.snapshot_error {
         return Err(error);
     }
     if let Err(error) = prune(metrics_dir) {
