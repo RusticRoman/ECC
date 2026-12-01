@@ -3,6 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::common::env::env_plugin_root;
 use crate::Env;
 
 pub(crate) const LAUNCHER: &str = "bin/ecc-hook";
@@ -192,13 +193,8 @@ fn inline_candidate(dir: &Path, env: &Env) -> Option<PathBuf> {
 }
 
 pub fn inline_resolve(env: &Env) -> PathBuf {
-    if let Some(root) = ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
-        .iter()
-        .filter_map(|key| env.get(*key))
-        .map(|v| v.trim())
-        .find(|v| !v.is_empty())
-    {
-        return PathBuf::from(root);
+    if let Some(root) = env_plugin_root(env) {
+        return root;
     }
     let base = claude_dir(env);
     if let Some(root) = inline_candidate(&base, env) {
@@ -232,13 +228,8 @@ pub fn exe_root() -> Option<PathBuf> {
 }
 
 pub fn plugin_root(env: &Env) -> PathBuf {
-    if let Some(root) = ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
-        .iter()
-        .filter_map(|key| env.get(*key))
-        .map(|v| v.trim())
-        .find(|v| !v.is_empty())
-    {
-        return PathBuf::from(root);
+    if let Some(root) = env_plugin_root(env) {
+        return root;
     }
     exe_root().unwrap_or_else(|| inline_resolve(env))
 }

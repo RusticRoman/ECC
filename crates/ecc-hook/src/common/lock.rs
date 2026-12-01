@@ -9,6 +9,17 @@ use crate::common::js::{is_safe_integer, random_hex, Json};
 use crate::common::time::{iso_now, mtime_ms, now_ms};
 
 const INVALID_LOCK_STALE_MS: f64 = 5.0 * 60.0 * 1000.0;
+const MAX_LOCK_BYTES: u64 = 4096;
+
+fn read_capped(file: &mut fs::File, max: u64) -> Option<String> {
+    let mut text = String::new();
+    Read::by_ref(file)
+        .take(max + 1)
+        .read_to_string(&mut text)
+        .ok()
+        .filter(|&read| read as u64 <= max)?;
+    Some(text)
+}
 
 pub struct SettingsLock {
     path: PathBuf,
@@ -76,13 +87,7 @@ fn inspect(lock_path: &Path) -> io::Result<(Option<Json>, fs::Metadata)> {
     if !stats.is_file() || !path_stats.is_file() || identity(&stats) != identity(&path_stats) {
         return Ok((None, stats));
     }
-    let mut text = String::new();
-    let metadata = Read::by_ref(&mut file)
-        .take(4097)
-        .read_to_string(&mut text)
-        .ok()
-        .filter(|&read| read <= 4096)
-        .and_then(|_| Json::parse(&text));
+    let metadata = read_capped(&mut file, MAX_LOCK_BYTES).and_then(|text| Json::parse(&text));
     Ok((metadata, stats))
 }
 
@@ -287,19 +292,11 @@ fn inspect_log_lock(lock_path: &Path) -> Option<(u64, u64)> {
     if !stats.is_file()
         || named.file_type().is_symlink()
         || identity(&stats) != identity(&named)
-        || stats.len() > 4096
+        || stats.len() > MAX_LOCK_BYTES
     {
         return None;
     }
-    let mut bytes = Vec::new();
-    Read::by_ref(&mut file)
-        .take(4097)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() > 4096 {
-        return None;
-    }
-    let owner = Json::parse(std::str::from_utf8(&bytes).ok()?)?;
+    let owner = Json::parse(&read_capped(&mut file, MAX_LOCK_BYTES)?)?;
     let pid = owner
         .get("pid")
         .and_then(Json::as_num)

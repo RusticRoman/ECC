@@ -180,12 +180,19 @@ explicit parent project still wins after the current directory becomes a nested 
 also fails on `main`. Workspace clippy fails only in `ecc2`, with the same errors as `main`.
 
 Final-run fixes: one lifecycle deadline set before the watchdog, a 16 MiB child capture cap, a
-silent panic hook (a panic in `pre:bash:dispatcher` exits 2, others exit 0), bounded nested
+silent panic hook, bounded nested
 command substitutions, `ECC_PLUGIN_ROOT` as a plugin root fallback, a bounded lock file read,
 hookify skips the git tracking check when no rule files exist, shared `is_line_terminator`,
 `normalize_for_match`, `split_lines` and `JS_DOT` helpers, and removal of the dead
 `scripts/lib/shell-split.js` and `shell-substitution.js`. Gate fix: `t11a` no longer matches
 `quality-gate.json` as `quality-gate.js`.
+
+Second simplify pass: a panic exits 2 when the hook fails closed (`Hook::fail_closed`, with the
+GateGuard-disabled and `ECC_MCP_HEALTH_FAIL_OPEN` exemptions), including a panic in the
+fail-closed pre-bash sub-hooks (block-no-verify, GateGuard) and one outside `catch_unwind`
+(`[Hook] ecc-hook panic` on stderr). Heredoc command substitutions are extracted one level deep
+and expanded under the shared `expand_bodies` budget. One trimmed plugin-root lookup
+(`env_plugin_root`). Hookify lists `.claude` once.
 
 Known differences from the JS hooks:
 

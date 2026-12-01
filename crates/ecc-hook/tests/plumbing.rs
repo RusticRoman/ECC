@@ -4,10 +4,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use ecc_hook::input::{read_bounded, resolve_max_stdin, DEFAULT_MAX_STDIN};
+use ecc_hook::dispatch::run_native;
+use ecc_hook::input::{read_bounded, resolve_max_stdin, HookContext, Input, DEFAULT_MAX_STDIN};
 use ecc_hook::output::is_raw_passthrough;
+use ecc_hook::registry::{self, Launch};
 use ecc_hook::watchdog::{resolve_deadline, DEFAULT_HARD_DEADLINE_MS};
-use ecc_hook::Env;
+use ecc_hook::{Env, HookCtx, HookResult};
 use serde_json::json;
 
 const DOC: &str = "pre:write:doc-file-warning";
@@ -508,6 +510,31 @@ fn lifecycle_with_unresolved_root_stays_silent() {
 }
 
 #[test]
+fn blank_claude_plugin_root_falls_back_to_ecc_plugin_root() {
+    //! A blank CLAUDE_PLUGIN_ROOT is skipped: a valid ECC_PLUGIN_ROOT runs the lifecycle hook and a missing one skips it.
+    let home = Home::new();
+    let missing = home.0.join("missing-root");
+    let root = repo_root();
+    for (ecc_root, resolves) in [
+        (root.to_str().unwrap(), true),
+        (missing.to_str().unwrap(), false),
+    ] {
+        let result = run(
+            "session:end:marker",
+            br#"{"session_id":"s"}"#,
+            &[("CLAUDE_PLUGIN_ROOT", " "), ("ECC_PLUGIN_ROOT", ecc_root)],
+        );
+        assert_eq!(result.status, 0, "{}", result.stderr);
+        assert_eq!(
+            !result.stderr.contains("could not resolve ECC plugin root"),
+            resolves,
+            "{ecc_root}: {}",
+            result.stderr
+        );
+    }
+}
+
+#[test]
 fn watchdog_deadline_honors_only_earlier_inherited_values() {
     //! The default hard deadline is above 300 s; an earlier inherited deadline wins and later, past or malformed ones are ignored.
     let now = 1_000_000_000;
@@ -530,7 +557,7 @@ fn watchdog_deadline_honors_only_earlier_inherited_values() {
     }
 }
 
-fn assert_watchdog_fires(id: &str, extra: &[(&str, &str)], within: Duration) {
+fn assert_watchdog_fires(id: &str, extra: &[(&str, &str)], within: Duration) -> Duration {
     let home = Home::new();
     let mut extra = extra.to_vec();
     extra.push(("ECC_HOOK_INPUT_IDLE_TIMEOUT_MS", "0"));
@@ -540,6 +567,7 @@ fn assert_watchdog_fires(id: &str, extra: &[(&str, &str)], within: Duration) {
     while child.try_wait().unwrap().is_none() && started.elapsed() < within {
         std::thread::sleep(Duration::from_millis(50));
     }
+    let elapsed = started.elapsed();
     let finished = child.try_wait().unwrap().is_some();
     if !finished {
         let _ = child.kill();
@@ -551,6 +579,7 @@ fn assert_watchdog_fires(id: &str, extra: &[(&str, &str)], within: Duration) {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(output.stdout.is_empty());
     assert!(stderr.contains("watchdog: deadline of"), "{stderr}");
+    elapsed
 }
 
 #[test]
@@ -566,8 +595,14 @@ fn watchdog_exits_zero_when_stdin_never_closes() {
 
 #[test]
 fn lifecycle_watchdog_enforces_the_hook_budget() {
-    //! A lifecycle hook stops at its own budget (10 s for stop:hookify-runtime), not the 330 s hard deadline.
-    assert_watchdog_fires("stop:hookify-runtime", &[], Duration::from_secs(20));
+    //! A lifecycle hook stops at its own registry budget, not the 330 s hard deadline.
+    let id = "stop:hookify-runtime";
+    let Launch::Lifecycle(budget_ms) = registry::find(id).unwrap().launch else {
+        panic!("{id} is not a lifecycle hook");
+    };
+    let budget = Duration::from_millis(budget_ms);
+    let elapsed = assert_watchdog_fires(id, &[], budget + Duration::from_secs(3));
+    assert!(elapsed + Duration::from_secs(1) >= budget, "{elapsed:?}");
 }
 
 #[test]
@@ -607,4 +642,32 @@ fn plugin_root_falls_back_to_ecc_plugin_root() {
     //! With only ECC_PLUGIN_ROOT set, the plugin root is that directory, as in the JS lifecycle bootstrap.
     let env = env_of(&[("CLAUDE_PLUGIN_ROOT", " "), ("ECC_PLUGIN_ROOT", "/opt/ecc")]);
     assert_eq!(ecc_hook::root::plugin_root(&env), PathBuf::from("/opt/ecc"));
+}
+
+#[test]
+fn panic_exit_code_follows_fail_closed_policy() {
+    //! A panicking hook exits 2 only when it fails closed, honoring the GateGuard and MCP health fail-open switches.
+    let broken: fn(&HookCtx) -> HookResult = |_| panic!("boom");
+    let input = Input {
+        raw: "{}".to_string(),
+        truncated: false,
+        context: HookContext::default(),
+    };
+    let cases = [
+        ("pre:bash:dispatcher", None, 2),
+        (EDIT_GATE, Some(("ECC_GATEGUARD", "on")), 2),
+        (EDIT_GATE, Some(("ECC_GATEGUARD", "off")), 0),
+        ("pre:mcp-health-check", None, 2),
+        (
+            "pre:mcp-health-check",
+            Some(("ECC_MCP_HEALTH_FAIL_OPEN", "1")),
+            0,
+        ),
+        (DOC, None, 0),
+    ];
+    for (id, extra, expected) in cases {
+        let hook = registry::find(id).unwrap();
+        let (_, code) = run_native(hook, broken, &input, 1024, "", &env_of(extra.as_slice()));
+        assert_eq!(code, expected, "{id} {extra:?}");
+    }
 }

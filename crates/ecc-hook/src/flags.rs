@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
 
-use crate::common::env::{env_choice, OFF, ON};
+use crate::common::env::{env_choice, env_plugin_root, OFF, ON};
 use crate::Env;
 
 pub const VALID_PROFILES: [&str; 3] = ["minimal", "standard", "strict"];
@@ -62,30 +62,20 @@ pub fn js_truthy(value: &Value) -> bool {
     }
 }
 
-fn first_root(env: &Env) -> String {
-    ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
-        .iter()
-        .filter_map(|key| env.get(*key))
-        .map(|v| v.trim().to_string())
-        .find(|v| !v.is_empty())
-        .unwrap_or_default()
-}
-
 pub struct ManagedConfig {
     pub hooks: Map<String, Value>,
     pub warning: Option<String>,
 }
 
 pub fn read_managed_hook_config(env: &Env) -> ManagedConfig {
-    let plugin_root = first_root(env);
     let explicit = env
         .get("ECC_HOOK_CONFIG")
         .map(|v| v.trim().to_string())
         .unwrap_or_default();
     let config_path = if !explicit.is_empty() {
         PathBuf::from(explicit)
-    } else if !plugin_root.is_empty() {
-        PathBuf::from(&plugin_root).join("ecc").join("setup.json")
+    } else if let Some(plugin_root) = env_plugin_root(env) {
+        plugin_root.join("ecc").join("setup.json")
     } else {
         return ManagedConfig {
             hooks: Map::new(),

@@ -6,7 +6,7 @@ use std::time::Duration;
 use regex::Regex;
 
 use crate::common::git::git;
-use crate::common::js::{is_js_space, js_trim, quote, utf16_len, Json, JS_SPACE_CLASS};
+use crate::common::js::{is_js_space, js_trim, quote, utf16_len, Json, JS_DOT, JS_SPACE_CLASS};
 use crate::common::spawn::run_command;
 use crate::output::write_stderr;
 use crate::{root, Env, HookResult};
@@ -14,7 +14,6 @@ use crate::{root, Env, HookResult};
 pub const LINTER_TIMEOUT_MS: u64 = 30000;
 const CMD_TOKEN_ENV_PREFIX: &str = "ECC_LINTER_TOKEN_";
 const CHECKABLE_EXTENSIONS: [&str; 7] = [".js", ".jsx", ".ts", ".tsx", ".py", ".go", ".rs"];
-const LINE: &str = r"[^\n\r\x{2028}\x{2029}]";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evaluation {
@@ -171,7 +170,10 @@ fn todo_text(line: &str) -> Option<&str> {
     static ISSUE: OnceLock<Regex> = OnceLock::new();
     let re = cached(&RE, || {
         let s = JS_SPACE_CLASS;
-        format!(r"(?://|#){s}*(?:TODO|FIXME):?{s}*({}{LINE}*)", non_space())
+        format!(
+            r"(?://|#){s}*(?:TODO|FIXME):?{s}*({}{JS_DOT}*)",
+            non_space()
+        )
     });
     let text = re.captures(line)?.get(1)?.as_str();
     let issue = cached(&ISSUE, || r"#[0-9]+|(?i-u:issue)".to_string());
@@ -500,7 +502,7 @@ fn conventional(subject: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     cached(&RE, || {
         format!(
-            r"^(?:feat|fix|docs|style|refactor|test|chore|build|ci|perf|revert)(?:\({LINE}+\))?!?:{}*{LINE}+",
+            r"^(?:feat|fix|docs|style|refactor|test|chore|build|ci|perf|revert)(?:\({JS_DOT}+\))?!?:{}*{JS_DOT}+",
             JS_SPACE_CLASS
         )
     })

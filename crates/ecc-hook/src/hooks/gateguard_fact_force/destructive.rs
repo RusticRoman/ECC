@@ -1,10 +1,10 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::common::js::{is_js_space, is_line_terminator, js_trim, utf16_len};
 use crate::common::js_regex::JsRegex;
 use crate::common::shell::{
-    expansion_budget, extract_brace_groups, extract_subshell_groups, outer_command_substitutions,
+    expand_bodies, extract_brace_groups, extract_subshell_groups, outer_command_substitutions,
 };
 use crate::gateguard::heredoc::strip_heredoc_bodies;
 use crate::gateguard::powershell_destructive::classify_powershell_destructive_command;
@@ -1082,16 +1082,13 @@ fn is_destructive_quote_aware(raw: &str, depth: usize) -> bool {
     if depth > 4 {
         return true;
     }
-    let executable = if depth == 0 {
-        raw.to_string()
-    } else {
-        strip_heredoc_bodies(raw)
-    };
-    let Some(bodies) = collect_executable_bodies(&executable) else {
-        return true;
-    };
+    collect_executable_bodies(&strip_heredoc_bodies(raw))
+        .is_none_or(|bodies| bodies_destructive_quote_aware(&bodies, depth))
+}
+
+fn bodies_destructive_quote_aware(bodies: &[String], depth: usize) -> bool {
     for body in bodies {
-        for (tokens, time_tokens) in quote_aware_segments_with_time(&body) {
+        for (tokens, time_tokens) in quote_aware_segments_with_time(body) {
             if tokens.is_empty() {
                 continue;
             }
@@ -1373,29 +1370,14 @@ fn is_destructive_git(tokens: &[String]) -> bool {
 }
 
 fn collect_executable_bodies(raw: &str) -> Option<Vec<String>> {
-    let mut bodies = vec![raw.to_string()];
-    let mut queue = VecDeque::from([raw.to_string()]);
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut budget = expansion_budget(raw);
-    while let Some(current) = queue.pop_front() {
-        if seen.contains(&current) {
-            continue;
-        }
-        budget = budget.checked_sub(current.len())?;
-        let found = outer_command_substitutions(&current)
-            .into_iter()
-            .chain(extract_subshell_groups(&current))
-            .chain(extract_brace_groups(&current));
-        seen.insert(current.clone());
-        for body in found {
-            if seen.contains(&body) {
-                continue;
-            }
-            bodies.push(body.clone());
-            queue.push_back(body);
-        }
-    }
-    Some(bodies)
+    expand_bodies(
+        raw,
+        &[
+            outer_command_substitutions,
+            extract_subshell_groups,
+            extract_brace_groups,
+        ],
+    )
 }
 
 const FIND_VALUE_PREDICATES: [&str; 41] = [
@@ -1564,7 +1546,7 @@ pub fn is_destructive_bash(command: &str, env: &Env) -> bool {
             return true;
         }
     }
-    is_destructive_quote_aware(&executable, 0)
+    bodies_destructive_quote_aware(&bodies, 0)
 }
 
 pub fn classify_destructive_command(tool_name: &str, command: &str, env: &Env) -> Vec<String> {

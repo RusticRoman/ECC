@@ -12,44 +12,49 @@ use crate::hooks::{block_no_verify, dev_command, pre_bash_commit_quality};
 use crate::output::{build_pretooluse_additional_context, normalize_additional_context};
 use crate::{Env, HookCtx, HookResult};
 
-type SubHook = fn(&str, &HookCtx) -> Step;
-
-struct PreBashHook {
-    id: &'static str,
-    profiles: Option<&'static str>,
-    run: SubHook,
+pub struct PreBashHook {
+    pub id: &'static str,
+    pub profiles: Option<&'static str>,
+    pub fail_closed: bool,
+    pub run: fn(&str, &HookCtx) -> HookResult,
 }
 
 const PRE_BASH_HOOKS: &[PreBashHook] = &[
     PreBashHook {
         id: "pre:bash:block-no-verify",
         profiles: Some("minimal,standard,strict"),
-        run: |raw, ctx| Step::from(block_no_verify::run(raw, ctx.env)),
+        fail_closed: true,
+        run: |raw, ctx| block_no_verify::run(raw, ctx.env),
     },
     PreBashHook {
         id: "pre:bash:auto-tmux-dev",
         profiles: None,
-        run: |raw, _| Step::from(HookResult::Text(auto_tmux_dev(raw))),
+        fail_closed: false,
+        run: |raw, _| HookResult::Text(auto_tmux_dev(raw)),
     },
     PreBashHook {
         id: "pre:bash:tmux-reminder",
         profiles: Some("strict"),
-        run: |raw, ctx| Step::from(tmux_reminder(raw, ctx.env)),
+        fail_closed: false,
+        run: |raw, ctx| tmux_reminder(raw, ctx.env),
     },
     PreBashHook {
         id: "pre:bash:git-push-reminder",
         profiles: Some("strict"),
-        run: |raw, _| Step::from(git_push_reminder(raw)),
+        fail_closed: false,
+        run: |raw, _| git_push_reminder(raw),
     },
     PreBashHook {
         id: "pre:bash:commit-quality",
         profiles: Some("strict"),
-        run: |raw, ctx| Step::from(pre_bash_commit_quality::run(raw, ctx.env)),
+        fail_closed: false,
+        run: |raw, ctx| pre_bash_commit_quality::run(raw, ctx.env),
     },
     PreBashHook {
         id: "pre:bash:gateguard-fact-force",
         profiles: Some("standard,strict"),
-        run: gateguard_fact_force,
+        fail_closed: true,
+        run: crate::hooks::gateguard_fact_force::run_raw,
     },
 ];
 
@@ -62,7 +67,6 @@ struct Step {
     exit_code: Option<i32>,
     has_additional_context: bool,
     additional_context: Option<Value>,
-    error: Option<String>,
 }
 
 impl From<HookResult> for Step {
@@ -93,9 +97,9 @@ impl From<HookResult> for Step {
 }
 
 impl Step {
-    fn next_raw(&self, previous: &str) -> String {
+    fn next_raw(self, previous: &str) -> String {
         if self.is_string || (!self.has_additional_context && self.has_stdout) {
-            return self.stdout.clone();
+            return self.stdout;
         }
         if self.has_additional_context || self.exit_code.is_none_or(|code| code == 0) {
             return previous.to_string();
@@ -105,40 +109,44 @@ impl Step {
 }
 
 pub fn run(ctx: &HookCtx) -> HookResult {
+    run_hooks(ctx, PRE_BASH_HOOKS)
+}
+
+pub fn run_hooks(ctx: &HookCtx, hooks: &[PreBashHook]) -> HookResult {
     let mut current = ctx.raw.to_string();
     let mut modified = false;
     let mut stderr = String::new();
     let mut context = String::new();
-    for hook in PRE_BASH_HOOKS {
+    for hook in hooks {
         if !is_hook_enabled(hook.id, hook.profiles, ctx.env) {
             continue;
         }
-        let step = match panic::catch_unwind(AssertUnwindSafe(|| (hook.run)(&current, ctx))) {
-            Ok(step) => step,
-            Err(payload) => Step {
-                error: Some(panic_message(payload.as_ref())),
-                ..Step::default()
-            },
+        let mut step = match panic::catch_unwind(AssertUnwindSafe(|| (hook.run)(&current, ctx))) {
+            Ok(result) => Step::from(result),
+            Err(payload) => {
+                let message = panic_message(payload.as_ref());
+                stderr.push_str(&format!("[Hook] {} failed: {message}\n", hook.id));
+                if hook.fail_closed {
+                    return finish(String::new(), stderr, 2);
+                }
+                continue;
+            }
         };
-        if let Some(message) = &step.error {
-            stderr.push_str(&format!("[Hook] {} failed: {message}\n", hook.id));
-            continue;
-        }
-        let next = step.next_raw(&current);
-        if next != current {
-            modified = true;
-        }
-        current = next;
         if !step.stderr.is_empty() {
             stderr.push_str(&step.stderr);
             if !step.stderr.ends_with('\n') {
                 stderr.push('\n');
             }
         }
-        if let Some(value) = step.additional_context.as_ref().filter(|v| js_truthy(v)) {
-            context = combine_additional_context(&context, value);
+        if let Some(value) = step.additional_context.take().filter(js_truthy) {
+            context = combine_additional_context(&context, &value);
         }
         let code = step.exit_code.unwrap_or(0);
+        let next = step.next_raw(&current);
+        if next != current {
+            modified = true;
+        }
+        current = next;
         if code == 0 && modified && is_permission_deny(&current) {
             return finish(current, stderr, 0);
         }
@@ -309,8 +317,4 @@ pub fn git_push_reminder(raw: &str) -> HookResult {
         ]),
         _ => HookResult::Text(raw.to_string()),
     }
-}
-
-fn gateguard_fact_force(raw: &str, ctx: &HookCtx) -> Step {
-    Step::from(crate::hooks::gateguard_fact_force::run_raw(raw, ctx))
 }

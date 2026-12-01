@@ -10,7 +10,7 @@ use std::io::Read;
 
 use serde_json::{json, Value};
 
-use crate::common::env::{var_is, ENABLE};
+use crate::common::env::{var_is, DISABLE, ENABLE};
 use crate::common::js::{js_parse_int, js_trim, sha256_hex, Json};
 use crate::common::time::now_ms;
 use crate::dispatch::showing_recovery_hints;
@@ -41,7 +41,6 @@ const MAX_DENIALS_WARN_VALUE_CHARS: usize = 64;
 const MAX_CONTEXT_FILE_BYTES: u64 = 1024 * 1024;
 const TRIVIAL_CLASSES: [&str; 3] = ["code", "test", "prose"];
 static EMPTY_OBJECT: Json = Json::Obj(Vec::new());
-const DISABLE: [&str; 5] = ["0", "false", "off", "disabled", "disable"];
 
 pub fn gateguard_disabled(env: &Env) -> bool {
     var_is(env, "GATEGUARD_DISABLED", &["1"]) || var_is(env, "ECC_GATEGUARD", &DISABLE)

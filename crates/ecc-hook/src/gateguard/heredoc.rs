@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
 use crate::common::js::{is_js_space, js_trim, split_lines, JS_SPACE_CLASS};
 use crate::common::project::regex;
-use crate::common::shell::{ends_in_escape, extract_command_substitutions};
+use crate::common::shell::{ends_in_escape, literal_command_substitutions};
 use crate::common::shell_scan::is_identifier;
 
 fn passive_sink() -> &'static Regex {
@@ -183,13 +184,11 @@ fn read_heredoc_line(
 
 fn extract_heredoc_command_substitutions(body: &[&str], strip_tabs: bool) -> Vec<String> {
     let text = normalize_unquoted_heredoc_lines(body, strip_tabs);
-    let mut unique: Vec<String> = Vec::new();
-    for substitution in extract_command_substitutions(&text, true) {
-        if !unique.contains(&substitution) {
-            unique.push(substitution);
-        }
-    }
-    unique
+    let mut seen = HashSet::new();
+    literal_command_substitutions(&text)
+        .into_iter()
+        .filter(|substitution| seen.insert(substitution.clone()))
+        .collect()
 }
 
 fn consume_heredoc_body(

@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::common::fs::posix_basename;
+use crate::common::fs::{normalize_for_match, posix_basename};
 use crate::common::js::Json;
 use crate::common::node_path::{posix, process_cwd, win32};
 use crate::common::project::regex;
@@ -464,7 +464,7 @@ pub fn is_sensitive_target(class_path: &str) -> bool {
 fn is_claude_settings_path(class_path: &str) -> bool {
     static SETTINGS: OnceLock<Regex> = OnceLock::new();
     regex(&SETTINGS, r"(^|/)\.claude/settings[^/]*\.json$")
-        .is_match(&class_path.replace('\\', "/").to_lowercase())
+        .is_match(&normalize_for_match(class_path))
 }
 
 pub fn is_sensitive_target_for(file_path: &str, data: &Json, env: &Env) -> bool {

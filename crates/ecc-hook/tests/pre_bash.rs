@@ -5,8 +5,11 @@ use std::process::Command;
 use serde_json::{json, Value};
 use support::{additional_context, run_hook, Run, TempDir};
 
-use ecc_hook::hooks::pre_bash::{auto_tmux_dev, git_push_reminder, tmux_reminder};
-use ecc_hook::{Env, HookResult};
+use ecc_hook::hooks::pre_bash::{
+    auto_tmux_dev, git_push_reminder, run_hooks, tmux_reminder, PreBashHook,
+};
+use ecc_hook::input::HookContext;
+use ecc_hook::{Env, HookCtx, HookResult};
 
 fn dispatch(input: &Value, extra: &[(&str, &str)]) -> Run {
     let dir = TempDir::new("pre-bash");
@@ -276,4 +279,66 @@ fn tmux_reminder_fires_for_long_running_tools_outside_tmux() {
     assert!(!tmux_hint("yarn install", "/tmp/tmux-1000/default,1,0"));
     let context = context_of(tmux_reminder(&bash("npm install"), &Env::new())).unwrap();
     assert!(context.contains("[Hook]") && context.contains("tmux"));
+}
+
+fn sub_hook(
+    id: &'static str,
+    fail_closed: bool,
+    run: fn(&str, &HookCtx) -> HookResult,
+) -> PreBashHook {
+    PreBashHook {
+        id,
+        profiles: None,
+        fail_closed,
+        run,
+    }
+}
+
+fn exit_after(hooks: &[PreBashHook]) -> (i32, String) {
+    let env = Env::new();
+    let context = HookContext::default();
+    let raw = bash("ls");
+    let ctx = HookCtx {
+        hook_id: "pre:bash:dispatcher",
+        raw: &raw,
+        truncated: false,
+        max_stdin: 1024,
+        plugin_root: std::path::PathBuf::new(),
+        env: &env,
+        context: &context,
+    };
+    match run_hooks(&ctx, hooks) {
+        HookResult::Object {
+            exit_code, stderr, ..
+        } => (exit_code.unwrap_or(0), stderr.unwrap_or_default()),
+        other => panic!("expected an object result, got {other:?}"),
+    }
+}
+
+#[test]
+fn panicking_fail_closed_sub_hook_blocks() {
+    //! A panic in a fail-closed sub-hook exits 2 and skips later hooks; a fail-open panic continues with exit 0.
+    let broken: fn(&str, &HookCtx) -> HookResult = |_, _| panic!("boom");
+    let deny: fn(&str, &HookCtx) -> HookResult = |_, _| HookResult::Object {
+        stdout: None,
+        stderr: Some("later".to_string()),
+        exit_code: Some(3),
+        additional_context: None,
+    };
+    let (code, stderr) = exit_after(&[
+        sub_hook("pre:bash:test-closed", true, broken),
+        sub_hook("pre:bash:test-later", false, deny),
+    ]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(
+        stderr.contains("pre:bash:test-closed failed: boom"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("later"), "{stderr}");
+    let (code, stderr) = exit_after(&[sub_hook("pre:bash:test-open", false, broken)]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stderr.contains("pre:bash:test-open failed: boom"),
+        "{stderr}"
+    );
 }

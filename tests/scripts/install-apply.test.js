@@ -356,33 +356,6 @@ function runTests() {
           `Installed Cursor event ${eventName} should use one dispatcher`
         );
       }
-
-      const installedShellDispatcher = path.join(
-        projectDir,
-        '.cursor',
-        'hooks',
-        'before-shell-execution.js'
-      );
-      const nativeHook = path.join(__dirname, '..', '..', 'target', 'release', 'ecc-hook');
-      const hasNativeHook = fs.existsSync(nativeHook);
-      if (hasNativeHook) {
-        fs.mkdirSync(path.join(projectDir, '.cursor', 'target', 'release'), { recursive: true });
-        fs.copyFileSync(nativeHook, path.join(projectDir, '.cursor', 'target', 'release', 'ecc-hook'));
-        fs.chmodSync(path.join(projectDir, '.cursor', 'target', 'release', 'ecc-hook'), 0o755);
-      }
-      const blocked = spawnSync(process.execPath, [installedShellDispatcher], {
-        cwd: projectDir,
-        env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir },
-        input: JSON.stringify({ command: 'git commit --no-verify -m test' }),
-        encoding: 'utf8',
-        timeout: DEFAULT_INSTALL_APPLY_TIMEOUT_MS,
-      });
-      assert.strictEqual(
-        blocked.status,
-        hasNativeHook ? 2 : 0,
-        `Installed Cursor dispatcher should preserve blocking exit codes and fail open without the native binary: ${blocked.stderr}`
-      );
-      if (hasNativeHook) assert.match(blocked.stderr, /BLOCKED/);
       assert.ok(mcpConfig.mcpServers['chrome-devtools'], 'Should install shared MCP servers into Cursor');
 
       const statePath = path.join(projectDir, '.cursor', 'ecc-install-state.json');
@@ -399,6 +372,65 @@ function runTests() {
         )),
         'Should record manifest command file copy operation'
       );
+    } finally {
+      cleanup(homeDir);
+      cleanup(projectDir);
+    }
+  })) passed++; else failed++;
+
+  const nativeHook = path.join(__dirname, '..', '..', 'target', 'release', 'ecc-hook');
+  const runInstalledCursorShellHook = (projectDir, homeDir, args) => spawnSync(args[0], args.slice(1), {
+    cwd: projectDir,
+    env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, CLAUDE_PLUGIN_ROOT: '', ECC_PLUGIN_ROOT: '' },
+    input: JSON.stringify({ command: 'git commit --no-verify -m test' }),
+    encoding: 'utf8',
+    timeout: DEFAULT_INSTALL_APPLY_TIMEOUT_MS,
+  });
+
+  if (!fs.existsSync(nativeHook)) {
+    console.log(`  - SKIPPED installed Cursor dispatcher blocks through the native binary: ${nativeHook} is missing; run cargo build --release -p ecc-hook`);
+  } else if (test('installed Cursor dispatcher blocks through the native binary', () => {
+    const homeDir = createTempDir('install-apply-home-');
+    const projectDir = createTempDir('install-apply-project-');
+
+    try {
+      const result = run(['--target', 'cursor', 'typescript', '--enable-hooks'], { cwd: projectDir, homeDir });
+      assert.strictEqual(result.code, 0, result.stderr);
+      const installedBinary = path.join(projectDir, '.cursor', 'target', 'release', 'ecc-hook');
+      fs.mkdirSync(path.dirname(installedBinary), { recursive: true });
+      fs.copyFileSync(nativeHook, installedBinary);
+      fs.chmodSync(installedBinary, 0o755);
+      const blocked = runInstalledCursorShellHook(projectDir, homeDir, [
+        process.execPath,
+        path.join(projectDir, '.cursor', 'hooks', 'before-shell-execution.js'),
+      ]);
+      assert.strictEqual(blocked.status, 2, `Installed Cursor dispatcher should block --no-verify: ${blocked.stderr}`);
+      assert.match(blocked.stderr, /BLOCKED/);
+    } finally {
+      cleanup(homeDir);
+      cleanup(projectDir);
+    }
+  })) passed++; else failed++;
+
+  if (test('installed Cursor hooks fail open when the native binary is missing', () => {
+    const homeDir = createTempDir('install-apply-home-');
+    const projectDir = createTempDir('install-apply-project-');
+
+    try {
+      const result = run(['--target', 'cursor', 'typescript', '--enable-hooks'], { cwd: projectDir, homeDir });
+      assert.strictEqual(result.code, 0, result.stderr);
+      const dispatcher = runInstalledCursorShellHook(projectDir, homeDir, [
+        process.execPath,
+        path.join(projectDir, '.cursor', 'hooks', 'before-shell-execution.js'),
+      ]);
+      assert.strictEqual(dispatcher.status, 0, `Installed Cursor dispatcher should fail open: ${dispatcher.stderr}`);
+      const launcher = runInstalledCursorShellHook(projectDir, homeDir, [
+        'sh',
+        path.join(projectDir, '.cursor', 'bin', 'ecc-hook'),
+        'pre:bash:block-no-verify',
+      ]);
+      assert.strictEqual(launcher.status, 0, launcher.stderr);
+      assert.match(launcher.stderr, /native binary missing/);
     } finally {
       cleanup(homeDir);
       cleanup(projectDir);

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::common::js::{is_js_space, js_trim};
 use crate::common::shell_scan::{at, slice};
 
@@ -546,12 +548,10 @@ fn read_dollar_substitution(s: &[char], start: usize) -> (String, usize) {
     (body, end)
 }
 
-fn iterate_command_substitutions(
-    s: &[char],
-    literal_outer_quotes: bool,
-    nested: bool,
-    out: &mut Vec<String>,
-) {
+fn command_substitutions(input: &str, literal_outer_quotes: bool) -> Vec<String> {
+    let chars: Vec<char> = input.chars().collect();
+    let s = chars.as_slice();
+    let mut out = Vec::new();
     let mut in_single = false;
     let mut in_double = false;
     let mut i = 0;
@@ -587,35 +587,42 @@ fn iterate_command_substitutions(
             continue;
         };
         i = end + 1;
-        if js_trim(&body).is_empty() {
-            continue;
-        }
-        if !nested {
+        if !js_trim(&body).is_empty() {
             out.push(body);
-            continue;
         }
-        let inner: Vec<char> = body.chars().collect();
-        out.push(body);
-        iterate_command_substitutions(&inner, false, true, out);
     }
-}
-
-pub fn extract_command_substitutions(input: &str, literal_outer_quotes: bool) -> Vec<String> {
-    let s: Vec<char> = input.chars().collect();
-    let mut out = Vec::new();
-    iterate_command_substitutions(&s, literal_outer_quotes, true, &mut out);
     out
 }
 
 pub fn outer_command_substitutions(input: &str) -> Vec<String> {
-    let s: Vec<char> = input.chars().collect();
-    let mut out = Vec::new();
-    iterate_command_substitutions(&s, false, false, &mut out);
-    out
+    command_substitutions(input, false)
+}
+
+pub fn literal_command_substitutions(input: &str) -> Vec<String> {
+    command_substitutions(input, true)
 }
 
 pub fn expansion_budget(input: &str) -> usize {
     8 * input.len() + 65_536
+}
+
+pub fn expand_bodies(raw: &str, extractors: &[fn(&str) -> Vec<String>]) -> Option<Vec<String>> {
+    let mut budget = expansion_budget(raw);
+    let mut seen: HashSet<String> = HashSet::from([raw.to_string()]);
+    let mut bodies = vec![raw.to_string()];
+    let mut next = 0;
+    while next < bodies.len() {
+        budget = budget.checked_sub(bodies[next].len())?;
+        for extract in extractors {
+            for body in extract(&bodies[next]) {
+                if seen.insert(body.clone()) {
+                    bodies.push(body);
+                }
+            }
+        }
+        next += 1;
+    }
+    Some(bodies)
 }
 
 #[derive(Debug, Clone, Copy, Default)]

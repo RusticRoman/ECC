@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -6,7 +5,7 @@ use regex::Regex;
 use crate::common::fs::posix_basename;
 use crate::common::js::{is_js_space, JS_SPACE_CLASS};
 use crate::common::shell::{
-    expansion_budget, extract_subshell_groups, outer_command_substitutions, split_shell_segments,
+    expand_bodies, extract_subshell_groups, outer_command_substitutions, split_shell_segments,
     DQ_ESCAPABLE,
 };
 use crate::common::shell_scan::is_identifier;
@@ -396,35 +395,16 @@ fn tmux_runs_dev_outside_pane(segment: &str, chars: &[char], index: usize) -> bo
 }
 
 pub fn collect_check_segments(cmd: &str) -> Vec<String> {
-    let mut segments = split_shell_segments(cmd);
-    let mut queue: Vec<String> = Vec::with_capacity(segments.len() + 1);
-    queue.push(cmd.to_string());
-    queue.extend(segments.iter().cloned());
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut budget = expansion_budget(cmd);
-    let mut head = 0;
-    while head < queue.len() {
-        let current = std::mem::take(&mut queue[head]);
-        head += 1;
-        if !seen.insert(current.clone()) {
-            continue;
-        }
-        let Some(left) = budget.checked_sub(current.len()) else {
-            break;
-        };
-        budget = left;
-        let mut bodies = outer_command_substitutions(&current);
-        bodies.extend(extract_subshell_groups(&current));
-        for body in bodies {
-            let body_segments = split_shell_segments(&body);
-            queue.push(body);
-            for segment in body_segments {
-                segments.push(segment.clone());
-                queue.push(segment);
-            }
-        }
-    }
-    segments
+    let extractors: [fn(&str) -> Vec<String>; 3] = [
+        outer_command_substitutions,
+        extract_subshell_groups,
+        split_shell_segments,
+    ];
+    expand_bodies(cmd, &extractors)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|body| split_shell_segments(body))
+        .collect()
 }
 
 pub fn is_dev_server_segment(segment: &str) -> bool {

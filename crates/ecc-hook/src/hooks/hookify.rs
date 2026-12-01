@@ -559,6 +559,13 @@ fn loaded_diag(message: &str) -> Loaded {
 }
 
 pub fn load_rules(project_root: &Path, excluded: &HashSet<String>) -> Loaded {
+    load_rules_excluding(project_root, || Some(excluded.clone()))
+}
+
+fn load_rules_excluding(
+    project_root: &Path,
+    excluded: impl FnOnce() -> Option<HashSet<String>>,
+) -> Loaded {
     let empty = || Loaded {
         rules: Vec::new(),
         diagnostics: Vec::new(),
@@ -588,6 +595,12 @@ pub fn load_rules(project_root: &Path, excluded: &HashSet<String>) -> Loaded {
         })
         .filter(|(name, _)| is_rule_file_name(name))
         .collect();
+    if candidates.is_empty() {
+        return empty();
+    }
+    let Some(excluded) = excluded() else {
+        return loaded_diag("could not verify whether local rules are tracked; rules disabled");
+    };
     candidates.sort_by(|a, b| locale_compare(&a.0, &b.0));
     let total = candidates.len();
     let eligible: Vec<(String, PathBuf)> = candidates
@@ -652,23 +665,11 @@ fn list_tracked_rule_files(project_root: &Path, env: &Env) -> Option<HashSet<Str
     )
 }
 
-fn has_rule_candidates(project_root: &Path) -> bool {
-    match fs::read_dir(root::resolve(&root::cwd(), project_root).join(".claude")) {
-        Ok(entries) => entries
-            .filter_map(Result::ok)
-            .any(|entry| is_rule_file_name(&entry.file_name().to_string_lossy())),
-        Err(e) => e.raw_os_error() != Some(libc::ENOENT),
-    }
-}
-
 pub fn load_trusted_rules(project_root: &Path, env: &Env) -> Loaded {
-    if var_is(env, "ECC_HOOKIFY_ALLOW_TRACKED", &ON) || !has_rule_candidates(project_root) {
+    if var_is(env, "ECC_HOOKIFY_ALLOW_TRACKED", &ON) {
         return load_rules(project_root, &HashSet::new());
     }
-    match list_tracked_rule_files(project_root, env) {
-        Some(files) => load_rules(project_root, &files),
-        None => loaded_diag("could not verify whether local rules are tracked; rules disabled"),
-    }
+    load_rules_excluding(project_root, || list_tracked_rule_files(project_root, env))
 }
 
 fn hookify_project_root(cwd: &Path, env: &Env) -> PathBuf {

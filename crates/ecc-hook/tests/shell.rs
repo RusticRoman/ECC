@@ -1,8 +1,8 @@
 use std::process::{Command, Output};
 
 use ecc_hook::common::shell::{
-    extract_brace_groups, extract_command_substitutions, extract_subshell_groups,
-    split_shell_segments as split,
+    expand_bodies, extract_brace_groups, extract_subshell_groups, literal_command_substitutions,
+    outer_command_substitutions, split_shell_segments as split,
 };
 
 const NONE: [&str; 0] = [];
@@ -23,7 +23,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 fn subs(input: &str) -> Vec<String> {
-    extract_command_substitutions(input, false)
+    outer_command_substitutions(input)
 }
 
 #[test]
@@ -413,12 +413,9 @@ fn command_substitution_quoting() {
     assert_eq!(subs("echo \"$(whoami)\""), ["whoami"]);
     assert_eq!(subs("echo \"$(a)\" '$(b)'"), ["a"]);
     assert_eq!(subs("x=$(echo 'a b')"), ["echo 'a b'"]);
+    assert_eq!(literal_command_substitutions("'$(whoami)'"), ["whoami"]);
     assert_eq!(
-        extract_command_substitutions("'$(whoami)'", true),
-        ["whoami"]
-    );
-    assert_eq!(
-        extract_command_substitutions("'$(echo '$(ignored)')'", true),
+        literal_command_substitutions("'$(echo '$(ignored)')'"),
         ["echo '$(ignored)'"]
     );
 }
@@ -433,9 +430,18 @@ fn escaped_substitutions_are_not_extracted() {
 
 #[test]
 fn nested_substitutions() {
-    //! Nested bodies follow their outer body.
-    assert_eq!(subs("echo $(echo $(id))"), ["echo $(id)", "id"]);
-    assert_eq!(subs("echo `echo $(id)`"), ["echo $(id)", "id"]);
+    //! Extraction returns outer bodies only; expansion adds nested bodies after their outer body.
+    let nested =
+        |input: &str| expand_bodies(input, &[outer_command_substitutions]).unwrap()[1..].to_vec();
+    assert_eq!(subs("echo $(echo $(id))"), ["echo $(id)"]);
+    assert_eq!(nested("echo $(echo $(id))"), ["echo $(id)", "id"]);
+    assert_eq!(nested("echo `echo $(id)`"), ["echo $(id)", "id"]);
+}
+
+#[test]
+fn expansion_stops_at_its_budget() {
+    //! Unclosed `$(` nesting exhausts the expansion budget and returns None instead of recursing.
+    assert!(expand_bodies(&"$(".repeat(20_000), &[outer_command_substitutions]).is_none());
 }
 
 #[test]
@@ -572,11 +578,13 @@ fn brace_group_security_and_trailing_backslash() {
 
 #[test]
 fn destructive_scan_fails_closed_past_the_expansion_budget() {
-    //! Unclosed `$(` nesting past the expansion budget counts as destructive and finishes fast; nested rm is still found.
+    //! Unclosed `$(` nesting, bare or in an unquoted heredoc, counts as destructive past the budget and finishes fast; nested rm is still found.
     use ecc_hook::hooks::gateguard_fact_force::destructive::is_destructive_bash;
     let env = ecc_hook::Env::new();
     let started = std::time::Instant::now();
     assert!(is_destructive_bash(&"$(".repeat(20_000), &env));
+    let heredoc = format!("cat <<EOF\n{}\nEOF", "$(".repeat(20_000));
+    assert!(is_destructive_bash(&heredoc, &env));
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     assert!(is_destructive_bash("echo $(echo $(rm -rf /tmp/x))", &env));
     assert!(!is_destructive_bash("echo $(echo $(ls))", &env));

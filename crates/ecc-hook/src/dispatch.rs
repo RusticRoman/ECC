@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::env::{is_truthy_flag, truthy_var, var_is, ENABLE};
+use crate::common::env::{
+    env_plugin_root, first_trimmed, is_truthy_flag, truthy_var, var_is, ENABLE,
+};
 use crate::flags::{self, check_hook};
 use crate::hooks::gateguard_fact_force::gateguard_disabled;
 use crate::input::{self, Input};
@@ -15,12 +17,20 @@ use crate::{Env, HookCtx, HookResult};
 
 const BOOTSTRAP_TIMEOUT_MS: u64 = 30_000;
 const LIFECYCLE_MAX_TIMEOUT_MS: u64 = 300_000;
-const PANIC_BLOCKS: [&str; 1] = ["pre:bash:dispatcher"];
 const GATEGUARD_HOOKS: [&str; 3] = [
     "pre:bash:gateguard-fact-force",
     "pre:powershell:gateguard-fact-force",
     "pre:edit-write:gateguard-fact-force",
 ];
+
+pub fn run_guarded(args: &[String]) -> i32 {
+    panic::catch_unwind(|| run(args)).unwrap_or_else(|_| {
+        write_stderr("[Hook] ecc-hook panic\n");
+        args.get(1)
+            .and_then(|id| registry::find(id))
+            .map_or(0, |hook| panic_exit_code(hook, &crate::env_snapshot()))
+    })
+}
 
 pub fn run(args: &[String]) -> i32 {
     let Some(hook) = args.get(1).and_then(|id| registry::find(id)) else {
@@ -35,14 +45,6 @@ pub fn run(args: &[String]) -> i32 {
         Launch::Lifecycle(budget) => run_lifecycle(hook, budget, env),
         Launch::Flags | Launch::Bootstrap => run_bootstrap(hook, env),
     }
-}
-
-fn first_trimmed(env: &Env, keys: &[&str]) -> String {
-    keys.iter()
-        .filter_map(|k| env.get(*k))
-        .map(|v| v.trim().to_string())
-        .find(|v| !v.is_empty())
-        .unwrap_or_default()
 }
 
 fn read_input(env: &Env, honor_upstream: bool) -> (Input, usize) {
@@ -126,7 +128,7 @@ fn run_direct(hook: &Hook, root: &Path, env: &Env) -> i32 {
                 "[Hook] PostToolUse dispatcher failed: {}\n",
                 panic_message(payload.as_ref())
             ));
-            0
+            panic_exit_code(hook, env)
         }
     }
 }
@@ -137,7 +139,8 @@ fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
     let root_dir = first_trimmed(
         &env,
         &["QODER_PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"],
-    );
+    )
+    .unwrap_or_default();
     if input.truncated {
         write_stderr(&format!(
             "[Hook] bootstrap: stdin exceeded {max_stdin} bytes; forwarded a bounded prefix\n"
@@ -171,19 +174,15 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, mut env: Env) -> i32 {
     );
     watchdog::install("lifecycle hook bootstrap", &env);
     let (input, max_stdin) = read_input(&env, true);
-    let plugin_root = ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
-        .iter()
-        .filter_map(|k| env.get(*k))
-        .find(|v| !v.is_empty())
-        .cloned()
-        .unwrap_or_default();
-    let resolved = root::resolve(&root::cwd(), Path::new(&plugin_root));
-    if plugin_root.is_empty() || !resolved.join(root::LAUNCHER).is_file() {
+    let Some(resolved) = env_plugin_root(&env)
+        .map(|plugin_root| root::resolve(&root::cwd(), &plugin_root))
+        .filter(|resolved| resolved.join(root::LAUNCHER).is_file())
+    else {
         write_stderr(
             "[Hook] lifecycle bootstrap could not resolve ECC plugin root; skipping hook\n",
         );
         return 0;
-    }
+    };
     if input.truncated {
         write_stderr(&format!(
             "[Hook] lifecycle stdin exceeded {max_stdin} bytes; forwarded a bounded prefix\n"
@@ -206,14 +205,22 @@ pub fn showing_recovery_hints(env: &Env) -> bool {
     var_is(env, "ECC_SHOW_RECOVERY_HINTS", &ENABLE)
 }
 
+pub fn fails_closed(hook: &Hook, env: &Env) -> bool {
+    hook.fail_closed
+        && !(GATEGUARD_HOOKS.contains(&hook.flag_id) && gateguard_disabled(env))
+        && !(hook.flag_id == "pre:mcp-health-check" && truthy_var(env, "ECC_MCP_HEALTH_FAIL_OPEN"))
+}
+
+pub fn panic_exit_code(hook: &Hook, env: &Env) -> i32 {
+    if fails_closed(hook, env) {
+        2
+    } else {
+        0
+    }
+}
+
 pub fn truncation_block(hook: &Hook, max_stdin: usize, env: &Env) -> Option<String> {
-    if !hook.fail_closed {
-        return None;
-    }
-    if GATEGUARD_HOOKS.contains(&hook.flag_id) && gateguard_disabled(env) {
-        return None;
-    }
-    if hook.flag_id == "pre:mcp-health-check" && truthy_var(env, "ECC_MCP_HEALTH_FAIL_OPEN") {
+    if !fails_closed(hook, env) {
         return None;
     }
     let tail = if showing_recovery_hints(env) {
@@ -322,12 +329,7 @@ pub fn run_native(
                 hook.flag_id,
                 panic_message(payload.as_ref())
             ));
-            let code = if PANIC_BLOCKS.contains(&hook.flag_id) {
-                2
-            } else {
-                0
-            };
-            (String::new(), code)
+            (String::new(), panic_exit_code(hook, env))
         }
     };
     if input.truncated && stdout == input.raw {
