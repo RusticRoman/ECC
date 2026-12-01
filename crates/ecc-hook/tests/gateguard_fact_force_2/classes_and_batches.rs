@@ -385,7 +385,6 @@ fn assert_ps_destructive(run: &Run, label: &str) {
 
 /// PowerShell tool-name casing is normalized before destructive classification.
 #[test]
-#[ignore = "needs task 10a"]
 fn normalizes_powershell_tool_name_casing_before_destructive_classification() {
     for tool_name in ["PowerShell", "powershell", "POWERSHELL"] {
         let gate = Gate::new();
@@ -428,7 +427,6 @@ fn denies_the_first_routine_powershell_command_and_allows_its_retry() {
 
 /// Direct and nested destructive PowerShell commands are denied.
 #[test]
-#[ignore = "needs task 10a"]
 fn denies_direct_and_nested_destructive_powershell_commands() {
     let encoded =
         "UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBGAG8AcgBjAGUAIABDADoALwB0AG0AcAAvAGQAZQBtAG8A";

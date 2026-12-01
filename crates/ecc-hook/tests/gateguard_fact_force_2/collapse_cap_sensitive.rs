@@ -1447,7 +1447,6 @@ fn destructive_commands_are_gated_before_the_read_only_check() {
 
 /// A destructive PowerShell command is gated before the read-only check.
 #[test]
-#[ignore = "needs task 10a"]
 fn destructive_powershell_is_gated_before_the_read_only_check() {
     let g = Gate::new();
     let ps = ro_ps(&g, "Remove-Item -Recurse -Force C:/tmp/demo");
