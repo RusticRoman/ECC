@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 use crate::common::fs::realpath_or;
 use crate::common::js::js_trim;
-use crate::node_fallback::run_command;
+use crate::common::spawn::run_command;
 use crate::{root, Env};
 
 pub fn git(args: &[&str], cwd: Option<&Path>, env: &Env) -> Option<String> {

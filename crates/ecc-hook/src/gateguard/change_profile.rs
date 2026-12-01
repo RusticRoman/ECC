@@ -9,6 +9,7 @@ use super::file_context::{
     batch_starts_fresh, c_family_starts_fresh, line_end_at, line_start_of, ps_starts_fresh,
     python_starts_fresh, sh_starts_fresh, trivial_in_file, MAX_FILE_CHARS,
 };
+use crate::common::fs::last_segment;
 use crate::common::js::{js_trim, utf16_len};
 
 pub const MAX_SIDE_BYTES: usize = 64 * 1024;
@@ -174,7 +175,7 @@ fn lex_spec_for(file_path: &str, language: &str) -> LexSpec {
     if language != "js" {
         return lex_spec(language);
     }
-    if TS_EXTS.contains(&extension(&base_name(file_path))) {
+    if TS_EXTS.contains(&extension(&last_segment(file_path).to_lowercase())) {
         TS_SPEC
     } else {
         JS_SPEC
@@ -371,17 +372,8 @@ fn surface_for(language: &str) -> Option<LineIsSurface> {
     }
 }
 
-fn base_name(file_path: &str) -> String {
-    file_path
-        .replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_lowercase()
-}
-
 fn whole_file_is_surface(file_path: &str, language: &str) -> bool {
-    let base = base_name(file_path);
+    let base = last_segment(file_path).to_lowercase();
     (language == "js"
         && [".d.ts", ".d.mts", ".d.cts"]
             .iter()
@@ -879,7 +871,7 @@ fn text_touches_data(text: &str, language: &str) -> bool {
 
 pub fn language_for(file_path: Option<&str>) -> Option<&'static str> {
     let file_path = file_path.filter(|p| !p.is_empty())?;
-    let base = base_name(file_path);
+    let base = last_segment(file_path).to_lowercase();
     let dot = base.rfind('.').filter(|&d| d > 0)?;
     let ext = &base[dot..];
     LANGUAGE_BY_EXT

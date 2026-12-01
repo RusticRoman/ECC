@@ -84,9 +84,39 @@ fn inspect(lock_path: &Path) -> io::Result<(Option<Json>, fs::Metadata)> {
     Ok((metadata, stats))
 }
 
+fn clear_stale_guard(recovery: &Path) -> bool {
+    let Ok(stats) = fs::symlink_metadata(recovery) else {
+        return false;
+    };
+    if !stats.is_dir() || now_ms() - mtime_ms(&stats) < INVALID_LOCK_STALE_MS {
+        return false;
+    }
+    let quarantine = with_suffix(
+        recovery,
+        &format!("-stale-{}-{}", std::process::id(), random_hex(8)),
+    );
+    if fs::rename(recovery, &quarantine).is_err() {
+        return false;
+    }
+    if !fs::symlink_metadata(&quarantine).is_ok_and(|m| identity(&m) == identity(&stats)) {
+        if recovery.exists() || fs::rename(&quarantine, recovery).is_err() {
+            let _ = fs::remove_dir_all(&quarantine);
+        }
+        return false;
+    }
+    fs::remove_dir_all(&quarantine).is_ok()
+}
+
 fn recover(lock_path: &Path, label: &str) -> io::Result<Option<SettingsLock>> {
     let recovery = with_suffix(lock_path, ".recover");
-    match fs::DirBuilder::new().mode(0o700).create(&recovery) {
+    let guard = fs::DirBuilder::new().mode(0o700).create(&recovery);
+    let guard = match guard {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && clear_stale_guard(&recovery) => {
+            fs::DirBuilder::new().mode(0o700).create(&recovery)
+        }
+        other => other,
+    };
+    match guard {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
         Err(e) => return Err(e),
         Ok(()) => {}
@@ -275,15 +305,20 @@ fn inspect_log_lock(lock_path: &Path) -> Option<(u64, u64)> {
     (!process_alive(pid)).then(|| identity(&stats))
 }
 
+fn replace_stale_log_lock(lock_path: &Path) -> Option<LogLock> {
+    let owned = inspect_log_lock(lock_path)?;
+    take_if_same(lock_path, "stale", owned)
+        .ok()?
+        .then(|| publish_log_lock(lock_path).ok())
+        .flatten()
+}
+
 fn recover_log_lock(lock_path: &Path) -> Option<LogLock> {
-    let guard = publish_log_lock(&with_suffix(lock_path, ".recover")).ok()?;
-    let result = (|| {
-        let stale = inspect_log_lock(lock_path)?;
-        if !take_if_same(lock_path, "stale", stale).ok()? {
-            return None;
-        }
-        publish_log_lock(lock_path).ok()
-    })();
+    let guard_path = with_suffix(lock_path, ".recover");
+    let guard = publish_log_lock(&guard_path)
+        .ok()
+        .or_else(|| replace_stale_log_lock(&guard_path))?;
+    let result = replace_stale_log_lock(lock_path);
     let _ = guard.release();
     result
 }

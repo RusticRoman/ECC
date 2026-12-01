@@ -62,7 +62,7 @@ fn compaction_note(path: &Path, time: &str) -> Result<(), String> {
 }
 
 fn main(ctx: &HookCtx, env: &Env) -> Result<(), String> {
-    let transcript = serde_json::from_str::<Value>(ctx.raw)
+    let transcript = crate::common::js::from_json_str::<Value>(ctx.raw)
         .ok()
         .and_then(|input| {
             input

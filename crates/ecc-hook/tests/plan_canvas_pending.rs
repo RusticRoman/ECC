@@ -189,6 +189,24 @@ fn blocks_the_stop_and_hands_over_undelivered_feedback() {
 }
 
 #[test]
+fn sessions_file_is_not_rewritten_while_locked() {
+    //! A live writer's sessions.json lock keeps the hook from draining the queue underneath it.
+    let fx = Fixture::new();
+    let artifact = fx.project().join("feature.plan.md");
+    write_state(
+        &fx.state(),
+        json!({"aaaaaaaaaaaa": session(json!("aaaaaaaaaaaa"), &artifact, chat("held"), json!({}))}),
+    );
+    let lock = fx.state().join("sessions.json.ecc.lock");
+    std::fs::write(&lock, json!({ "pid": std::process::id() }).to_string()).unwrap();
+    fx.passes_through(&fx.input());
+    assert_eq!(read_pending(&fx.state(), "aaaaaaaaaaaa").len(), 1);
+    std::fs::remove_file(&lock).unwrap();
+    assert_eq!(fx.decision(&fx.input())["decision"], "block");
+    assert!(read_pending(&fx.state(), "aaaaaaaaaaaa").is_empty());
+}
+
+#[test]
 fn a_drained_queue_does_not_block_a_second_time() {
     //! The second Stop after a drain passes stdin through.
     let fx = Fixture::new();

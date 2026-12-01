@@ -89,7 +89,7 @@ pub fn is_blank(ch: Option<char>) -> bool {
     matches!(ch, Some(' ' | '\t'))
 }
 
-fn is_newline(ch: Option<char>) -> bool {
+pub fn is_newline(ch: Option<char>) -> bool {
     matches!(ch, Some('\n' | '\r'))
 }
 

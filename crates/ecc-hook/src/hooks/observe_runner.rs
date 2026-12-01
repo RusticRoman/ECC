@@ -4,12 +4,13 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use crate::common::js::{js_parse_int, js_trim};
-use crate::node_fallback::run_command;
+use crate::common::spawn::run_command;
 use crate::root;
 use crate::{Env, HookCtx, HookResult};
 
 const OBSERVE_RELATIVE_PATH: &str = "skills/continuous-learning-v2/hooks/observe.sh";
 const DEFAULT_TIMEOUT_MS: u64 = 9000;
+const PROBE_TIMEOUT_MS: u64 = 2000;
 
 fn stderr_only(message: String) -> HookResult {
     HookResult::Object {
@@ -55,22 +56,22 @@ fn find_shell(env: &Env) -> Option<(String, PathBuf)> {
         .get("BASH")
         .map(|v| js_trim(v).to_string())
         .filter(|v| !v.is_empty());
+    let probe_timeout = Duration::from_millis(timeout_ms(env).min(PROBE_TIMEOUT_MS));
     configured
         .into_iter()
         .chain(["bash".to_string(), "sh".to_string()])
         .find_map(|candidate| {
             let program = resolve_on_path(&candidate, env)?;
-            Command::new(&program)
+            let mut probe = Command::new(&program);
+            probe
                 .args(["-c", ":"])
                 .env_clear()
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .ok()
-                .filter(|s| s.success())
-                .map(|_| (candidate, program))
+                .stderr(Stdio::null());
+            (run_command(probe, &candidate, b"", Some(probe_timeout)).status == Some(0))
+                .then_some((candidate, program))
         })
 }
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::common::js::{js_trim, utf16_prefix};
-use crate::node_fallback::{run_command, NodeOutcome};
+use crate::common::spawn::{run_command, Outcome};
 use crate::output::write_stderr_line;
 use crate::{Env, HookCtx, HookResult};
 
@@ -13,12 +13,12 @@ const MAX_BODY_LENGTH: usize = 100;
 const MAX_TTY_LOOKUP_DEPTH: usize = 30;
 const PS_TIMEOUT: Duration = Duration::from_millis(2000);
 
-fn exit_text(outcome: &NodeOutcome) -> String {
+fn exit_text(outcome: &Outcome) -> String {
     let status = outcome.status.map(|s| s.to_string());
     format!("exit {}", status.as_deref().unwrap_or("null"))
 }
 
-fn run_quiet(program: &str, args: &[&str], timeout: Duration, capture: bool) -> NodeOutcome {
+fn run_quiet(program: &str, args: &[&str], timeout: Duration, capture: bool) -> Outcome {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -198,7 +198,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
     let input = if js_trim(ctx.raw).is_empty() {
         Value::Object(Default::default())
     } else {
-        match serde_json::from_str::<Value>(ctx.raw) {
+        match crate::common::js::from_json_str::<Value>(ctx.raw) {
             Ok(value) => value,
             Err(error) => {
                 write_stderr_line(&format!("[DesktopNotify] Error: {error}"));

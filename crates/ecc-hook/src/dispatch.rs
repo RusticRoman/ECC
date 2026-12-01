@@ -4,9 +4,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::common::env::{env_is, is_truthy_flag, truthy_var};
+use crate::common::spawn::Outcome;
 use crate::flags::{self, check_hook};
 use crate::input::{self, Input};
-use crate::node_fallback::{self, NodeCall, NodeOutcome};
+use crate::node_fallback::{self, NodeCall};
 use crate::output::{self, write_stderr, write_stderr_line, write_stdout};
 use crate::registry::{self, Hook, Launch, Route};
 use crate::root;
@@ -57,7 +59,7 @@ fn read_input(env: &Env, honor_upstream: bool) -> (Input, usize) {
         &mut diagnostic,
     );
     let upstream = honor_upstream
-        && input::is_truthy_flag(
+        && is_truthy_flag(
             env.get("ECC_HOOK_INPUT_TRUNCATED_UPSTREAM")
                 .map(String::as_str),
         );
@@ -248,7 +250,7 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
         }
         Route::Node(script) => script,
     };
-    let outcome: NodeOutcome = node_fallback::run(NodeCall {
+    let outcome: Outcome = node_fallback::run(NodeCall {
         script: runner,
         args: runner_args(hook, script),
         stdin: input.raw.as_bytes(),
@@ -275,11 +277,9 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
 }
 
 pub fn showing_recovery_hints(env: &Env) -> bool {
-    matches!(
-        env.get("ECC_SHOW_RECOVERY_HINTS")
-            .map(|v| v.trim().to_lowercase())
-            .as_deref(),
-        Some("1" | "true" | "on" | "enabled" | "enable" | "yes")
+    env_is(
+        env.get("ECC_SHOW_RECOVERY_HINTS").map(String::as_str),
+        &["1", "true", "on", "enabled", "enable", "yes"],
     )
 }
 
@@ -287,19 +287,16 @@ pub fn truncation_block(hook: &Hook, max_stdin: usize, env: &Env) -> Option<Stri
     if !hook.fail_closed {
         return None;
     }
-    if GATEGUARD_HOOKS.contains(&hook.flag_id) {
-        let value = env
-            .get("ECC_GATEGUARD")
-            .map(|v| v.trim().to_lowercase())
-            .unwrap_or_default();
-        let legacy = env.get("GATEGUARD_DISABLED").map(|v| v.trim()) == Some("1");
-        if legacy || ["0", "false", "off", "disabled", "disable"].contains(&value.as_str()) {
-            return None;
-        }
-    }
-    if hook.flag_id == "pre:mcp-health-check"
-        && input::is_truthy_flag(env.get("ECC_MCP_HEALTH_FAIL_OPEN").map(String::as_str))
+    if GATEGUARD_HOOKS.contains(&hook.flag_id)
+        && (env_is(env.get("GATEGUARD_DISABLED").map(String::as_str), &["1"])
+            || env_is(
+                env.get("ECC_GATEGUARD").map(String::as_str),
+                &["0", "false", "off", "disabled", "disable"],
+            ))
     {
+        return None;
+    }
+    if hook.flag_id == "pre:mcp-health-check" && truthy_var(env, "ECC_MCP_HEALTH_FAIL_OPEN") {
         return None;
     }
     let tail = if showing_recovery_hints(env) {
@@ -318,7 +315,7 @@ fn dry_run_preview(hook: &Hook, script: &str, raw: &str) -> String {
         format!("[DryRun] Hook \"{}\" would execute: {script}", hook.flag_id),
         format!("(enabled=true, profiles={})", hook.profiles),
     ];
-    if let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(raw) {
+    if let Ok(Value::Object(payload)) = crate::common::js::from_json_str::<Value>(raw) {
         let text = |v: Option<&Value>| v.map(output::js_or_empty).unwrap_or_default();
         let tool = text(payload.get("tool"));
         let (mut target, mut command) = (String::new(), String::new());

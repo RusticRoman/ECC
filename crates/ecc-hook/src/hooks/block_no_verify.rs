@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
+use crate::common::fs::last_segment;
 use crate::common::js::{is_js_space, js_trim, string_to_number, utf16_len, Json};
 use crate::common::shell_scan::{
     at, is_identifier, len, scan_shell, slice, Budget, Exceeded, Redirect, Scan, Word, ROOT_SCOPE,
@@ -167,12 +168,8 @@ const DATA_COMMANDS: [&str; 13] = [
 ];
 const CONTROL_WORDS: [&str; 8] = ["!", "if", "then", "elif", "while", "until", "do", "else"];
 
-fn basename(value: &str) -> &str {
-    value.rsplit(['/', '\\']).next().unwrap_or("")
-}
-
 fn is_git_executable(value: &str) -> bool {
-    let name = basename(value).to_lowercase();
+    let name = last_segment(value).to_lowercase();
     name == "git" || name == "git.exe"
 }
 
@@ -728,7 +725,7 @@ impl Exec<'_> {
                 self.i += 1;
                 continue;
             }
-            let stop = match basename(&token.value) {
+            let stop = match last_segment(&token.value) {
                 "command" => self.command_builtin(&token)?,
                 "exec" => self.exec_builtin()?,
                 name @ ("env" | "sudo" | "doas") => self.env_wrapper(name)?,
@@ -1276,7 +1273,7 @@ fn command_role(words: &[Word], b: &mut Budget) -> R<Role> {
         return Ok(Role::of(Kind::Data, false));
     }
     b.spend(len(&words[0].value) + 1)?;
-    let name = basename(&words[0].value);
+    let name = last_segment(&words[0].value);
     if is_git_executable(&words[0].value) {
         return Ok(Role::of(Kind::Git, false));
     }
@@ -1652,7 +1649,7 @@ fn stage_sources(
     for word in &words {
         b.spend(len(&word.value) + 3)?;
     }
-    let name = basename(value_at(&words, 0).unwrap_or(""));
+    let name = last_segment(value_at(&words, 0).unwrap_or(""));
     let literal = literal_text(name, &words, b)?;
     if let (true, Literal::Text(text)) = (stdout_reaches, &literal) {
         sources.push(Source {

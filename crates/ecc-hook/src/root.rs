@@ -306,7 +306,7 @@ fn read_project_config_at(config_path: &Path, env: &Env, warnings: &mut String) 
     }
     let parsed = fs::read_to_string(config_path)
         .map_err(|e| e.to_string())
-        .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()));
+        .and_then(|t| crate::common::js::from_json_str::<Value>(&t).map_err(|e| e.to_string()));
     let parsed = match parsed {
         Ok(v) => v,
         Err(message) => {

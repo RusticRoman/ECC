@@ -5,13 +5,15 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::common::canvas::{sessions_file, state_dir};
-use crate::common::js::{js_number, js_trim, Json};
+use crate::common::js::{js_number, js_trim, random_hex, Json};
+use crate::common::lock::acquire_settings_lock;
 use crate::common::time::iso_now;
 use crate::root;
 use crate::{Env, HookCtx, HookResult};
 
 const SERVER_TIMEOUT: Duration = Duration::from_millis(1000);
 const MAX_ITEMS_REPORTED: usize = 20;
+const SESSIONS_LOCK_MS: u64 = 1000;
 
 pub struct Delivery {
     pub key: String,
@@ -32,10 +34,6 @@ fn valid_session_key(key: &str) -> bool {
         && key
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn str_of<'a>(value: &'a Json, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Json::as_str)
 }
 
 fn truthy(value: Option<&Json>) -> Option<&Json> {
@@ -83,13 +81,13 @@ fn is_inside(dir: &str, file: &str) -> bool {
 }
 
 fn deliverable(session: &Json) -> bool {
-    if str_of(session, "status") != Some("ended") {
+    if session.get_str("status") != Some("ended") {
         return true;
     }
-    str_of(session, "mode") == Some("ui")
+    session.get_str("mode") == Some("ui")
         && object_values(session.get("pendingFeedback"))
             .iter()
-            .any(|item| str_of(item, "kind") == Some("finish"))
+            .any(|item| item.get_str("kind") == Some("finish"))
 }
 
 fn pending_sessions<'a>(state: &'a Json, cwd: &str, env: &Env) -> Vec<&'a Json> {
@@ -98,11 +96,11 @@ fn pending_sessions<'a>(state: &'a Json, cwd: &str, env: &Env) -> Vec<&'a Json> 
         .is_some_and(|v| js_trim(v).to_lowercase() == "all");
     let mut sessions: Vec<&Json> = object_values(state.get("sessions"))
         .into_iter()
-        .filter(|s| str_of(s, "key").is_some_and(valid_session_key))
-        .filter(|s| str_of(s, "file").is_some_and(|f| !f.is_empty()))
+        .filter(|s| s.get_str("key").is_some_and(valid_session_key))
+        .filter(|s| s.get_str("file").is_some_and(|f| !f.is_empty()))
         .filter(|s| matches!(s.get("pendingFeedback"), Some(Json::Arr(items)) if !items.is_empty()))
         .filter(|s| deliverable(s))
-        .filter(|s| scope_all || str_of(s, "file").is_some_and(|f| is_inside(cwd, f)))
+        .filter(|s| scope_all || s.get_str("file").is_some_and(|f| is_inside(cwd, f)))
         .collect();
     let updated = |s: &Json| {
         truthy(s.get("updatedAt"))
@@ -198,7 +196,7 @@ fn drain_via_server(port: u16, key: &str) -> Option<(Vec<Json>, bool)> {
     let text = String::from_utf8_lossy(&body);
     let trimmed = js_trim(&text);
     let parsed = Json::parse(if trimmed.is_empty() { "{}" } else { trimmed })?;
-    if str_of(&parsed, "status") != Some("feedback") {
+    if parsed.get_str("status") != Some("feedback") {
         return None;
     }
     let Some(Json::Arr(items)) = parsed.get("items") else {
@@ -210,22 +208,35 @@ fn drain_via_server(port: u16, key: &str) -> Option<(Vec<Json>, bool)> {
 
 fn drain_via_file(env: &Env, key: &str) -> Option<(Vec<Json>, bool)> {
     let file = sessions_file(env);
-    let mut state = Json::parse(&fs::read_to_string(&file).ok()?)?;
+    if !file.is_file() {
+        return None;
+    }
+    let lock = acquire_settings_lock(&file, "plan canvas sessions", SESSIONS_LOCK_MS).ok()?;
+    let drained = take_pending(&file, key);
+    let _ = lock.release();
+    drained
+}
+
+fn take_pending(file: &Path, key: &str) -> Option<(Vec<Json>, bool)> {
+    let mut state = Json::parse(&fs::read_to_string(file).ok()?)?;
     let session = state.get_mut("sessions")?.get_mut(key)?;
     let items = match session.get("pendingFeedback") {
         Some(Json::Arr(items)) if !items.is_empty() => items.clone(),
         _ => return None,
     };
-    let ended = str_of(session, "status") == Some("ended");
+    let ended = session.get_str("status") == Some("ended");
     session.set("pendingFeedback", Json::Arr(Vec::new()));
     if !ended {
         session.set("status", Json::Str("open".to_string()));
     }
     session.set("updatedAt", Json::Str(iso_now()));
-    let mut tmp = file.clone().into_os_string();
-    tmp.push(".tmp");
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), random_hex(4)));
     fs::write(&tmp, state.stringify_pretty()).ok()?;
-    fs::rename(&tmp, &file).ok()?;
+    if fs::rename(&tmp, file).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return None;
+    }
     Some((items, ended))
 }
 
@@ -238,9 +249,9 @@ pub fn describe_item(item: &Json) -> Option<String> {
         return None;
     }
     let text = truthy(item.get("text")).map(text_of);
-    match str_of(item, "kind") {
+    match item.get_str("kind") {
         Some("verdict") => {
-            let label = if str_of(item, "verdict") == Some("approve") {
+            let label = if item.get_str("verdict") == Some("approve") {
                 "APPROVED the plan"
             } else {
                 "REQUESTED CHANGES"
@@ -391,7 +402,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
     let delivered: Vec<Delivery> = sessions
         .into_iter()
         .filter_map(|session| {
-            let key = str_of(session, "key")?;
+            let key = session.get_str("key")?;
             let (items, session_ended) = match port {
                 Some(port) => drain_via_server(port, key)?,
                 None => drain_via_file(ctx.env, key)?,
@@ -399,8 +410,8 @@ pub fn run(ctx: &HookCtx) -> HookResult {
             let messages: Vec<String> = items.iter().filter_map(describe_item).collect();
             (!messages.is_empty()).then(|| Delivery {
                 key: key.to_string(),
-                file: str_of(session, "file").unwrap_or_default().to_string(),
-                ui: str_of(session, "mode") == Some("ui"),
+                file: session.get_str("file").unwrap_or_default().to_string(),
+                ui: session.get_str("mode") == Some("ui"),
                 messages,
                 session_ended,
             })

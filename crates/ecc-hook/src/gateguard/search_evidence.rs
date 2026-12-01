@@ -1,6 +1,7 @@
 use std::fs;
 use std::sync::OnceLock;
 
+use crate::common::fs::last_segment;
 use crate::common::js::{is_js_space, utf16_len, Json};
 use crate::common::node_path::{posix, process_cwd, win32};
 use crate::common::project::regex;
@@ -84,12 +85,8 @@ fn is_ambiguous_shell(command: &str) -> bool {
         || command.contains("<<")
 }
 
-fn last_path_segment(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or("")
-}
-
 fn bare_stem(file_path: &str, data: &Json, env: &Env) -> String {
-    let base = last_path_segment(file_path).to_lowercase();
+    let base = last_segment(file_path).to_lowercase();
     let ext = posix::extname(&base);
     let stem = &base[..base.len() - ext.len()];
     if classify_target_for(file_path, data, env) != "test" {

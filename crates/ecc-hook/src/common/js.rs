@@ -95,9 +95,64 @@ pub fn array_index(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|n| *n < u32::MAX)
 }
 
+fn escaped_unit(chars: &[char], at: usize) -> Option<u32> {
+    if chars.get(at) != Some(&'\\') || chars.get(at + 1) != Some(&'u') {
+        return None;
+    }
+    let hex: String = chars.get(at + 2..at + 6)?.iter().collect();
+    u32::from_str_radix(&hex, 16).ok()
+}
+
+fn replace_lone_surrogates(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if !in_string || ch != '\\' {
+            if ch == '"' {
+                in_string = !in_string;
+            }
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        let (Some(unit), Some(escape)) = (escaped_unit(&chars, i), chars.get(i..i + 6)) else {
+            out.extend(chars.get(i..i + 2).unwrap_or(&chars[i..]));
+            i += 2;
+            continue;
+        };
+        let paired = (0xD800..0xDC00).contains(&unit)
+            && escaped_unit(&chars, i + 6).is_some_and(|low| (0xDC00..0xE000).contains(&low));
+        if paired {
+            out.extend(&chars[i..i + 12]);
+            i += 12;
+        } else if (0xD800..0xE000).contains(&unit) {
+            out.push_str("\\ufffd");
+            i += 6;
+        } else {
+            out.extend(escape);
+            i += 6;
+        }
+    }
+    out
+}
+
+pub fn from_json_str<T: serde::de::DeserializeOwned>(text: &str) -> serde_json::Result<T> {
+    serde_json::from_str(text).or_else(|error| {
+        let message = error.to_string();
+        if message.contains("surrogate") || message.contains("hex escape") {
+            serde_json::from_str(&replace_lone_surrogates(text)).map_err(|_| error)
+        } else {
+            Err(error)
+        }
+    })
+}
+
 impl Json {
     pub fn parse(text: &str) -> Option<Json> {
-        serde_json::from_str(text).ok()
+        from_json_str(text).ok()
     }
 
     pub fn get(&self, key: &str) -> Option<&Json> {
@@ -105,6 +160,10 @@ impl Json {
             Json::Obj(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
+    }
+
+    pub fn get_str(&self, key: &str) -> Option<&str> {
+        self.get(key).and_then(Json::as_str)
     }
 
     pub fn as_str(&self) -> Option<&str> {

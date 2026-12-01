@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use crate::common::context_gate::gate_owns_transcript;
+use crate::common::env::env_is;
 use crate::common::fs::node_tmpdir;
-use crate::common::js::{js_to_fixed, js_trim, parse_hook_input, Json};
+use crate::common::js::{js_to_fixed, parse_hook_input, Json};
 use crate::common::session_bridge::{
     read_bridge, read_context_observation, read_json, resolve_session_id, write_json_atomic,
 };
@@ -26,22 +27,11 @@ pub struct Warning {
     pub message: String,
 }
 
-pub fn is_enabled_env(value: Option<&str>, default: bool) -> bool {
-    let Some(value) = value.map(js_trim).filter(|v| !v.is_empty()) else {
-        return default;
-    };
-    match value.to_lowercase().as_str() {
-        "0" | "false" | "no" | "off" | "disabled" => false,
-        "1" | "true" | "yes" | "on" | "enabled" => true,
-        _ => default,
-    }
-}
-
 pub fn cost_warnings_enabled(env: &Env) -> bool {
-    is_enabled_env(
+    !env_is(
         env.get("ECC_CONTEXT_MONITOR_COST_WARNINGS")
             .map(String::as_str),
-        true,
+        &["0", "false", "no", "off", "disabled"],
     )
 }
 

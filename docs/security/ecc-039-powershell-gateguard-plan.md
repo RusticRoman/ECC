@@ -180,7 +180,7 @@ Run in this order:
 ```sh
 node tests/lib/powershell-destructive-command.test.js
 node tests/hooks/gateguard-fact-force.test.js
-node tests/hooks/governance-capture.test.js
+cargo nextest run -p ecc-hook --test governance_capture
 node tests/hooks/hooks.test.js
 node tests/hooks/posttooluse-dispatcher.test.js
 npm test

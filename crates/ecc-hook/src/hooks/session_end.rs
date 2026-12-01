@@ -157,7 +157,7 @@ fn extract_session_summary(transcript: &Path) -> Option<Summary> {
     let mut tally = Tally::default();
     let mut parse_errors = 0;
     for line in &lines {
-        let parsed = serde_json::from_str::<Value>(line).map_err(|_| ());
+        let parsed = crate::common::js::from_json_str::<Value>(line).map_err(|_| ());
         if parsed
             .and_then(|entry| collect_entry(&entry, &mut tally))
             .is_err()
@@ -186,7 +186,7 @@ fn extract_session_summary(transcript: &Path) -> Option<Summary> {
 }
 
 fn resolve_transcript_path(raw: &str, env: &Env) -> Option<String> {
-    if let Ok(input) = serde_json::from_str::<Value>(raw) {
+    if let Ok(input) = crate::common::js::from_json_str::<Value>(raw) {
         if let Some(path) = input.get("transcript_path").and_then(Value::as_str) {
             if !path.is_empty() {
                 return Some(path.to_string());

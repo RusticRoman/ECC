@@ -8,19 +8,14 @@ use crate::common::formatter::{
 };
 use crate::common::fs::posix_basename;
 use crate::common::js::{js_trim, Json};
-use crate::common::spawn::run_captured;
-use crate::node_fallback::NodeOutcome;
-use crate::output::write_stderr;
+use crate::common::spawn::{run_captured, Outcome};
+use crate::hooks::session_common::log;
 use crate::{root, Env, HookCtx, HookResult};
 
 const TIMEOUT: Duration = Duration::from_millis(15_000);
 
-fn exec(env: &Env, bin: &str, args: &[String], cwd: &Path) -> NodeOutcome {
+fn exec(env: &Env, bin: &str, args: &[String], cwd: &Path) -> Outcome {
     run_captured(env, bin, args, cwd, TIMEOUT)
-}
-
-fn log(message: &str) {
-    write_stderr(&format!("{message}\n"));
 }
 
 fn flag(env: &Env, key: &str) -> bool {

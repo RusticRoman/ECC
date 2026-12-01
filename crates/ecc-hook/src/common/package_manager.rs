@@ -23,7 +23,7 @@ fn supported_pm(value: Option<&Value>) -> Option<String> {
 fn read_json(path: &Path) -> Option<Value> {
     read_file(path)
         .filter(|c| !c.is_empty())
-        .and_then(|c| serde_json::from_str(&c).ok())
+        .and_then(|c| crate::common::js::from_json_str(&c).ok())
 }
 
 pub fn detect(env: &Env, dir: &Path, agent_data: &Path) -> (String, &'static str) {
