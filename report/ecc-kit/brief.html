@@ -1,0 +1,311 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="brief.css"></head>
+<body>
+<span class="doc-title">ECC Kit - Field Guide</span>
+<span class="doc-class">Personal</span>
+<section class="page cover">
+  <div class="shape1"></div><div class="shape2"></div>
+  <div class="body">
+    <div class="kicker">ECC PLUGIN | FIELD GUIDE</div>
+    <h1>The trimmed ECC kit: what runs, what to call, what to watch</h1>
+    <div class="intro">ECC was cut from 427 skills and commands and 72 agents to the 71 items that fit Rust, Python, GKE, LLM and healthcare work. This guide lists each one with when to use it, what the hooks do on their own, and the items that need care.</div>
+  </div>
+  <div class="foot"><div>Scope: local install on mac1 from ~/.local/share/ecc-plugin (rust-hooks bda03819).</div><div>2026-12-01 | Personal</div></div>
+</section><section class="page">
+<div class="label">Executive summary</div>
+<h2>Each session now starts 43,008 tokens lighter, and every remaining item fits your stack or controls the hooks</h2>
+<div class="bar"></div>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">6,962</div><div class="c">always-on tokens per session, down from 49,970</div></div>
+  <div class="kpi"><div class="n">56</div><div class="c">skills and commands, down from 427</div></div>
+  <div class="kpi"><div class="n">15</div><div class="c">agents, down from 72</div></div>
+  <div class="kpi"><div class="n">35</div><div class="c">hooks in the Rust binary, all kept</div></div>
+</div>
+<div class="cols">
+  <div><h3>What we found</h3><ul>
+    <li>The full plugin added 49,970 tokens to every session, about a quarter of a 200k window, mostly skill descriptions for stacks you do not use.</li>
+    <li>Several ECC names collided with your own skills and built-ins (<code>code-review</code>, <code>review-pr</code>, <code>security-review</code>, <code>deep-research</code>, <code>plan</code>).</li>
+    <li>ECC's TDD and verification skills contradicted your test rules.</li>
+    <li>Of the 71 items left, 9 need care: one sends queries to Context7, one downloads from npm, a few target other stacks, and six agents ask to be used proactively.</li>
+  </ul></div>
+  <div><h3>What we recommend</h3><ul>
+    <li>Start with the four commands you will use daily: <code>/rust-review</code>, <code>/python-review</code>, <code>/save-session</code>, <code>/resume-session</code>.</li>
+    <li>Write one hookify rule for a habit you keep correcting (page 13).</li>
+    <li>Ask for current library docs by name; <code>documentation-lookup</code> now reaches Context7.</li>
+    <li>Decide after a week whether to drop the nine watch-list items (page 12).</li>
+  </ul></div>
+</div>
+</section>
+<section class="page">
+<div class="label">What changed</div>
+<h2>Trimming cut always-on context by 86 percent; nothing that runs automatically was removed</h2>
+<div class="bar"></div>
+
+<div class="cols w3">
+  <div class="exhibit"><div class="ex">EXHIBIT 1</div><div class="et">Tokens loaded into every session before the first prompt</div>
+    <img src="fig/always-on.png" style="width:5.6in">
+    <div class="source">Source: data/details-full.txt (<code>claude --plugin-dir</code> on the untrimmed branch) and data/details-trimmed.txt (<code>claude plugin details ecc@ecc</code>). Both are Claude Code estimates.</div>
+  </div>
+  <div>
+    <h3>Removed</h3><ul class="small">
+      <li><b>Name collisions:</b> code-review, review-pr, security-review, deep-research, plan, learn, and commands that duplicated a skill.</li>
+      <li><b>All ECC test advice:</b> tdd-workflow, verification-loop, every *-testing and *-test item, test-coverage, e2e-testing; agents tdd-guide, e2e-runner, pr-test-analyzer.</li>
+      <li><b>Off-stack:</b> Laravel, Flutter/Dart, Kotlin, Go, Java, C++, Swift, frontend frameworks, homelab, marketing, business ops.</li>
+      <li><b>Crypto:</b> DeFi, x402 payments, EVM, prediction markets.</li>
+      <li><b>Overlapping agents:</b> code-reviewer, planner.</li>
+    </ul>
+    <div class="callout">All 28 hook entries (35 hook ids) are still active; hooks cost no context.</div>
+  </div>
+</div>
+</section>
+<section class="page">
+<div class="label">Where the budget goes</div>
+<h2>The remaining 7k tokens are spread evenly; no single area dominates</h2>
+<div class="bar"></div>
+
+<div class="cols w3">
+  <div class="exhibit"><div class="ex">EXHIBIT 2</div><div class="et">Always-on tokens by area, kept items only</div>
+    <img src="fig/by-category.png" style="width:5.6in">
+    <div class="source">Source: data/kept.tsv always-on column, grouped by data/categories.tsv. The sum (6,990) differs from the 6,962 total because each item is rounded.</div>
+  </div>
+  <div>
+    <div class="callout">Each item costs 20 to 210 tokens up front. The real cost comes when one is used: from under 200 tokens up to 16.7k (page 11).</div>
+    <div class="callout amber">Token counts are Claude Code's estimates, not measured usage.</div>
+  </div>
+</div>
+</section>
+<section class="page">
+<div class="label">Runs on its own</div>
+<h2>Hooks guard commands and edits and log locally without being asked</h2>
+<div class="bar"></div>
+
+<div class="exhibit"><div class="ex">EXHIBIT 3</div><div class="et">Hook entries in hooks/hooks.json, in firing order</div>
+<table class="tight hooks" style="font-size:7.4pt"><tr><th>Event</th><th>Hook id</th><th>What it does</th></tr>
+<tr><td>PreToolUse</td><td><code>pre:bash:dispatcher</code></td><td>Blocks <code>--no-verify</code>, moves dev servers into tmux, runs GateGuard on the first command</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:powershell:gateguard-fact-force</code></td><td>GateGuard for PowerShell (idle on a Mac)</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:write:doc-file-warning</code></td><td>Warns when a stray Markdown doc is about to be written</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:edit-write:suggest-compact</code></td><td>Counts edits and suggests /compact at a phase boundary</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:observe:continuous-learning</code></td><td>Records tool calls locally for continuous-learning</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:governance-capture</code></td><td>Logs risky commands such as force push and hard reset</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:config-protection</code></td><td>Blocks edits that weaken linter or formatter configs</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:mcp-health-check</code></td><td>Skips calls to an MCP server marked unhealthy</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:edit-write:gateguard-fact-force</code></td><td>GateGuard: first edit of each file needs stated facts</td></tr>
+<tr><td>PreToolUse</td><td><code>pre:hookify-runtime</code></td><td>Applies your hookify rules to tool calls</td></tr>
+<tr><td>UserPromptSubmit</td><td><code>prompt:hookify-runtime</code></td><td>Applies your hookify rules to prompts</td></tr>
+<tr><td>UserPromptSubmit</td><td><code>user-prompt:context-gate</code></td><td>Near a full context, writes a handoff note to continue from</td></tr>
+<tr><td>PreCompact</td><td><code>pre:compact</code></td><td>Notes the compaction in the session file; may write a summary</td></tr>
+<tr><td>SessionStart</td><td><code>session:start</code></td><td>Loads the last session summary, detects the package manager</td></tr>
+<tr><td>SessionStart</td><td><code>session-start:plan-canvas-sessions</code></td><td>Lists open plan-canvas reviews from a previous run</td></tr>
+<tr><td>PostToolUse</td><td><code>post:dispatcher:sync</code></td><td>Post-edit format, console.log warning, quality gate</td></tr>
+<tr><td>PostToolUse</td><td><code>post:dispatcher:async</code></td><td>Metrics, context monitor, learning observer (background)</td></tr>
+<tr><td>PostToolUseFailure</td><td><code>post:mcp-health-check</code></td><td>Marks an MCP server unhealthy after a failure</td></tr>
+<tr><td>PostToolUseFailure</td><td><code>post:skill:track</code></td><td>Records failed skill runs</td></tr>
+<tr><td>Stop</td><td><code>stop:hookify-runtime</code></td><td>Applies your hookify stop rules</td></tr>
+<tr><td>Stop</td><td><code>stop:plan-canvas-pending</code></td><td>Reminds you of a plan-canvas review still waiting</td></tr>
+<tr><td>Stop</td><td><code>stop:format-typecheck</code></td><td>Formats and type-checks files edited this turn</td></tr>
+<tr><td>Stop</td><td><code>stop:check-console-log</code></td><td>Flags leftover console.log in edited JS/TS</td></tr>
+<tr><td>Stop</td><td><code>stop:session-end</code></td><td>Writes the session summary to ~/.claude/session-data/</td></tr>
+<tr><td>Stop</td><td><code>stop:evaluate-session</code></td><td>Scores the session for patterns worth learning</td></tr>
+<tr><td>Stop</td><td><code>stop:cost-tracker</code></td><td>Appends the turn's cost to a local costs.jsonl</td></tr>
+<tr><td>Stop</td><td><code>stop:desktop-notify</code></td><td>macOS notification when Claude finishes</td></tr>
+<tr><td>SessionEnd</td><td><code>session:end:marker</code></td><td>Marks the session as ended</td></tr>
+</table>
+<div class="source">Source: data/hooks.tsv (from ~/.local/share/ecc-plugin/hooks/hooks.json); behavior from crates/ecc-hook/src/hooks/. Profile is <code>standard</code>; the strict-only reminders inside the Bash dispatcher do not run.</div></div>
+</section>
+<section class="page">
+<div class="label">Rust and Python</div>
+<h2>For Rust and Python, use the commands for reviews and build fixes; the skills load on their own</h2>
+<div class="bar"></div>
+<div class="exhibit"><div class="ex">EXHIBIT 4</div><div class="et">Rust and Python: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>/rust-review</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /rust-review to review a Rust diff (runs rust-reviewer)</td><td class="r">~60</td><td class="r">~1.4k</td></tr>
+<tr><td><code>/rust-build</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /rust-build when cargo fails (runs rust-build-resolver)</td><td class="r">~60</td><td class="r">~1.7k</td></tr>
+<tr><td><code>/python-review</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /python-review to review a Python diff</td><td class="r">~50</td><td class="r">~2.5k</td></tr>
+<tr><td><code>/fastapi-review</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /fastapi-review to review a FastAPI app</td><td class="r">~60</td><td class="r">~320</td></tr>
+<tr><td><code>rust-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Writing Rust: ownership, errors, traits, concurrency</td><td class="r">~90</td><td class="r">~5k</td></tr>
+<tr><td><code>python-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Writing Python: typing, idioms, structure</td><td class="r">~90</td><td class="r">~6.3k</td></tr>
+<tr><td><code>fastapi-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>FastAPI structure, Pydantic v2, DI, async handlers</td><td class="r">~120</td><td class="r">~5.9k</td></tr>
+<tr><td><code>pytorch-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Training loops, data loading, reproducibility</td><td class="r">~110</td><td class="r">~4.4k</td></tr>
+<tr><td><code>rust-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: Rust review for lifetimes, unsafe, error handling</td><td class="r">~70</td><td class="r">~2.1k</td></tr>
+<tr><td><code>rust-build-resolver</code></td><td><span class="pill out">AGENT</span></td><td>Agent: minimal fixes for cargo and borrow-checker errors</td><td class="r">~70</td><td class="r">~2.5k</td></tr>
+<tr><td><code>python-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: Python review for types, security, idioms</td><td class="r">~70</td><td class="r">~1.6k</td></tr>
+<tr><td><code>fastapi-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: FastAPI async, DI, schema and OpenAPI review</td><td class="r">~60</td><td class="r">~1.3k</td></tr>
+<tr><td><code>pytorch-build-resolver</code></td><td><span class="pill out">AGENT</span></td><td>Agent: tensor shape, CUDA and DataLoader errors</td><td class="r">~90</td><td class="r">~2.4k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div>
+</section>
+<section class="page">
+<div class="label">Infrastructure and data</div>
+<h2>Infrastructure skills cover the GKE, Docker, Terraform and Postgres work you already do</h2>
+<div class="bar"></div>
+<div class="exhibit"><div class="ex">EXHIBIT 5</div><div class="et">Infrastructure and data: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>kubernetes-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>GKE manifests, probes, RBAC, autoscaling, kubectl debugging</td><td class="r">~120</td><td class="r">~8.5k</td></tr>
+<tr><td><code>docker-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Dockerfiles, Compose, container hardening</td><td class="r">~120</td><td class="r">~6.3k</td></tr>
+<tr><td><code>terraform-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Module layout, remote state, safe plan and apply</td><td class="r">~120</td><td class="r">~6.7k</td></tr>
+<tr><td><code>deployment-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>CI/CD, health checks, rollback, readiness checklists</td><td class="r">~100</td><td class="r">~4.1k</td></tr>
+<tr><td><code>postgres-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Schema, indexes, query plans, RLS</td><td class="r">~80</td><td class="r">~1.4k</td></tr>
+<tr><td><code>redis-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Caching, locks, rate limits, pub/sub</td><td class="r">~100</td><td class="r">~4.5k</td></tr>
+<tr><td><code>database-migrations</code></td><td><span class="pill mid">SKILL</span></td><td>Expand-contract renames, concurrent indexes, backfills</td><td class="r">~150</td><td class="r">~6.1k</td></tr>
+<tr><td><code>database-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: SQL, schema and migration review</td><td class="r">~90</td><td class="r">~1.9k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div>
+</section>
+<section class="page">
+<div class="label">Design and architecture</div>
+<h2>Design skills help with APIs and decisions; two of them assume a TypeScript stack</h2>
+<div class="bar"></div>
+<div class="exhibit"><div class="ex">EXHIBIT 6</div><div class="et">Design and architecture: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>api-design</code></td><td><span class="pill mid">SKILL</span></td><td>REST naming, status codes, pagination, versioning</td><td class="r">~100</td><td class="r">~5k</td></tr>
+<tr><td><code>backend-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Server patterns (written for Node, Express, Next.js)</td><td class="r">~90</td><td class="r">~5k</td></tr>
+<tr><td><code>error-handling</code></td><td><span class="pill mid">SKILL</span></td><td>Typed errors, retries, circuit breakers</td><td class="r">~110</td><td class="r">~4.1k</td></tr>
+<tr><td><code>hexagonal-architecture</code></td><td><span class="pill mid">SKILL</span></td><td>Ports and adapters, domain boundaries</td><td class="r">~120</td><td class="r">~4.3k</td></tr>
+<tr><td><code>architecture-decision-records</code></td><td><span class="pill mid">SKILL</span></td><td>Record a decision as an ADR in docs/adr/</td><td class="r">~120</td><td class="r">~2.6k</td></tr>
+<tr><td><code>latency-critical-systems</code></td><td><span class="pill mid">SKILL</span></td><td>p50/p95/p99, freshness and queue-depth budgets</td><td class="r">~120</td><td class="r">~790</td></tr>
+<tr><td><code>content-hash-cache-pattern</code></td><td><span class="pill mid">SKILL</span></td><td>SHA-256 keyed caches for slow file processing</td><td class="r">~100</td><td class="r">~2.1k</td></tr>
+<tr><td><code>architect</code></td><td><span class="pill out">AGENT</span></td><td>Agent: system design and trade-off review</td><td class="r">~70</td><td class="r">~2.7k</td></tr>
+<tr><td><code>type-design-analyzer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: are invariants expressed in the types</td><td class="r">~40</td><td class="r">~660</td></tr>
+<tr><td><code>performance-optimizer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: find and fix bottlenecks</td><td class="r">~100</td><td class="r">~5k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div>
+</section>
+<section class="page">
+<div class="label">LLM and agents</div>
+<h2>LLM skills target cost, caching, retrieval and evals for model-backed pipelines</h2>
+<div class="bar"></div>
+<div class="exhibit"><div class="ex">EXHIBIT 7</div><div class="et">LLM and agents: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>cost-aware-llm-pipeline</code></td><td><span class="pill mid">SKILL</span></td><td>Model routing by task, budgets, retries</td><td class="r">~90</td><td class="r">~2.2k</td></tr>
+<tr><td><code>prompt-caching-strategy</code></td><td><span class="pill mid">SKILL</span></td><td>Raise prompt cache hit rate, lower API cost</td><td class="r">~210</td><td class="r">~3.6k</td></tr>
+<tr><td><code>iterative-retrieval</code></td><td><span class="pill mid">SKILL</span></td><td>Give a subagent the context it lacks, in passes</td><td class="r">~70</td><td class="r">~2.3k</td></tr>
+<tr><td><code>regex-vs-llm-structured-text</code></td><td><span class="pill mid">SKILL</span></td><td>Regex first, LLM only for low-confidence fields</td><td class="r">~150</td><td class="r">~2.4k</td></tr>
+<tr><td><code>eval-harness</code></td><td><span class="pill mid">SKILL</span></td><td>Define capability and regression evals, pass@k</td><td class="r">~150</td><td class="r">~3.2k</td></tr>
+<tr><td><code>agent-eval</code></td><td><span class="pill mid">SKILL</span></td><td>Compare coding agents on your own tasks</td><td class="r">~110</td><td class="r">~1.5k</td></tr>
+<tr><td><code>mcp-server-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Build an MCP server (TypeScript SDK)</td><td class="r">~100</td><td class="r">~1.5k</td></tr>
+<tr><td><code>mcp-dependency-review</code></td><td><span class="pill mid">SKILL</span></td><td>Check .mcp.json for unpinned packages, no execution</td><td class="r">~90</td><td class="r">~3.8k</td></tr>
+<tr><td><code>agent-security-hardening</code></td><td><span class="pill mid">SKILL</span></td><td>Agents that read untrusted content or hold credentials</td><td class="r">~140</td><td class="r">~3.9k</td></tr>
+<tr><td><code>mle-workflow</code></td><td><span class="pill mid">SKILL</span></td><td>Data contracts, reproducible training, model rollout</td><td class="r">~90</td><td class="r">~8.5k</td></tr>
+<tr><td><code>mle-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: ML leakage, reproducibility, monitoring review</td><td class="r">~100</td><td class="r">~3.8k</td></tr>
+<tr><td><code>rag-pipeline-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: chunking, embeddings, retrieval quality</td><td class="r">~100</td><td class="r">~3.3k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div>
+</section>
+<section class="page">
+<div class="label">Healthcare, security and quality</div>
+<h2>Healthcare and security items give FHIR and PHI work a dedicated reviewer</h2>
+<div class="bar"></div>
+<div class="exhibit"><div class="ex">EXHIBIT 8</div><div class="et">Healthcare: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>hipaa-compliance</code></td><td><span class="pill mid">SKILL</span></td><td>Entry point for HIPAA, PHI, BAAs, breach posture</td><td class="r">~80</td><td class="r">~1.3k</td></tr>
+<tr><td><code>healthcare-phi-compliance</code></td><td><span class="pill mid">SKILL</span></td><td>PHI classification, row-level access, audit trails</td><td class="r">~150</td><td class="r">~2k</td></tr>
+<tr><td><code>healthcare-emr-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>EMR/EHR encounter and prescription workflows</td><td class="r">~130</td><td class="r">~2.4k</td></tr>
+<tr><td><code>healthcare-cdss-patterns</code></td><td><span class="pill mid">SKILL</span></td><td>Drug interactions, dose checks, clinical scores</td><td class="r">~130</td><td class="r">~3.4k</td></tr>
+<tr><td><code>healthcare-eval-harness</code></td><td><span class="pill mid">SKILL</span></td><td>Patient-safety checks before a healthcare deploy</td><td class="r">~130</td><td class="r">~2.8k</td></tr>
+<tr><td><code>healthcare-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: clinical safety and PHI review</td><td class="r">~80</td><td class="r">~1.5k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div><div class="exhibit"><div class="ex">EXHIBIT 9</div><div class="et">Security and quality: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>security-scan</code></td><td><span class="pill mid">SKILL</span></td><td>Scan .claude/ config with AgentShield (npx download)</td><td class="r">~120</td><td class="r">~1.6k</td></tr>
+<tr><td><code>production-audit</code></td><td><span class="pill mid">SKILL</span></td><td>Local "what breaks in prod" audit, no upload</td><td class="r">~110</td><td class="r">~2.8k</td></tr>
+<tr><td><code>security-reviewer</code></td><td><span class="pill out">AGENT</span></td><td>Agent: injection, secrets, SSRF, unsafe crypto</td><td class="r">~90</td><td class="r">~2k</td></tr>
+<tr><td><code>silent-failure-hunter</code></td><td><span class="pill out">AGENT</span></td><td>Agent: swallowed errors and bad fallbacks</td><td class="r">~40</td><td class="r">~690</td></tr>
+<tr><td><code>build-error-resolver</code></td><td><span class="pill out">AGENT</span></td><td>Agent: build and type errors (TypeScript focused)</td><td class="r">~90</td><td class="r">~1.7k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div>
+</section>
+<section class="page">
+<div class="label">Cost per use</div>
+<h2>GateGuard's guide is the most expensive item to load; reviews and fixes cost 1k to 3k tokens</h2>
+<div class="bar"></div>
+
+<div class="cols w3">
+  <div class="exhibit"><div class="ex">EXHIBIT 10</div><div class="et">Fifteen most expensive items to load, per use</div>
+    <img src="fig/on-invoke.png" style="width:5.6in">
+    <div class="source">Source: data/kept.tsv on-invoke column (<code>claude plugin details ecc@ecc</code>).</div>
+  </div>
+  <div>
+    <div class="callout">The GateGuard hook itself costs nothing; only reading the <code>gateguard</code> skill loads 16.7k. Ask about GateGuard only when a block is unclear.</div>
+    <div class="callout amber">Agents run in their own context, so their per-use cost does not land in your main session.</div>
+  </div>
+</div>
+</section>
+<section class="page">
+<div class="label">Watch list</div>
+<h2>Nine items need care: one sends queries to a third party, one downloads from npm, and the rest cost tokens or advice you may not want</h2>
+<div class="bar"></div>
+
+<div class="exhibit"><div class="ex">EXHIBIT 11</div><div class="et">Kept items with a known limit</div>
+<table class="tight"><tr><th>Item</th><th>Issue</th><th>Detail</th></tr>
+<tr><td><code>documentation-lookup</code></td><td><span class="pill mid">THIRD PARTY</span></td><td>Uses the Context7 MCP server (user scope, @upstash/context7-mcp@4.9.2). Library names and questions go to Context7; keep secrets out of doc questions.</td></tr>
+<tr><td><code>security-scan</code></td><td><span class="pill lo">NETWORK</span></td><td>Runs <code>npx ecc-agentshield scan</code>, which downloads a package from npm on first use.</td></tr>
+<tr><td><code>stop:session-end, pre:compact</code></td><td><span class="pill lo">COST</span></td><td>Can run <code>claude --model haiku -p</code> on the conversation to write a summary. Same provider, extra usage. Kept on by choice; off with <code>ECC_SKIP_LLM_SUMMARY=1</code>.</td></tr>
+<tr><td><code>token-budget-advisor</code></td><td><span class="pill lo">CONFLICT</span></td><td>Asks you to pick an answer depth before answering. Runs against your act-first rule.</td></tr>
+<tr><td><code>backend-patterns, build-error-resolver</code></td><td><span class="pill no">OFF-STACK</span></td><td>Written for Node/Express/Next.js and TypeScript builds. Little use for Rust or Python.</td></tr>
+<tr><td><code>mcp-server-patterns, hexagonal-architecture, error-handling</code></td><td><span class="pill mid">PARTIAL</span></td><td>Examples are TypeScript, Java or Go. The ideas carry over; the code does not.</td></tr>
+<tr><td><code>python-reviewer, rust-reviewer</code></td><td><span class="pill mid">EAGER</span></td><td>Descriptions say MUST BE USED; Claude may start them unasked on every Python or Rust change.</td></tr>
+<tr><td><code>architect, security-reviewer, database-reviewer, performance-optimizer</code></td><td><span class="pill mid">EAGER</span></td><td>Descriptions say Use PROACTIVELY; same effect, more tokens per task.</td></tr>
+<tr><td><code>build-error-resolver, mle-reviewer, search-first, gateguard</code></td><td><span class="pill no">STALE REFS</span></td><td>Mention removed agents (tdd-guide, planner, code-reviewer, e2e-runner). Harmless text.</td></tr>
+</table>
+<div class="source">Source: SKILL.md and agent files in ~/.local/share/ecc-plugin; <code>crates/ecc-hook/src/hooks/llm_summary.rs</code>; <code>claude mcp list</code>.</div></div>
+<div class="callout amber">Everything else the hooks record (costs, sessions, observations, governance log) stays in files under ~/.claude. No hook sends data to a third party.</div>
+</section>
+<section class="page">
+<div class="label">Sessions, repo and hook control</div>
+<h2>Session commands carry work across sessions, and hookify turns a correction into a rule</h2>
+<div class="bar"></div>
+<div class="exhibit"><div class="ex">EXHIBIT 12</div><div class="et">Sessions and repo: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>/save-session</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /save-session to write state to ~/.claude/session-data/</td><td class="r">~50</td><td class="r">~3.7k</td></tr>
+<tr><td><code>/resume-session</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /resume-session to pick up the last saved state</td><td class="r">~50</td><td class="r">~2.9k</td></tr>
+<tr><td><code>strategic-compact</code></td><td><span class="pill mid">SKILL</span></td><td>Compact at a phase boundary, not at the limit</td><td class="r">~90</td><td class="r">~3.7k</td></tr>
+<tr><td><code>context-budget</code></td><td><span class="pill mid">SKILL</span></td><td>Check how much context is left</td><td class="r">~100</td><td class="r">~2.3k</td></tr>
+<tr><td><code>token-budget-advisor</code></td><td><span class="pill mid">SKILL</span></td><td>Offers 25/50/75/100% answer depth before answering</td><td class="r">~170</td><td class="r">~2k</td></tr>
+<tr><td><code>search-first</code></td><td><span class="pill mid">SKILL</span></td><td>Look for an existing package or tool before writing code</td><td class="r">~120</td><td class="r">~2.6k</td></tr>
+<tr><td><code>codebase-onboarding</code></td><td><span class="pill mid">SKILL</span></td><td>Map an unfamiliar repo and draft a CLAUDE.md</td><td class="r">~90</td><td class="r">~3k</td></tr>
+<tr><td><code>documentation-lookup</code></td><td><span class="pill mid">SKILL</span></td><td>Current library docs via Context7 MCP</td><td class="r">~80</td><td class="r">~1.8k</td></tr>
+<tr><td><code>git-workflow</code></td><td><span class="pill mid">SKILL</span></td><td>Branching, commit hygiene, rebase vs merge</td><td class="r">~150</td><td class="r">~5.7k</td></tr>
+<tr><td><code>github-ops</code></td><td><span class="pill mid">SKILL</span></td><td>Issues, PRs, CI and releases through gh</td><td class="r">~120</td><td class="r">~2.2k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div><div class="exhibit"><div class="ex">EXHIBIT 13</div><div class="et">Hook control: what to use and when</div>
+<table class="tight"><tr><th>Name</th><th>Type</th><th>Use it for</th><th class="r">Always-on</th><th class="r">Per use</th></tr>
+<tr><td><code>/hookify</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /hookify to turn a behavior into a block or warn rule</td><td class="r">~110</td><td class="r">~480</td></tr>
+<tr><td><code>/hookify-list</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /hookify-list to see active rules</td><td class="r">&lt;20</td><td class="r">~170</td></tr>
+<tr><td><code>/hookify-configure</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /hookify-configure to enable or disable rules</td><td class="r">~20</td><td class="r">~120</td></tr>
+<tr><td><code>/hookify-help</code></td><td><span class="pill hi">COMMAND</span></td><td>Type /hookify-help for the rule syntax</td><td class="r">&lt;20</td><td class="r">~750</td></tr>
+<tr><td><code>hookify-rules</code></td><td><span class="pill mid">SKILL</span></td><td>Rule file format: .claude/hookify.*.local.md</td><td class="r">~130</td><td class="r">~1.7k</td></tr>
+<tr><td><code>gateguard</code></td><td><span class="pill mid">SKILL</span></td><td>How the GateGuard hook decides, and how to satisfy it</td><td class="r">~140</td><td class="r">~16.7k</td></tr>
+<tr><td><code>continuous-learning-v2</code></td><td><span class="pill mid">SKILL</span></td><td>Turns observed sessions into "instincts" (local files)</td><td class="r">~130</td><td class="r">~5.4k</td></tr>
+</table><div class="source">Source: data/kept.tsv (descriptions and token estimates from <code>claude plugin details ecc@ecc</code>), data/categories.tsv.</div></div>
+</section>
+<section class="page">
+<div class="label">Start here</div>
+<h2>Use four commands in week one, add one hookify rule, then prune what you never called</h2>
+<div class="bar"></div>
+
+<div class="cards">
+  <div class="card blue"><h3>Day 1: reviews and builds</h3>Run <code>/rust-review</code> or <code>/python-review</code> on your next diff. When cargo fails, run <code>/rust-build</code>. Compare against your own <code>/simplify</code>.</div>
+  <div class="card teal"><h3>Day 2: hand-offs</h3>End a long task with <code>/save-session</code>; open the next session with <code>/resume-session</code>. Files land in <code>~/.claude/session-data/</code>.</div>
+  <div class="card"><h3>Day 3: your own rule</h3>Run <code>/hookify</code> and describe a habit to block, for example "warn when a commit message has an em dash". It writes <code>.claude/hookify.&lt;name&gt;.local.md</code>; <code>/hookify-list</code> shows it.</div>
+  <div class="card amber"><h3>Week end: prune</h3>Note which items Claude used. Remove anything unused from <code>~/.local/share/ecc-plugin-keep.txt</code> and the copy.</div>
+</div>
+<div class="cols" style="margin-top:14pt">
+  <div><h3>Controls</h3><table class="tight">
+    <tr><th>To do this</th><th>Use</th></tr>
+    <tr><td>Turn the whole plugin off</td><td><code>claude plugin disable ecc</code></td></tr>
+    <tr><td>Turn GateGuard off</td><td><code>ECC_GATEGUARD=off</code></td></tr>
+    <tr><td>Skip Haiku session summaries</td><td><code>ECC_SKIP_LLM_SUMMARY=1</code></td></tr>
+    <tr><td>Disable one hook</td><td><code>ECC_DISABLED_HOOKS=stop:desktop-notify</code></td></tr>
+    <tr><td>Fewer hooks</td><td><code>ECC_HOOK_PROFILE=minimal</code></td></tr>
+    <tr><td>Apply edits to the copy</td><td><code>/reload-plugins</code> or a new session</td></tr>
+  </table></div>
+  <div><h3>Calling things</h3><ul>
+    <li><b>Commands:</b> type the name with a slash, e.g. <code>/rust-review</code>.</li>
+    <li><b>Skills:</b> load on their own when the task matches; name one to force it ("use postgres-patterns").</li>
+    <li><b>Agents:</b> ask for them by name ("have silent-failure-hunter review this module").</li>
+  </ul></div>
+</div>
+<div class="source">Source: env flags from crates/ecc-hook/src/flags.rs and hooks; commands from ~/.local/share/ecc-plugin/commands/.</div>
+</section>
+<section class="page">
+<div class="label">Cheat sheet</div>
+<h2>All 71 items on one page</h2>
+<div class="bar"></div>
+<div style="column-count:4;column-gap:16pt"><div style="break-inside:avoid;margin-bottom:8pt"><h3>Rust and Python</h3><div class="small"><div><code>rust-patterns</code></div><div><code>/rust-review</code></div><div><code>/rust-build</code></div><div><code>rust-reviewer</code> <i>(agent)</i></div><div><code>rust-build-resolver</code> <i>(agent)</i></div><div><code>python-patterns</code></div><div><code>/python-review</code></div><div><code>python-reviewer</code> <i>(agent)</i></div><div><code>fastapi-patterns</code></div><div><code>/fastapi-review</code></div><div><code>fastapi-reviewer</code> <i>(agent)</i></div><div><code>pytorch-patterns</code></div><div><code>pytorch-build-resolver</code> <i>(agent)</i></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>Infrastructure and data</h3><div class="small"><div><code>kubernetes-patterns</code></div><div><code>docker-patterns</code></div><div><code>terraform-patterns</code></div><div><code>deployment-patterns</code></div><div><code>postgres-patterns</code></div><div><code>redis-patterns</code></div><div><code>database-migrations</code></div><div><code>database-reviewer</code> <i>(agent)</i></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>Design and architecture</h3><div class="small"><div><code>api-design</code></div><div><code>backend-patterns</code></div><div><code>error-handling</code></div><div><code>hexagonal-architecture</code></div><div><code>architecture-decision-records</code></div><div><code>latency-critical-systems</code></div><div><code>content-hash-cache-pattern</code></div><div><code>architect</code> <i>(agent)</i></div><div><code>type-design-analyzer</code> <i>(agent)</i></div><div><code>performance-optimizer</code> <i>(agent)</i></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>LLM and agents</h3><div class="small"><div><code>cost-aware-llm-pipeline</code></div><div><code>prompt-caching-strategy</code></div><div><code>iterative-retrieval</code></div><div><code>regex-vs-llm-structured-text</code></div><div><code>eval-harness</code></div><div><code>agent-eval</code></div><div><code>mcp-server-patterns</code></div><div><code>mcp-dependency-review</code></div><div><code>agent-security-hardening</code></div><div><code>mle-workflow</code></div><div><code>mle-reviewer</code> <i>(agent)</i></div><div><code>rag-pipeline-reviewer</code> <i>(agent)</i></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>Healthcare</h3><div class="small"><div><code>hipaa-compliance</code></div><div><code>healthcare-phi-compliance</code></div><div><code>healthcare-emr-patterns</code></div><div><code>healthcare-cdss-patterns</code></div><div><code>healthcare-eval-harness</code></div><div><code>healthcare-reviewer</code> <i>(agent)</i></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>Security and quality</h3><div class="small"><div><code>security-scan</code></div><div><code>production-audit</code></div><div><code>security-reviewer</code> <i>(agent)</i></div><div><code>silent-failure-hunter</code> <i>(agent)</i></div><div><code>build-error-resolver</code> <i>(agent)</i></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>Sessions and repo</h3><div class="small"><div><code>/save-session</code></div><div><code>/resume-session</code></div><div><code>strategic-compact</code></div><div><code>context-budget</code></div><div><code>token-budget-advisor</code></div><div><code>search-first</code></div><div><code>codebase-onboarding</code></div><div><code>documentation-lookup</code></div><div><code>git-workflow</code></div><div><code>github-ops</code></div></div></div><div style="break-inside:avoid;margin-bottom:8pt"><h3>Hook control</h3><div class="small"><div><code>/hookify</code></div><div><code>hookify-rules</code></div><div><code>/hookify-list</code></div><div><code>/hookify-configure</code></div><div><code>/hookify-help</code></div><div><code>gateguard</code></div><div><code>continuous-learning-v2</code></div></div></div></div><div class="source">Source: data/kept.tsv, data/categories.tsv. 10 commands start with a slash.</div>
+</section>
+
+</body></html>

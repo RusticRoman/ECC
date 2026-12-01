@@ -1,0 +1,90 @@
+ecc 2.2.3
+  Description: Harness-native ECC operator layer - 72 agents, 328 skills, 99 legacy command shims, reusable hooks, rules, selective install profiles, and production-ready workflows for Claude Code, Codex, OpenCode, Cursor, and related agent harnesses
+  Source: ecc@ecc
+
+Component inventory
+  Skills (56)  agent-eval, agent-security-hardening, api-design, architecture-decision-records, backend-patterns, codebase-onboarding, content-hash-cache-pattern, context-budget, continuous-learning-v2, cost-aware-llm-pipeline, database-migrations, deployment-patterns, docker-patterns, documentation-lookup, error-handling, eval-harness, fastapi-patterns, fastapi-review, gateguard, git-workflow, github-ops, healthcare-cdss-patterns, healthcare-emr-patterns, healthcare-eval-harness, healthcare-phi-compliance, hexagonal-architecture, hipaa-compliance, hookify, hookify-configure, hookify-help, hookify-list, hookify-rules, iterative-retrieval, kubernetes-patterns, latency-critical-systems, mcp-dependency-review, mcp-server-patterns, mle-workflow, postgres-patterns, production-audit, prompt-caching-strategy, python-patterns, python-review, pytorch-patterns, redis-patterns, regex-vs-llm-structured-text, resume-session, rust-build, rust-patterns, rust-review, save-session, search-first, security-scan, strategic-compact, terraform-patterns, token-budget-advisor
+  Agents (15)  python-reviewer, rust-build-resolver, silent-failure-hunter, security-reviewer, architect, healthcare-reviewer, mle-reviewer, rust-reviewer, fastapi-reviewer, performance-optimizer, rag-pipeline-reviewer, build-error-resolver, database-reviewer, pytorch-build-resolver, type-design-analyzer
+  Hooks (8)  PreToolUse, UserPromptSubmit, PreCompact, SessionStart, PostToolUse, PostToolUseFailure, Stop, SessionEnd  (harness-only — no model context cost)
+  MCP servers (1)  chrome-devtools  (tool schemas resolved at runtime; not counted)
+  LSP servers (0)
+
+Projected token cost
+  Always-on:   ~6,962 tok   added to every session
+
+Per-component (rounded)
+  component                      always-on  on-invoke
+  architecture-decision-records       ~120      ~2.6k
+  error-handling                      ~110      ~4.1k
+  pytorch-patterns                    ~110      ~4.4k
+  docker-patterns                     ~120      ~6.3k
+  iterative-retrieval                  ~70      ~2.3k
+  agent-eval                          ~110      ~1.5k
+  postgres-patterns                    ~80      ~1.4k
+  redis-patterns                      ~100      ~4.5k
+  production-audit                    ~110      ~2.8k
+  mcp-server-patterns                 ~100      ~1.5k
+  eval-harness                        ~150      ~3.2k
+  mle-workflow                         ~90      ~8.5k
+  healthcare-emr-patterns             ~130      ~2.4k
+  cost-aware-llm-pipeline              ~90      ~2.2k
+  git-workflow                        ~150      ~5.7k
+  latency-critical-systems            ~120       ~790
+  hexagonal-architecture              ~120      ~4.3k
+  healthcare-eval-harness             ~130      ~2.8k
+  terraform-patterns                  ~120      ~6.7k
+  token-budget-advisor                ~170        ~2k
+  gateguard                           ~140     ~16.7k
+  backend-patterns                     ~90        ~5k
+  api-design                          ~100        ~5k
+  github-ops                          ~120      ~2.2k
+  fastapi-patterns                    ~120      ~5.9k
+  hipaa-compliance                     ~80      ~1.3k
+  documentation-lookup                 ~80      ~1.8k
+  healthcare-cdss-patterns            ~130      ~3.4k
+  security-scan                       ~120      ~1.6k
+  rust-patterns                        ~90        ~5k
+  deployment-patterns                 ~100      ~4.1k
+  prompt-caching-strategy             ~210      ~3.6k
+  content-hash-cache-pattern          ~100      ~2.1k
+  kubernetes-patterns                 ~120      ~8.5k
+  continuous-learning-v2              ~130      ~5.4k
+  database-migrations                 ~150      ~6.1k
+  agent-security-hardening            ~140      ~3.9k
+  codebase-onboarding                  ~90        ~3k
+  hookify-rules                       ~130      ~1.7k
+  mcp-dependency-review                ~90      ~3.8k
+  healthcare-phi-compliance           ~150        ~2k
+  search-first                        ~120      ~2.6k
+  python-patterns                      ~90      ~6.3k
+  context-budget                      ~100      ~2.3k
+  strategic-compact                    ~90      ~3.7k
+  regex-vs-llm-structured-text        ~150      ~2.4k
+  python-reviewer                      ~70      ~1.6k
+  rust-build-resolver                  ~70      ~2.5k
+  silent-failure-hunter                ~40       ~690
+  security-reviewer                    ~90        ~2k
+  architect                            ~70      ~2.7k
+  healthcare-reviewer                  ~80      ~1.5k
+  mle-reviewer                        ~100      ~3.8k
+  rust-reviewer                        ~70      ~2.1k
+  fastapi-reviewer                     ~60      ~1.3k
+  performance-optimizer               ~100        ~5k
+  rag-pipeline-reviewer               ~100      ~3.3k
+  build-error-resolver                 ~90      ~1.7k
+  database-reviewer                    ~90      ~1.9k
+  pytorch-build-resolver               ~90      ~2.4k
+  type-design-analyzer                 ~40       ~660
+  rust-review                          ~60      ~1.4k
+  rust-build                           ~60      ~1.7k
+  hookify-list                        < 20       ~170
+  hookify-configure                    ~20       ~120
+  save-session                         ~50      ~3.7k
+  resume-session                       ~50      ~2.9k
+  hookify                             ~110       ~480
+  hookify-help                        < 20       ~750
+  python-review                        ~50      ~2.5k
+  fastapi-review                       ~60       ~320
+
+  On-invoke cost is paid each time a skill or agent fires.
+  Token counts are estimates and may differ from actual usage.
