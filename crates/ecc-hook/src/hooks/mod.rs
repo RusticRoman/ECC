@@ -22,3 +22,8 @@ pub mod session_end_marker;
 pub mod session_start;
 pub mod skill_run_tracker;
 pub mod suggest_compact;
+
+pub mod block_no_verify;
+pub mod dev_command;
+pub mod pre_bash;
+pub mod pre_bash_commit_quality;

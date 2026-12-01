@@ -8,3 +8,6 @@ pub mod project;
 pub mod session;
 pub mod time;
 pub mod transcript;
+
+pub mod shell;
+pub mod shell_scan;

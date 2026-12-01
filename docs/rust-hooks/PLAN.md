@@ -82,6 +82,16 @@ JS test are deleted, no other harness ran the file. The HTTP probe uses `ureq` w
 redirects off. Event selection still reads `CLAUDE_HOOK_EVENT_NAME`, which `hooks.json` does not
 set, so the post id runs the PreToolUse path as the JS did.
 
+Task 7 progress: `pre:bash:dispatcher` is native (`hooks/pre_bash.rs`, with `block_no_verify`,
+`pre_bash_commit_quality`, `dev_command`, `common/shell.rs` and `common/shell_scan.rs`).
+`scripts/hooks/pre-bash-dispatcher.js` and the JS tests of the ported code are deleted. The
+dispatcher still runs `pre:bash:gateguard-fact-force` through `node -e` until task 10.
+`bash-hook-dispatcher.js` stays for the post-Bash dispatcher, `plugin-hook-bootstrap.js` and
+Antigravity, so its pre sub-hooks and libs stay too; `block-no-verify.js` and
+`pre-bash-dev-server-block.js` are also run by Cursor, and `shell-substitution.js` by GateGuard.
+Truncated input now gets the shared `BLOCKED: Hook input exceeded N bytes` message instead of the
+JS dispatcher's own wording.
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads

@@ -53,7 +53,7 @@ const fn lifecycle(id: &'static str, route: Route, profiles: &'static str, budge
 pub static HOOKS: &[Hook] = &[
     Hook {
         id: "pre:bash:dispatcher",
-        route: Route::Node("scripts/hooks/pre-bash-dispatcher.js"),
+        route: Route::Native(crate::hooks::pre_bash::run),
         launch: Launch::Bootstrap,
         flag_id: "pre:bash:dispatcher",
         profiles: ALL,

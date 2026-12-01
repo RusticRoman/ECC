@@ -21,7 +21,6 @@ const TEST_STDIN_LIMIT = 1024;
 const STREAM_SETTLEMENT_TIMEOUT_MS = 500;
 const TEST_IDLE_TIMEOUT_MS = 50;
 const HOOKS_DIR = path.join(__dirname, '..', '..', 'scripts', 'hooks');
-const PRE_BASH_DISPATCHER = path.join(HOOKS_DIR, 'pre-bash-dispatcher.js');
 const BASH_HOOK_DISPATCHER = path.join(HOOKS_DIR, 'bash-hook-dispatcher.js');
 
 async function test(name, fn) {
@@ -338,7 +337,6 @@ async function runTests() {
   else failed++;
 
   for (const [label, args, expectedExit, diagnostic] of [
-    ['pre-bash dispatcher', [PRE_BASH_DISPATCHER], 2, /stdin stayed open without EOF for 100 ms/],
     ['bash-hook-dispatcher pre', [BASH_HOOK_DISPATCHER, 'pre'], 2, /incomplete stdin for bash-hook-dispatcher pre; blocking/],
     ['bash-hook-dispatcher post', [BASH_HOOK_DISPATCHER, 'post'], 0, /incomplete stdin for bash-hook-dispatcher post; skipping/]
   ]) {

@@ -1110,7 +1110,7 @@ async function runTests() {
 
       const preCommand = Array.isArray(preBash[0].hooks[0].command) ? preBash[0].hooks[0].command.join(' ') : preBash[0].hooks[0].command;
 
-      assert.strictEqual(routeOf(preCommand).script, 'scripts/hooks/pre-bash-dispatcher.js', 'PreToolUse Bash hook should use the pre dispatcher');
+      assert.ok(isNativeCommand(preCommand), 'PreToolUse Bash dispatcher should run natively in ecc-hook');
       assert.deepStrictEqual(routeOf(postEntries[0].hooks[0].command), { kind: 'direct', mode: 'sync' });
       assert.deepStrictEqual(routeOf(postEntries[1].hooks[0].command), { kind: 'direct', mode: 'async' });
     })
