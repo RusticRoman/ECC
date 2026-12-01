@@ -27,7 +27,7 @@ for (const override of ['ECC_AGENT_DATA_HOME', 'CLAUDE_CONFIG_DIR']) {
       for (const key of Object.keys(saved)) delete process.env[key];
       process.env[override] = dir;
       const payload = { session_id: `override-${override}`, tool_name: 'Read', tool_input: { file_path: 'fixture.txt' } };
-      const result = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/hooks/session-activity-tracker.js')], {
+      const result = spawnSync('sh', [path.resolve(__dirname, '../../bin/ecc-hook'), 'post:dispatcher:sync'], {
         input: JSON.stringify(payload), encoding: 'utf8', timeout: 10000, env: process.env,
       });
       assert.strictEqual(result.status, 0, result.stderr);

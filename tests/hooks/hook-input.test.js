@@ -5,8 +5,6 @@
 'use strict';
 
 const assert = require('assert');
-const path = require('path');
-const { spawn } = require('child_process');
 const { PassThrough } = require('stream');
 const {
   DEFAULT_STDIN_IDLE_TIMEOUT_MS,
@@ -15,13 +13,10 @@ const {
   readStdinRaw,
   resolveStdinIdleTimeout
 } = require('../../scripts/hooks/hook-input');
-const { run: runConfigProtection } = require('../../scripts/hooks/config-protection');
 
 const TEST_STDIN_LIMIT = 1024;
 const STREAM_SETTLEMENT_TIMEOUT_MS = 500;
 const TEST_IDLE_TIMEOUT_MS = 50;
-const HOOKS_DIR = path.join(__dirname, '..', '..', 'scripts', 'hooks');
-const BASH_HOOK_DISPATCHER = path.join(HOOKS_DIR, 'bash-hook-dispatcher.js');
 
 async function test(name, fn) {
   try {
@@ -95,44 +90,6 @@ function readFromHeldOpenStream(chunks, options = {}) {
   return { stream, resultPromise };
 }
 
-// Spawn a hook entry point, write the input, and never close stdin.
-// Resolve on 'close' so stdout and stderr are fully drained before asserting.
-// Pin the hook flags so a caller's ECC_HOOKS_ENABLED or ECC_DISABLED_HOOKS
-// cannot switch off the hooks these cases assert on.
-async function runWithHeldOpenStdin(args, input) {
-  const child = spawn(process.execPath, args, {
-    env: {
-      ...process.env,
-      ECC_HOOK_INPUT_IDLE_TIMEOUT_MS: '100',
-      ECC_HOOK_PROFILE: 'standard',
-      ECC_HOOKS_ENABLED: 'true',
-      ECC_DISABLED_HOOKS: ''
-    },
-    stdio: ['pipe', 'pipe', 'pipe']
-  });
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', chunk => {
-    stdout += chunk;
-  });
-  child.stderr.on('data', chunk => {
-    stderr += chunk;
-  });
-  child.stdin.on('error', () => {});
-  child.stdin.write(input);
-  try {
-    const exitCode = await settleWithin(
-      new Promise(resolve => child.once('close', code => resolve(code))),
-      5000,
-      args.map(arg => path.basename(arg)).join(' ')
-    );
-    return { exitCode, stdout, stderr };
-  } finally {
-    child.stdin.destroy();
-    child.kill();
-  }
-}
-
 async function runTests() {
   console.log('\nHook input reader tests:');
 
@@ -173,23 +130,6 @@ async function runTests() {
 
       assert.strictEqual(result.raw, partialInput);
       assert.strictEqual(result.truncated, true);
-    })
-  )
-    passed++;
-  else failed++;
-
-  if (
-    await test('errored partial PreToolUse input remains fail closed', async () => {
-      const partialInput = '{"tool_name":"Write","tool_input":{"file_path":".eslintrc.js"';
-      const inputResult = await readFromErroredStream(partialInput);
-      const hookResult = runConfigProtection(inputResult.raw, {
-        truncated: inputResult.truncated,
-        maxStdin: TEST_STDIN_LIMIT
-      });
-
-      assert.strictEqual(inputResult.truncated, true);
-      assert.strictEqual(hookResult.exitCode, 2);
-      assert.match(hookResult.stderr, /Refusing to bypass config-protection/);
     })
   )
     passed++;
@@ -331,40 +271,6 @@ async function runTests() {
       assert.strictEqual(diagnostics.length, 3);
       assert.match(diagnostics[0], /ECC_HOOK_INPUT_IDLE_TIMEOUT_MS/);
       assert.match(diagnostics[2], /clamping/);
-    })
-  )
-    passed++;
-  else failed++;
-
-  for (const [label, args, expectedExit, diagnostic] of [
-    ['bash-hook-dispatcher pre', [BASH_HOOK_DISPATCHER, 'pre'], 2, /incomplete stdin for bash-hook-dispatcher pre; blocking/],
-    ['bash-hook-dispatcher post', [BASH_HOOK_DISPATCHER, 'post'], 0, /incomplete stdin for bash-hook-dispatcher post; skipping/]
-  ]) {
-    if (
-      await test(`${label} exits with ${expectedExit} when stdin is never closed`, async () => {
-        const { exitCode, stdout, stderr } = await runWithHeldOpenStdin(args, '{"tool_name":"Bash","tool_input":{');
-
-        assert.strictEqual(exitCode, expectedExit);
-        assert.strictEqual(stdout, '');
-        assert.match(stderr, diagnostic);
-      })
-    )
-      passed++;
-    else failed++;
-  }
-
-  if (
-    await test('bash-hook-dispatcher pre still runs safety hooks on a complete request when stdin is never closed', async () => {
-      const input = JSON.stringify({
-        tool_name: 'Bash',
-        tool_input: { command: 'git commit --no-verify -m "x"' }
-      });
-      const { exitCode, stdout, stderr } = await runWithHeldOpenStdin([BASH_HOOK_DISPATCHER, 'pre'], input);
-
-      assert.strictEqual(exitCode, 2);
-      assert.strictEqual(stdout, '');
-      assert.match(stderr, /--no-verify flag is not allowed/);
-      assert.doesNotMatch(stderr, /incomplete stdin/);
     })
   )
     passed++;

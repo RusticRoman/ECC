@@ -57,7 +57,7 @@ let failed = 0;
 
 if (
   test('oversized payload exits 0 with empty stdout for an enabled hook', () => {
-    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/doc-file-warning.js', 'standard,strict'], oversizedPayload());
+    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/context-routing-index.js', 'standard,strict'], oversizedPayload());
     assert.strictEqual(result.status, 0, `expected exit 0, got ${result.status}: ${result.stderr}`);
     assert.strictEqual(result.stdout, '', `stdout must be empty, got: ${result.stdout.slice(0, 120)}...`);
     assert.match(result.stderr, /stdin exceeded \d+ bytes for pre:write:doc-file-warning/);
@@ -79,7 +79,7 @@ else failed++;
 
 if (
   test('oversized payload never echoes truncated stdin for a disabled hook', () => {
-    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/doc-file-warning.js', 'standard,strict'], oversizedPayload(), { ECC_DISABLED_HOOKS: 'pre:write:doc-file-warning' });
+    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/context-routing-index.js', 'standard,strict'], oversizedPayload(), { ECC_DISABLED_HOOKS: 'pre:write:doc-file-warning' });
     assert.strictEqual(result.status, 0);
     assert.strictEqual(result.stdout, '', 'disabled-hook path must not echo truncated stdin');
   })
@@ -93,26 +93,9 @@ if (
       tool_name: 'Write',
       tool_input: { file_path: '/tmp/small.js', content: 'const x = 1;\n' }
     });
-    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/doc-file-warning.js', 'standard,strict'], payload);
+    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/context-routing-index.js', 'standard,strict'], payload);
     assert.strictEqual(result.status, 0, `expected exit 0, got ${result.status}: ${result.stderr}`);
     assert.strictEqual(result.stdout, '', 'silent hooks must not echo normal payloads');
-  })
-)
-  passed++;
-else failed++;
-
-if (
-  test('a security hook can still block on an oversized payload (no blanket skip)', () => {
-    // config-protection refuses to fail open on truncated payloads. The
-    // runner must still execute the hook and forward its verdict — only the
-    // runner's own raw-echo is suppressed.
-    const payload = JSON.stringify({
-      tool_name: 'Write',
-      tool_input: { file_path: '.eslintrc.js', content: 'x'.repeat(MAX_STDIN + 2048) }
-    });
-    const result = runRunner(['pre:config-protection', 'scripts/hooks/config-protection.js', 'standard,strict'], payload);
-    assert.strictEqual(result.status, 2, `expected block exit 2, got ${result.status}: ${result.stderr}`);
-    assert.strictEqual(result.stdout, '', 'blocked truncated payload must not echo raw input');
   })
 )
   passed++;
@@ -137,7 +120,7 @@ if (
       tool_name: 'Write',
       tool_input: { file_path: '/tmp/medium.md', content: 'z'.repeat(256 * 1024) }
     });
-    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/doc-file-warning.js', 'standard,strict'], payload, { ECC_DISABLED_HOOKS: 'pre:write:doc-file-warning' });
+    const result = runRunner(['pre:write:doc-file-warning', 'scripts/hooks/context-routing-index.js', 'standard,strict'], payload, { ECC_DISABLED_HOOKS: 'pre:write:doc-file-warning' });
     assert.strictEqual(result.status, 0);
     assert.strictEqual(result.stdout, '');
   })

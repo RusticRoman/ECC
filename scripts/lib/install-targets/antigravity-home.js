@@ -196,7 +196,7 @@ module.exports = createInstallTargetAdapter({
             return operations;
           }
 
-          if (normalizedSourcePath === 'scripts/hooks' || normalizedSourcePath === 'scripts/lib') {
+          if (['bin', 'scripts/hooks', 'scripts/lib'].includes(normalizedSourcePath)) {
             return [adapter.createScaffoldOperation(module.id, normalizedSourcePath, planningInput)];
           }
 

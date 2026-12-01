@@ -44,8 +44,8 @@ export interface PermissionEvent {
 export const ECC_ROOT_PROBES = {
   // scripts/lib/utils.js is the shared library every scripts/ module requires.
   root: [path.join("scripts", "lib", "utils.js")],
-  // What the skill-run telemetry hook imports at runtime.
-  skillTracker: [path.join("scripts", "hooks", "skill-run-tracker.js")],
+  // The launcher the skill-run telemetry hook spawns.
+  skillTracker: [path.join("bin", "ecc-hook")],
   // What the resolver embedded in commands requires once they read
   // CLAUDE_PLUGIN_ROOT, and the version lookup for shell.env.
   resolver: [path.join("scripts", "lib", "resolve-ecc-root.js")],

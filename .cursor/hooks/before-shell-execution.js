@@ -2,7 +2,7 @@
 const {
   readStdin,
   hookEnabled,
-  runExistingHook,
+  runNativeHook,
   transformToClaude,
 } = require('./adapter');
 
@@ -46,11 +46,11 @@ readStdin({ includeMetadata: true })
       // Cursor may execute only the first hook registered for an event. Keep
       // every blocking shell guard behind this single event-level dispatcher.
       if (hookEnabled('pre:bash:block-no-verify', ['minimal', 'standard', 'strict'])) {
-        runExistingHook('block-no-verify.js', claudeRaw);
+        runNativeHook('pre:bash:block-no-verify', claudeRaw);
       }
 
       if (hookEnabled('pre:bash:dev-server-block', ['standard', 'strict']) && process.platform !== 'win32') {
-        runExistingHook('pre-bash-dev-server-block.js', claudeRaw);
+        runNativeHook('pre:bash:dev-server-block', claudeRaw);
       }
 
       if (

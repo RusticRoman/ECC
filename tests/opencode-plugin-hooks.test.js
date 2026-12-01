@@ -109,6 +109,13 @@ function createModularInstallRoot(options = {}) {
       recursive: true,
     })
   }
+  fs.cpSync(path.join(repoRoot, "bin"), path.join(root, "bin"), { recursive: true })
+  const nativeHook = path.join(repoRoot, "target", "release", "ecc-hook")
+  if (fs.existsSync(nativeHook)) {
+    fs.mkdirSync(path.join(root, "target", "release"), { recursive: true })
+    fs.copyFileSync(nativeHook, path.join(root, "target", "release", "ecc-hook"))
+    fs.chmodSync(path.join(root, "target", "release", "ecc-hook"), 0o755)
+  }
 
   fs.writeFileSync(
     path.join(root, "package.json"),
@@ -632,7 +639,7 @@ async function main() {
               (entry) =>
                 entry.level === "warn" && entry.message.includes("skill-run telemetry disabled")
             ),
-            "Did not expect telemetry to be disabled when scripts/hooks/skill-run-tracker.js is present"
+            "Did not expect telemetry to be disabled when bin/ecc-hook is present"
           )
 
           // OpenCode names the tool `skill`; the id arrives on `name`.

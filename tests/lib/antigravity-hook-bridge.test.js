@@ -11,7 +11,7 @@ const { spawnSync } = require('child_process');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const {
   normalizeAntigravityToClaude,
-  resolveHookScript,
+  resolveHookId,
 } = require(path.join(REPO_ROOT, 'scripts', 'antigravity', 'hook-bridge'));
 
 let passed = 0;
@@ -31,10 +31,9 @@ function test(name, fn) {
 
 console.log('=== Testing Antigravity Hook Bridge ===\n');
 
-test('resolves known hook aliases to absolute paths', () => {
-  const resolved = resolveHookScript('config-protection');
-  assert.ok(resolved, 'Expected config-protection to resolve');
-  assert.ok(resolved.endsWith('config-protection.js'));
+test('resolves known hook aliases to canonical native hook ids', () => {
+  assert.strictEqual(resolveHookId('config-protection'), 'pre:config-protection');
+  assert.strictEqual(resolveHookId('block-no-verify'), 'pre:bash:dispatcher');
 });
 
 test('translates Antigravity edit_file payload to Claude Edit tool shape', () => {
@@ -165,9 +164,9 @@ test('hook bridge allows modifications to unprotected files via config-protectio
   assert.strictEqual(decision.decision, 'allow');
 });
 
-test('rejects path traversal escapes in resolveHookScript', () => {
-  assert.strictEqual(resolveHookScript('../../../etc/passwd'), null);
-  assert.strictEqual(resolveHookScript('..\\..\\malicious'), null);
+test('rejects path traversal escapes in resolveHookId', () => {
+  assert.strictEqual(resolveHookId('../../../etc/passwd'), null);
+  assert.strictEqual(resolveHookId('..\\..\\malicious'), null);
 });
 
 test('honors ECC_HOOKS_ENABLED=false policy by failing open (allow)', () => {

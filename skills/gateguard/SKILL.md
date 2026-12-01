@@ -581,7 +581,7 @@ working.
 
 ### Option A: Use the ECC hook (zero install)
 
-The hook at `scripts/hooks/gateguard-fact-force.js` is included in this plugin. Enable it via hooks.json.
+The hook ships with this plugin as the native `bin/ecc-hook` ids `pre:edit-write:gateguard-fact-force`, `pre:bash:dispatcher` (Bash) and `pre:powershell:gateguard-fact-force`. Enable it via hooks.json.
 
 If GateGuard blocks setup or repair work, start the session with
 `ECC_GATEGUARD=off`. For hook-level control, keep using

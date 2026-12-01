@@ -123,55 +123,6 @@ function createInstalledCursorFixture(options = {}) {
     );
   }
   writeFile(
-    path.join(scriptsRoot, 'lib', 'shell-split.js'),
-    "module.exports = { splitShellSegments(value) { return [value]; } };\n"
-  );
-  writeFile(
-    path.join(scriptsRoot, 'hooks', 'block-no-verify.js'),
-    [
-      "'use strict';",
-      "const fs = require('fs');",
-      "const command = JSON.parse(fs.readFileSync(0, 'utf8')).tool_input.command;",
-      "if (command.includes('--no-verify')) {",
-      "  process.stderr.write('BLOCKED: installed runtime\\n');",
-      '  process.exit(2);',
-      '}',
-      '',
-    ].join('\n')
-  );
-  writeFile(
-    path.join(scriptsRoot, 'hooks', 'pre-bash-dev-server-block.js'),
-    "process.stdout.write(require('fs').readFileSync(0, 'utf8'));\n"
-  );
-  writeFile(
-    path.join(scriptsRoot, 'hooks', 'stop-format-typecheck.js'),
-    [
-      "'use strict';",
-      "const fs = require('fs');",
-      "fs.appendFileSync(process.env.CURSOR_HOOK_LOG, `stop-format-typecheck:${process.env.ECC_STOP_FORMAT_TYPECHECK_BUDGET_MS}\\n`);",
-      "process.stdout.write(require('fs').readFileSync(0, 'utf8'));",
-      '',
-    ].join('\n')
-  );
-  writeFile(
-    path.join(scriptsRoot, 'hooks', 'post-edit-accumulator.js'),
-    [
-      "'use strict';",
-      "const fs = require('fs');",
-      "fs.appendFileSync(process.env.CURSOR_HOOK_LOG, 'post-edit-accumulator\\n');",
-      "process.stdout.write(require('fs').readFileSync(0, 'utf8'));",
-      '',
-    ].join('\n')
-  );
-  writeFile(
-    path.join(scriptsRoot, 'hooks', 'post-edit-console-warn.js'),
-    "process.stdout.write(require('fs').readFileSync(0, 'utf8'));\n"
-  );
-  writeFile(
-    path.join(scriptsRoot, 'hooks', 'design-quality-check.js'),
-    "process.stdout.write(require('fs').readFileSync(0, 'utf8'));\n"
-  );
-  writeFile(
     path.join(scriptsRoot, 'hooks', 'cursor-session-env.js'),
     "process.stdout.write(JSON.stringify({ env: { ECC_AGENT_DATA_HOME: '/tmp/cursor-ecc' }, additional_context: 'cursor env' }));\n"
   );
@@ -192,8 +143,12 @@ function createInstalledCursorFixture(options = {}) {
       "  if (input.hook_event_name !== 'SessionStart' || input.source !== 'startup') process.exit(3);",
       "  if (process.env.ECC_AGENT_DATA_HOME !== '/tmp/cursor-ecc') process.exit(4);",
       "  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'shared context' } }));",
+      "} else if (id === 'pre:bash:block-no-verify' && JSON.parse(raw).tool_input.command.includes('--no-verify')) {",
+      "  process.stderr.write('BLOCKED: installed runtime\\n');",
+      "  process.exit(2);",
       "} else {",
-      "  fs.appendFileSync(process.env.CURSOR_HOOK_LOG, `${id}\\n`);",
+      "  const budget = process.env.ECC_STOP_FORMAT_TYPECHECK_BUDGET_MS;",
+      "  if (process.env.CURSOR_HOOK_LOG) fs.appendFileSync(process.env.CURSOR_HOOK_LOG, `${budget ? `${id}:${budget}` : id}\\n`);",
       "  process.stdout.write(raw);",
       "}",
       '',
@@ -451,7 +406,7 @@ if (test('Stop reserves time for lifecycle hooks before the format batch', () =>
     assert.strictEqual(result.status, 0, result.stderr);
     assert.deepStrictEqual(
       fs.readFileSync(fixture.logPath, 'utf8').trim().split('\n'),
-      ['stop:session-end', 'stop-format-typecheck:210000']
+      ['stop:session-end', 'stop:format-typecheck:210000']
     );
     assert.deepStrictEqual(createStopFormatTypecheckOptions({ CLAUDE_SESSION_ID: 'abc' }), {
       timeout: 225000,
@@ -525,7 +480,10 @@ if (test('installed Cursor dispatchers resolve shared hooks inside .cursor/scrip
       fixture.projectRoot
     );
     assert.strictEqual(edited.status, 0, edited.stderr);
-    assert.strictEqual(fs.readFileSync(fixture.logPath, 'utf8'), 'post-edit-accumulator\n');
+    assert.strictEqual(
+      fs.readFileSync(fixture.logPath, 'utf8'),
+      'post:edit:accumulator\npost:edit:console-warn\npost:edit:design-quality-check\n'
+    );
   } finally {
     fs.rmSync(fixture.projectRoot, { recursive: true, force: true });
   }
@@ -574,7 +532,7 @@ if (test('installed Stop dispatcher resolves hooks inside .cursor/scripts', () =
     assert.strictEqual(result.status, 0, result.stderr);
     assert.strictEqual(
       fs.readFileSync(fixture.logPath, 'utf8'),
-      'stop-format-typecheck:210000\n'
+      'stop:format-typecheck:210000\n'
     );
   } finally {
     fs.rmSync(fixture.projectRoot, { recursive: true, force: true });

@@ -62,7 +62,7 @@ function runTests() {
 
   if (test('skips hook execution and logs preview when ECC_DRY_RUN=1', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/doc-file-warning.js';
+    const hookScript = 'scripts/hooks/context-routing-index.js';
     const input = JSON.stringify({ tool: 'Write', tool_input: { file_path: '/tmp/test.md' } });
 
     const result = spawnSync(process.execPath, [
@@ -99,7 +99,7 @@ function runTests() {
 
   if (test('flushes a large dry-run preview when oversized stdout is suppressed', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/block-no-verify.js';
+    const hookScript = 'scripts/hooks/context-routing-index.js';
     const command = 'x'.repeat(900 * 1024);
     const document = JSON.stringify({ tool: 'Bash', tool_input: { command } });
     const input = document.padEnd(1024 * 1024 + 1024, ' ');
@@ -127,7 +127,7 @@ function runTests() {
 
   if (test('dry-run preview includes command for bash hooks', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/block-no-verify.js';
+    const hookScript = 'scripts/hooks/context-routing-index.js';
     const input = JSON.stringify({ tool: 'Bash', tool_input: { command: 'git commit --no-verify -m "test"' } });
 
     const result = spawnSync(process.execPath, [
@@ -156,7 +156,7 @@ function runTests() {
 
   if (test('dry-run preview handles non-JSON stdin gracefully', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/check-console-log.js';
+    const hookScript = 'scripts/hooks/context-routing-index.js';
     const input = 'not valid json at all';
 
     const result = spawnSync(process.execPath, [
@@ -185,7 +185,7 @@ function runTests() {
 
   if (test('dry-run preview handles empty stdin gracefully', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/check-console-log.js';
+    const hookScript = 'scripts/hooks/context-routing-index.js';
 
     const result = spawnSync(process.execPath, [
       runWithFlags,
@@ -212,7 +212,7 @@ function runTests() {
 
   if (test('executes hook normally when ECC_DRY_RUN is not set', () => {
     const runWithFlags = path.resolve(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const hookScript = 'scripts/hooks/doc-file-warning.js';
+    const hookScript = 'scripts/hooks/context-routing-index.js';
     const input = JSON.stringify({ tool: 'Write', tool_input: { file_path: '/tmp/test.txt' } });
 
     const env = { ...process.env };

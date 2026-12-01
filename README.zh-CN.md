@@ -439,7 +439,7 @@ ECC/
 |   |   |-- utils.js             # 跨平台文件 / 路径 / 系统工具
 |   |   |-- package-manager.js   # 包管理器检测与选择
 |   |-- hooks/                   # 钩子实现
-|   |   |-- suggest-compact.js   # 策略性精简建议
+|   |   |-- run-with-flags.js    # 按配置文件门控的 JS 钩子运行器
 |   |-- setup-package-manager.js # 交互式包管理器设置
 |
 |-- tests/            # 测试套件（新增）

@@ -12,7 +12,6 @@ const { spawnSync } = require('child_process');
 
 const repoRoot = path.join(__dirname, '..', '..');
 const hooksPath = path.join(repoRoot, 'hooks', 'hooks.json');
-const dispatcherPath = path.join(repoRoot, 'scripts', 'hooks', 'posttooluse-dispatcher.js');
 const { readHooksConfig } = require('../../scripts/lib/hooks-config');
 const {
   REGISTERED_HOOK_MAX_STDIN_BYTES,
@@ -89,8 +88,9 @@ if (test('registers all four events and keeps PostToolUse consolidated', () => {
   assert.ok(hooks.UserPromptSubmit.some(entry => entry.id === 'prompt:hookify-runtime'));
   assert.ok(hooks.Stop.some(entry => entry.id === 'stop:hookify-runtime'));
   assert.strictEqual(hooks.PostToolUse.length, 2, 'PostToolUse must remain consolidated');
-  const dispatcher = require(dispatcherPath);
-  assert.ok(dispatcher.SYNC_HOOKS.some(entry => entry.id === 'post:hookify-runtime'));
+  const listing = spawnSync('sh', [path.join(repoRoot, 'bin', 'ecc-hook'), '--list'], { input: '', encoding: 'utf8' });
+  const { dispatcher } = JSON.parse(listing.stdout);
+  assert.ok(dispatcher.some(entry => entry.id === 'post:hookify-runtime' && entry.mode === 'sync'));
 })) passed++; else failed++;
 
 if (test('registered PostToolUse dispatcher enforces Hookify rules', () => {
@@ -137,29 +137,6 @@ if (test('oversized registered PostToolUse keeps its tool type after truncation'
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-})) passed++; else failed++;
-
-if (test('PostToolUse dispatcher preserves Hookify block decisions over sibling output', () => {
-  const dispatcher = require(dispatcherPath);
-  const raw = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Write' });
-  const result = dispatcher.runHooks(raw, [
-    { id: 'post:test:block', matcher: '*', profiles: 'standard,strict', run: () => ({ stdout: JSON.stringify({ decision: 'block', reason: 'Keep the block.' }) }) },
-    { id: 'post:test:warning', matcher: '*', profiles: 'standard,strict', run: () => ({ additionalContext: 'Secondary warning.' }) },
-    { id: 'post:test:failure', matcher: '*', profiles: 'standard,strict', run: () => ({ exitCode: 7 }) },
-  ], { toolName: 'Write', env: { ECC_HOOK_PROFILE: 'standard' } });
-  const output = JSON.parse(result.stdout);
-  assert.strictEqual(output.decision, 'block');
-  assert.match(output.reason, /Keep the block/);
-  assert.match(output.hookSpecificOutput.additionalContext, /Secondary warning/);
-  assert.strictEqual(result.exitCode, 0);
-  assert.match(result.stderr, /post:test:failure exited with code 7/);
-
-  const withRawOutput = dispatcher.mergeHookStdout([
-    { id: 'post:test:block', stdout: JSON.stringify({ decision: 'block', reason: 'Keep the block.' }) },
-    { id: 'post:test:raw', stdout: 'unstructured output' },
-  ]);
-  assert.strictEqual(JSON.parse(withRawOutput.stdout).decision, 'block');
-  assert.match(withRawOutput.warning, /post:test:raw/);
 })) passed++; else failed++;
 
 console.log('\nPassed: ' + passed);

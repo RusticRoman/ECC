@@ -118,7 +118,7 @@ function buildChecks(rootDir) {
   const loopStatus = readText(rootDir, 'scripts/loop-status.js');
   const sessionInspect = readText(rootDir, 'scripts/session-inspect.js');
   const harnessAudit = readText(rootDir, 'scripts/harness-audit.js');
-  const activityTracker = readText(rootDir, 'scripts/hooks/session-activity-tracker.js');
+  const activityTracker = readText(rootDir, 'crates/ecc-hook/src/hooks/session_activity_tracker.rs');
   const observabilityRust = readText(rootDir, 'ecc2/src/observability/mod.rs');
   const sessionStoreRust = readText(rootDir, 'ecc2/src/session/store.rs');
   const sessionManagerRust = readText(rootDir, 'ecc2/src/session/manager.rs');
@@ -219,9 +219,9 @@ function buildChecks(rootDir) {
       id: 'hook-activity-jsonl',
       category: 'Tool Activity',
       points: 2,
-      path: 'scripts/hooks/session-activity-tracker.js',
+      path: 'crates/ecc-hook/src/hooks/session_activity_tracker.rs',
       description: 'Hook activity tracker writes tool usage JSONL for later sync',
-      pass: fileExists(rootDir, 'scripts/hooks/session-activity-tracker.js')
+      pass: fileExists(rootDir, 'crates/ecc-hook/src/hooks/session_activity_tracker.rs')
         && includesAll(activityTracker, ['tool-usage.jsonl', 'session_id', 'tool_name']),
       fix: 'Restore hook-side tool activity recording to metrics/tool-usage.jsonl.'
     },

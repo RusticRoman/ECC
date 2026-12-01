@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { hookEnabled, readStdin, runExistingHook, transformToClaude } = require('./adapter');
+const { hookEnabled, readStdin, runNativeHook, transformToClaude } = require('./adapter');
 readStdin().then(raw => {
   try {
     const input = JSON.parse(raw);
@@ -10,13 +10,13 @@ readStdin().then(raw => {
 
     // Accumulate edited paths for batch format+typecheck at stop time.
     if (hookEnabled('post:edit:accumulator', ['standard', 'strict'])) {
-      runExistingHook('post-edit-accumulator.js', claudeStr);
+      runNativeHook('post:edit:accumulator', claudeStr);
     }
     if (hookEnabled('post:edit:console-warn', ['standard', 'strict'])) {
-      runExistingHook('post-edit-console-warn.js', claudeStr, { forwardStderr: true });
+      runNativeHook('post:edit:console-warn', claudeStr, { forwardStderr: true });
     }
     if (hookEnabled('post:edit:design-quality-check', ['standard', 'strict'])) {
-      runExistingHook('design-quality-check.js', claudeStr, { forwardStderr: true });
+      runNativeHook('post:edit:design-quality-check', claudeStr, { forwardStderr: true });
     }
   } catch {
     // Cursor post-event hooks fail open on malformed or partial payloads.

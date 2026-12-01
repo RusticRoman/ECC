@@ -234,6 +234,54 @@ pub static HOOKS: &[Hook] = &[
         ALL,
         30_000,
     ),
+    flags(
+        "pre:bash:block-no-verify",
+        Route::Native(crate::hooks::harness_ids::block_no_verify),
+        ALL,
+        true,
+    ),
+    flags(
+        "pre:bash:dev-server-block",
+        Route::Native(crate::hooks::harness_ids::dev_server_block),
+        STD,
+        false,
+    ),
+    flags(
+        "post:edit:accumulator",
+        Route::Native(crate::hooks::post_edit::accumulator),
+        STD,
+        false,
+    ),
+    flags(
+        "post:edit:console-warn",
+        Route::Native(crate::hooks::post_edit::console_warn),
+        STD,
+        false,
+    ),
+    flags(
+        "post:edit:design-quality-check",
+        Route::Native(crate::hooks::post_edit::design_quality_check),
+        STD,
+        false,
+    ),
+    Hook {
+        id: "post:edit:format",
+        route: Route::Native(crate::hooks::harness_ids::post_edit_format),
+        launch: Launch::Flags,
+        flag_id: "post:tab-edit:format",
+        profiles: STD,
+        fail_closed: false,
+        args: &[],
+    },
+    Hook {
+        id: "--list",
+        route: Route::Native(crate::hooks::hook_list::run),
+        launch: Launch::Direct,
+        flag_id: "--list",
+        profiles: ALL,
+        fail_closed: false,
+        args: &[],
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static Hook> {
