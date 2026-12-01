@@ -76,6 +76,12 @@ entries stay for Antigravity, Cursor, OpenCode, `harness-audit.js`, `pre-write-d
 `post:governance-capture` (task 6). PowerShell classification in governance-capture calls
 `gateguard-fact-force.js` through `node -e` until task 10 ports it.
 
+Task 4 progress: `pre:mcp-health-check` and `post:mcp-health-check` are native
+(`hooks/mcp_health_check.rs`, `hooks/mcp_probe.rs`); `scripts/hooks/mcp-health-check.js` and its
+JS test are deleted, no other harness ran the file. The HTTP probe uses `ureq` with proxies and
+redirects off. Event selection still reads `CLAUDE_HOOK_EVENT_NAME`, which `hooks.json` does not
+set, so the post id runs the PreToolUse path as the JS did.
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads

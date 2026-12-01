@@ -8,6 +8,8 @@ pub mod doc_file_warning;
 pub mod evaluate_session;
 pub mod governance_capture;
 pub mod llm_summary;
+pub mod mcp_health_check;
+pub mod mcp_probe;
 pub mod observe_runner;
 pub mod observer_sessions;
 pub mod plan_canvas_pending;

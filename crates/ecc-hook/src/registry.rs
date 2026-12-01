@@ -101,7 +101,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "pre:mcp-health-check",
-        Route::Node("scripts/hooks/mcp-health-check.js"),
+        Route::Native(crate::hooks::mcp_health_check::run),
         STD,
         true,
     ),
@@ -170,7 +170,7 @@ pub static HOOKS: &[Hook] = &[
     },
     flags(
         "post:mcp-health-check",
-        Route::Node("scripts/hooks/mcp-health-check.js"),
+        Route::Native(crate::hooks::mcp_health_check::run),
         STD,
         false,
     ),
