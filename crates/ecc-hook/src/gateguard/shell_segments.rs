@@ -6,27 +6,39 @@ pub fn is_segment_separator(ch: char) -> bool {
     SHELL_SEGMENT_SEPARATORS.contains(&ch)
 }
 
+const TIME_WORDS: [&str; 3] = ["time", "-p", "--"];
+
+pub type TimedSegment = (Vec<String>, Vec<usize>);
+
 #[derive(Default)]
 struct Segmenter {
-    segments: Vec<Vec<String>>,
+    segments: Vec<TimedSegment>,
     words: Vec<String>,
+    time_tokens: Vec<usize>,
     current: String,
     has_word: bool,
+    non_literal: bool,
 }
 
 impl Segmenter {
     fn flush_word(&mut self) {
         if self.has_word {
+            if !self.non_literal && TIME_WORDS.contains(&self.current.as_str()) {
+                self.time_tokens.push(self.words.len());
+            }
             self.words.push(std::mem::take(&mut self.current));
         }
         self.current.clear();
         self.has_word = false;
+        self.non_literal = false;
     }
 
     fn flush_segment(&mut self) {
         self.flush_word();
+        let time_tokens = std::mem::take(&mut self.time_tokens);
         if !self.words.is_empty() {
-            self.segments.push(std::mem::take(&mut self.words));
+            self.segments
+                .push((std::mem::take(&mut self.words), time_tokens));
         }
     }
 
@@ -37,6 +49,13 @@ impl Segmenter {
 }
 
 pub fn quote_aware_segments(input: &str) -> Vec<Vec<String>> {
+    quote_aware_segments_with_time(input)
+        .into_iter()
+        .map(|(words, _)| words)
+        .collect()
+}
+
+pub fn quote_aware_segments_with_time(input: &str) -> Vec<TimedSegment> {
     let source: Vec<char> = input.chars().collect();
     let mut s = Segmenter::default();
     let mut quote: Option<char> = None;
@@ -62,6 +81,7 @@ pub fn quote_aware_segments(input: &str) -> Vec<Vec<String>> {
                 i += 1;
                 continue;
             }
+            s.non_literal = true;
             escaped = true;
             s.has_word = true;
             continue;
@@ -77,6 +97,7 @@ pub fn quote_aware_segments(input: &str) -> Vec<Vec<String>> {
         }
         if ch == '"' || ch == '\'' {
             quote = Some(ch);
+            s.non_literal = true;
             s.has_word = true;
             continue;
         }

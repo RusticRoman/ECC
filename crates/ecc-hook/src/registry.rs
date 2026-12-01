@@ -62,7 +62,7 @@ pub static HOOKS: &[Hook] = &[
     },
     flags(
         "pre:powershell:gateguard-fact-force",
-        Route::Node("scripts/hooks/gateguard-fact-force.js"),
+        Route::Native(crate::hooks::gateguard_fact_force::run),
         STD,
         true,
     ),
@@ -107,7 +107,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "pre:edit-write:gateguard-fact-force",
-        Route::Node("scripts/hooks/gateguard-fact-force.js"),
+        Route::Native(crate::hooks::gateguard_fact_force::run),
         STD,
         true,
     ),
