@@ -413,6 +413,11 @@ pub fn is_safe_integer(n: f64) -> bool {
     n.is_finite() && n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0
 }
 
+pub fn positive_safe_int(env: &crate::Env, key: &str) -> Option<f64> {
+    let value = string_to_number(env.get(key).map_or("", String::as_str));
+    (is_safe_integer(value) && value > 0.0).then_some(value)
+}
+
 pub fn utf16_suffix(text: &str, units: usize) -> String {
     let encoded: Vec<u16> = text.encode_utf16().collect();
     let start = encoded.len().saturating_sub(units);

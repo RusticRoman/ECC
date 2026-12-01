@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::common::fs::ensure_dir;
-use crate::common::js::string_to_number;
+use crate::common::js::positive_safe_int;
 use crate::flags::{js_string, js_truthy};
 use crate::output::write_stderr;
 use crate::root;
@@ -19,10 +19,6 @@ const LEGACY_HOOK_BUDGET_MS: u64 = 30_000;
 
 pub fn log(message: &str) {
     write_stderr(&format!("{message}\n"));
-}
-
-pub fn is_safe_integer(value: f64) -> bool {
-    value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0
 }
 
 pub fn js_text(value: Option<&Value>) -> String {
@@ -135,11 +131,7 @@ pub fn find_session_files(dir: &Path) -> Vec<PathBuf> {
 
 pub fn lifecycle_env(ctx: &HookCtx) -> Option<Env> {
     let now = watchdog::now_ms();
-    let inherited = ctx
-        .env
-        .get("ECC_HOOK_DEADLINE_MS")
-        .map(|v| string_to_number(v))
-        .filter(|d| is_safe_integer(*d) && *d > 0.0);
+    let inherited = positive_safe_int(ctx.env, "ECC_HOOK_DEADLINE_MS");
     let own = now + LEGACY_HOOK_BUDGET_MS;
     let deadline = inherited.map_or(own, |d| own.min(d as u64));
     if deadline <= now {

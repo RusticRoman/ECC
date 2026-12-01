@@ -3,10 +3,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use crate::common::js::is_safe_integer;
+
 pub const DEFAULT_MAX_STDIN: usize = 1024 * 1024;
 pub const DEFAULT_STDIN_IDLE_TIMEOUT_MS: u64 = 3000;
 pub const MAX_STDIN_IDLE_TIMEOUT_MS: u64 = (1 << 31) - 1;
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 const MAX_CONTEXT_TOKEN_UNITS: usize = 256;
 
@@ -269,10 +270,6 @@ fn parse_js_number(text: &str) -> Option<f64> {
     trimmed.parse::<f64>().ok()
 }
 
-fn safe_integer(value: f64) -> bool {
-    value.is_finite() && value.fract() == 0.0 && value.abs() <= MAX_SAFE_INTEGER
-}
-
 pub fn resolve_max_stdin(value: Option<&str>, diagnostic: &mut dyn FnMut(&str)) -> usize {
     let Some(value) = value else {
         return DEFAULT_MAX_STDIN;
@@ -282,7 +279,7 @@ pub fn resolve_max_stdin(value: Option<&str>, diagnostic: &mut dyn FnMut(&str)) 
     }
     let parsed = parse_js_number(value);
     match parsed {
-        Some(n) if safe_integer(n) && n > 0.0 => {
+        Some(n) if is_safe_integer(n) && n > 0.0 => {
             if n > DEFAULT_MAX_STDIN as f64 {
                 diagnostic("[Hook] ECC_HOOK_INPUT_MAX_BYTES exceeds the 1 MiB safety maximum; clamping to 1 MiB\n");
                 DEFAULT_MAX_STDIN
@@ -303,7 +300,7 @@ pub fn resolve_idle_timeout(value: Option<&str>, diagnostic: &mut dyn FnMut(&str
         return DEFAULT_STDIN_IDLE_TIMEOUT_MS;
     }
     match parse_js_number(text) {
-        Some(n) if safe_integer(n) && n >= 0.0 => {
+        Some(n) if is_safe_integer(n) && n >= 0.0 => {
             if n > MAX_STDIN_IDLE_TIMEOUT_MS as f64 {
                 diagnostic(&format!(
                     "[Hook] ECC_HOOK_INPUT_IDLE_TIMEOUT_MS exceeds the {MAX_STDIN_IDLE_TIMEOUT_MS} ms timer maximum; clamping to it\n"

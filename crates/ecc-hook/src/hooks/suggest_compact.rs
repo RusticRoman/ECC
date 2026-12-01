@@ -7,7 +7,7 @@ use crate::common::context_gate::{gate_owns_transcript, is_gate_active};
 use crate::common::fs::node_tmpdir;
 use crate::common::js::{js_number, js_parse_int, js_round, js_trim, quote, JsError, Json};
 use crate::common::time::{mtime_ms, now_ms};
-use crate::common::transcript_context::{
+use crate::common::transcript::{
     compute_context_bucket, format_window_label, read_latest_context_tokens,
     resolve_context_interval, resolve_context_threshold, resolve_context_window,
 };
@@ -114,7 +114,7 @@ fn build_context_suggestion(
     bucket_file: &Path,
     env: &Env,
 ) -> Option<String> {
-    let usage = read_latest_context_tokens(transcript_path)?;
+    let usage = read_latest_context_tokens(Path::new(transcript_path))?;
     let window = resolve_context_window(usage.tokens, &usage.model, env);
     if is_gate_active(usage.tokens, window.window_tokens, env) {
         return None;

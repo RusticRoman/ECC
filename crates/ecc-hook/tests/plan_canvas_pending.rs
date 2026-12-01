@@ -3,13 +3,12 @@ mod support;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::sync::{Arc, Mutex};
 
 use ecc_hook::common::js::Json;
 use ecc_hook::hooks::plan_canvas_pending::{build_reason, describe_item, Delivery};
 use serde_json::{json, Value};
-use support::{run_hook, stderr, stdout, temp_dir};
+use support::{run_hook, temp_dir, Run};
 
 const HOOK: &str = "stop:plan-canvas-pending";
 
@@ -83,23 +82,29 @@ impl Fixture {
         json!({ "cwd": self.project() }).to_string()
     }
 
-    fn run(&self, input: &str, extra: &[(&str, &str)]) -> Output {
+    fn run(&self, input: &str, extra: &[(&str, &str)]) -> Run {
         let state = self.state().display().to_string();
         let mut env = vec![("ECC_PLAN_CANVAS_STATE_DIR", state.as_str())];
         env.extend_from_slice(extra);
-        run_hook(HOOK, input, &self.root, &env)
+        run_hook(
+            HOOK,
+            input.as_bytes(),
+            &self.root,
+            &self.root.join("home"),
+            &env,
+        )
     }
 
     fn decision(&self, input: &str) -> Value {
         let out = self.run(input, &[]);
-        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-        serde_json::from_str(&stdout(&out)).unwrap()
+        assert_eq!(out.status, 0, "{}", out.stderr);
+        serde_json::from_str(&out.stdout).unwrap()
     }
 
     fn passes_through(&self, input: &str) {
         let out = self.run(input, &[]);
-        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-        assert_eq!(stdout(&out), "", "passthrough leaves stdin unchanged");
+        assert_eq!(out.status, 0, "{}", out.stderr);
+        assert_eq!(out.stdout, "", "passthrough leaves stdin unchanged");
     }
 
     fn server_port(&self, port: Value) {
@@ -221,7 +226,7 @@ fn ignores_sessions_outside_the_project_unless_scope_is_all() {
     fx.passes_through(&fx.input());
     assert_eq!(read_pending(&fx.state(), "bbbbbbbbbbbb").len(), 1);
     let out = fx.run(&fx.input(), &[("ECC_PLAN_CANVAS_STOP_SCOPE", "all")]);
-    let decision: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let decision: Value = serde_json::from_str(&out.stdout).unwrap();
     assert!(decision["reason"].as_str().unwrap().contains("not yours"));
 }
 
@@ -363,7 +368,7 @@ fn loopback_server_drains_only_the_current_project_with_a_fixed_url() {
     );
     fx.server_port(json!(server.port));
     let out = fx.run(&fx.input(), &[]);
-    let text = stdout(&out);
+    let text = out.stdout;
     let decision: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(decision["decision"], "block");
     assert!(text.contains("OWN_FEEDBACK"));
@@ -473,11 +478,12 @@ fn drains_feedback_queued_under_claude_config_dir() {
     let profile_text = profile.display().to_string();
     let out = run_hook(
         HOOK,
-        &fx.input(),
+        fx.input().as_bytes(),
         &fx.root,
+        &fx.root.join("home"),
         &[("CLAUDE_CONFIG_DIR", &profile_text)],
     );
-    let decision: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let decision: Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(decision["decision"], "block");
     assert!(decision["reason"]
         .as_str()

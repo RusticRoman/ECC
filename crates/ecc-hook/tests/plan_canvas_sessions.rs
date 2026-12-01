@@ -5,7 +5,7 @@ use std::path::Path;
 use ecc_hook::common::js::Json;
 use ecc_hook::hooks::plan_canvas_sessions::build_context;
 use serde_json::{json, Value};
-use support::{run_hook, stderr, stdout, temp_dir};
+use support::{run_hook, temp_dir, Run};
 
 const HOOK: &str = "session-start:plan-canvas-sessions";
 
@@ -18,9 +18,15 @@ fn write_state(state_dir: &Path, sessions: Value) {
     .unwrap();
 }
 
-fn run_with_state_dir(dir: &Path, state_dir: &Path) -> std::process::Output {
+fn run_with_state_dir(dir: &Path, state_dir: &Path) -> Run {
     let state = state_dir.display().to_string();
-    run_hook(HOOK, "{}", dir, &[("ECC_PLAN_CANVAS_STATE_DIR", &state)])
+    run_hook(
+        HOOK,
+        b"{}",
+        dir,
+        &dir.join("home"),
+        &[("ECC_PLAN_CANVAS_STATE_DIR", &state)],
+    )
 }
 
 #[test]
@@ -28,8 +34,8 @@ fn prints_nothing_when_no_state_exists() {
     //! A missing state directory exits 0 with empty stdout.
     let dir = temp_dir("plan-canvas-sessions");
     let out = run_with_state_dir(&dir, &dir.join("missing"));
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "");
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -42,8 +48,8 @@ fn prints_nothing_when_all_sessions_are_ended() {
         json!({"abc123abc123": {"key": "abc123abc123", "file": "/x/plan.md", "status": "ended", "endedBy": "user", "pendingFeedback": []}}),
     );
     let out = run_with_state_dir(&dir, &dir.join("ended"));
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "");
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -61,8 +67,8 @@ fn surfaces_open_sessions_with_resume_guidance() {
         }}),
     );
     let out = run_with_state_dir(&dir, &dir.join("open"));
-    let text = stdout(&out);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = out.stdout;
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert!(text.contains("[PlanCanvas]"));
     assert!(text.contains("/projects/x/.claude/plans/feature.plan.md"));
     assert!(text.contains("2 undelivered feedback items"));
@@ -78,8 +84,8 @@ fn corrupt_state_never_blocks_session_start() {
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join("sessions.json"), "{nope").unwrap();
     let out = run_with_state_dir(&dir, &state);
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "");
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -107,8 +113,14 @@ fn reads_sessions_under_claude_config_dir() {
         json!({"k1": {"file": "/work/plan.md", "status": "open", "pendingFeedback": []}}),
     );
     let profile_text = profile.display().to_string();
-    let out = run_hook(HOOK, "{}", &dir, &[("CLAUDE_CONFIG_DIR", &profile_text)]);
-    assert!(stdout(&out).contains("/work/plan.md"));
+    let out = run_hook(
+        HOOK,
+        b"{}",
+        &dir,
+        &dir.join("home"),
+        &[("CLAUDE_CONFIG_DIR", &profile_text)],
+    );
+    assert!(out.stdout.contains("/work/plan.md"));
 
     let other = temp_dir("plan-canvas-sessions");
     write_state(
@@ -116,9 +128,15 @@ fn reads_sessions_under_claude_config_dir() {
         json!({"k1": {"file": "/work/leaked.md", "status": "open", "pendingFeedback": []}}),
     );
     let empty_profile = other.join("profile/.claude-work").display().to_string();
-    let out = run_hook(HOOK, "{}", &other, &[("CLAUDE_CONFIG_DIR", &empty_profile)]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out).trim(), "");
+    let out = run_hook(
+        HOOK,
+        b"{}",
+        &other,
+        &other.join("home"),
+        &[("CLAUDE_CONFIG_DIR", &empty_profile)],
+    );
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert_eq!(out.stdout.trim(), "");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
 }

@@ -3,10 +3,10 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ecc_hook::hooks::context_gate::{resolve_pct, DEFAULT_EMERGENCY_PCT, DEFAULT_GATE_PCT};
+use ecc_hook::common::context_gate::{resolve_pct, DEFAULT_EMERGENCY_PCT, DEFAULT_GATE_PCT};
 use ecc_hook::Env;
 use serde_json::{json, Value};
-use support::{run_hook, stderr, stdout, temp_dir};
+use support::{run_hook, temp_dir};
 
 const HOOK: &str = "user-prompt:context-gate";
 
@@ -44,9 +44,15 @@ impl Sandbox {
     fn raw(&self, input: &str, env: &[(&str, &str)]) -> String {
         let mut all = vec![("ECC_CONTEXT_GATE_MODE", "enforce")];
         all.extend_from_slice(env);
-        let out = run_hook(HOOK, input, &self.root, &all);
-        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-        stdout(&out)
+        let out = run_hook(
+            HOOK,
+            input.as_bytes(),
+            &self.root,
+            &self.root.join("home"),
+            &all,
+        );
+        assert_eq!(out.status, 0, "{}", out.stderr);
+        out.stdout
     }
 
     fn fire(&self, input: Value, env: &[(&str, &str)]) -> Value {
@@ -111,9 +117,15 @@ fn default_and_off_modes_stay_silent_deep_in_the_band() {
         if let Some(mode) = mode {
             env.push(("ECC_CONTEXT_GATE_MODE", mode));
         }
-        let out = run_hook(HOOK, &input, &sb.root, &env);
-        assert_eq!(out.status.code(), Some(0));
-        assert_eq!(stdout(&out), "");
+        let out = run_hook(
+            HOOK,
+            input.as_bytes(),
+            &sb.root,
+            &sb.root.join("home"),
+            &env,
+        );
+        assert_eq!(out.status, 0);
+        assert_eq!(out.stdout, "");
     }
 }
 

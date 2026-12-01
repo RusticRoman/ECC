@@ -93,3 +93,8 @@ the repo only and runs no tests.
 - 2e (medium): retarget Cursor, Codex, Qoder, Pi, memory-persistence, OpenCode, config-health
   and harness-audit references to `bin/ecc-hook`, then delete the kept JS entry files. Done; OpenCode
   and config-health never ran the entry files.
+- 3c (medium, done): 3a/3b duplicates merged. `common/transcript` (was `transcript_context`)
+  is the one transcript reader and window resolver; `common/context_gate` owns gate mode and pct
+  resolution; `js::positive_safe_int` and `js::is_safe_integer` replace hook-local copies; tests
+  share one `tests/support/mod.rs` (`run_hook(id, stdin, cwd, home, env) -> Run`, `TempDir`,
+  `temp_dir`).

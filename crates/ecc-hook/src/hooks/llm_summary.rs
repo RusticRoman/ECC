@@ -8,12 +8,12 @@ use serde_json::Value;
 
 use crate::common::fs::read_file;
 use crate::common::js::{
-    js_parse_int, js_trim, string_to_number, utf16_len, utf16_prefix, utf16_suffix,
+    is_safe_integer, js_parse_int, js_round, js_trim, positive_safe_int, string_to_number,
+    utf16_len, utf16_prefix, utf16_suffix,
 };
 use crate::common::transcript::{
-    positive_safe_int, read_latest_context_tokens, resolve_context_window,
+    read_latest_context_tokens, resolve_context_window, ContextWindow,
 };
-use crate::hooks::session_common::is_safe_integer;
 use crate::node_fallback::run_command;
 use crate::watchdog;
 use crate::Env;
@@ -124,8 +124,12 @@ pub fn extract_conversation_text(transcript: &Path) -> Option<String> {
 }
 
 pub fn context_remaining_pct(transcript: &Path, env: &Env) -> Option<i64> {
-    let (tokens, model) = read_latest_context_tokens(transcript)?;
-    let (window, inferred) = resolve_context_window(tokens, &model, env);
+    let usage = read_latest_context_tokens(transcript)?;
+    let tokens = usage.tokens;
+    let ContextWindow {
+        window_tokens: window,
+        inferred,
+    } = resolve_context_window(tokens, &usage.model, env);
     let native = positive_safe_int(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW");
     let budget = match (inferred, native) {
         (true, Some(n)) => n,
@@ -136,7 +140,7 @@ pub fn context_remaining_pct(transcript: &Path, env: &Env) -> Option<i64> {
     if !is_safe_integer(budget) || budget <= 0.0 {
         return None;
     }
-    Some(((1.0 - tokens / budget) * 100.0 + 0.5).floor() as i64)
+    Some(js_round((1.0 - tokens / budget) * 100.0) as i64)
 }
 
 pub fn llm_timeout_ms(deadline: Option<&str>, now: u64) -> Result<u64, &'static str> {

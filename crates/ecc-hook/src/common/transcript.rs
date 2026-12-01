@@ -3,31 +3,79 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use serde_json::Value;
-
-use crate::common::js::{js_number, js_trim, string_to_number};
-use crate::hooks::session_common::is_safe_integer;
+use crate::common::js::{js_number, js_parse_int, js_round, js_trim, positive_safe_int, Json};
 use crate::Env;
 
-const TAIL_BYTES: u64 = 256 * 1024;
-const STANDARD_CONTEXT_WINDOW_TOKENS: f64 = 200_000.0;
-const LARGE_CONTEXT_WINDOW_TOKENS: f64 = 1_000_000.0;
-const KNOWN_LARGE_MODEL_FAMILIES: [&str; 3] =
+pub const DEFAULT_TRANSCRIPT_TAIL_BYTES: u64 = 256 * 1024;
+pub const STANDARD_CONTEXT_WINDOW_TOKENS: f64 = 200_000.0;
+pub const LARGE_CONTEXT_WINDOW_TOKENS: f64 = 1_000_000.0;
+const DEFAULT_CONTEXT_THRESHOLD_STANDARD: f64 = 160_000.0;
+const DEFAULT_CONTEXT_THRESHOLD_LARGE: f64 = 250_000.0;
+const DEFAULT_CONTEXT_INTERVAL_TOKENS: i64 = 60_000;
+const MAX_TOKEN_SETTING: i64 = 10_000_000;
+const LARGE_WINDOW_MODEL_MARKER: &str = "[1m]";
+const KNOWN_LARGE_WINDOW_FAMILIES: [&str; 3] =
     ["claude-opus-5", "claude-fable-5", "claude-mythos-5"];
 
-fn usage_tokens(record: &Value) -> f64 {
-    let Some(usage @ Value::Object(_)) = record.get("message").and_then(|m| m.get("usage")) else {
+pub struct ContextUsage {
+    pub tokens: f64,
+    pub model: String,
+}
+
+pub struct ContextWindow {
+    pub window_tokens: f64,
+    pub inferred: bool,
+}
+
+pub struct FileTail {
+    pub text: String,
+    pub truncated: bool,
+    pub byte_length: u64,
+}
+
+pub fn read_file_tail(path: &Path, tail_bytes: u64) -> Option<FileTail> {
+    let mut file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let size = file.metadata().ok()?.len();
+    let start = size.saturating_sub(tail_bytes);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut buffer = Vec::with_capacity(usize::try_from(size - start).unwrap_or(0));
+    file.take(size - start).read_to_end(&mut buffer).ok()?;
+    Some(FileTail {
+        text: String::from_utf8_lossy(&buffer).into_owned(),
+        truncated: start > 0,
+        byte_length: buffer.len() as u64,
+    })
+}
+
+fn is_known_family_match(model: &str, family: &str) -> bool {
+    let Some(start) = model.find(family) else {
+        return false;
+    };
+    let rest = &model.as_bytes()[start + family.len()..];
+    let alnum_next = rest.first().is_some_and(u8::is_ascii_alphanumeric);
+    let dash_letter =
+        rest.first() == Some(&b'-') && rest.get(1).is_some_and(u8::is_ascii_alphabetic);
+    !alnum_next && !dash_letter
+}
+
+fn finite_field(usage: &Json, key: &str) -> f64 {
+    match usage.get(key).and_then(Json::as_num) {
+        Some(n) if n.is_finite() => n,
+        _ => 0.0,
+    }
+}
+
+fn extract_usage_tokens(record: &Json) -> f64 {
+    let Some(usage @ Json::Obj(_)) = record.get("message").and_then(|m| m.get("usage")) else {
         return 0.0;
     };
-    let total: f64 = [
-        "input_tokens",
-        "cache_read_input_tokens",
-        "cache_creation_input_tokens",
-    ]
-    .iter()
-    .filter_map(|k| usage.get(*k).and_then(Value::as_f64))
-    .filter(|v| v.is_finite())
-    .sum();
+    let total = finite_field(usage, "input_tokens")
+        + finite_field(usage, "cache_read_input_tokens")
+        + finite_field(usage, "cache_creation_input_tokens");
     if total > 0.0 {
         total
     } else {
@@ -35,88 +83,118 @@ fn usage_tokens(record: &Value) -> f64 {
     }
 }
 
-pub fn read_latest_context_tokens(transcript: &Path) -> Option<(f64, String)> {
-    let mut file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(transcript)
-        .ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() {
+pub fn read_latest_context_tokens(transcript_path: &Path) -> Option<ContextUsage> {
+    if transcript_path.as_os_str().is_empty() {
         return None;
     }
-    let size = meta.len();
-    let read_len = size.min(TAIL_BYTES + 1);
-    file.seek(SeekFrom::Start(size - read_len)).ok()?;
-    let mut buffer = Vec::with_capacity(read_len as usize);
-    file.take(read_len).read_to_end(&mut buffer).ok()?;
-    let text = String::from_utf8_lossy(&buffer);
-    let lines: Vec<&str> = text.split('\n').collect();
-    let first = usize::from(size > TAIL_BYTES || buffer.len() as u64 > TAIL_BYTES);
-    for line in lines.iter().skip(first).rev() {
+    let tail_bytes = DEFAULT_TRANSCRIPT_TAIL_BYTES;
+    let tail = read_file_tail(transcript_path, tail_bytes + 1)?;
+    let lines: Vec<&str> = tail.text.split('\n').collect();
+    let first_line = usize::from(tail.truncated || tail.byte_length > tail_bytes);
+    for line in lines.iter().skip(first_line).rev() {
         let line = js_trim(line);
         if line.is_empty() {
             continue;
         }
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
+        let Some(record) = Json::parse(line) else {
             continue;
         };
-        let tokens = usage_tokens(&record);
+        let tokens = extract_usage_tokens(&record);
         if tokens > 0.0 {
             let model = record
                 .get("message")
                 .and_then(|m| m.get("model"))
-                .and_then(Value::as_str)
+                .and_then(Json::as_str)
                 .unwrap_or("")
                 .to_string();
-            return Some((tokens, model));
+            return Some(ContextUsage { tokens, model });
         }
     }
     None
 }
 
-fn known_family_match(model: &str, family: &str) -> bool {
-    let Some(start) = model.find(family) else {
-        return false;
-    };
-    let rest = &model[start + family.len()..];
-    let mut chars = rest.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphanumeric() => false,
-        Some('-') => !chars.next().is_some_and(|c| c.is_ascii_alphabetic()),
-        _ => true,
+pub fn resolve_context_window(tokens: f64, model: &str, env: &Env) -> ContextWindow {
+    if let Some(window_tokens) = positive_safe_int(env, "ECC_CONTEXT_WINDOW_TOKENS") {
+        return ContextWindow {
+            window_tokens,
+            inferred: false,
+        };
     }
-}
-
-pub fn positive_safe_int(env: &Env, key: &str) -> Option<f64> {
-    let value = string_to_number(env.get(key).map_or("", String::as_str));
-    (is_safe_integer(value) && value > 0.0).then_some(value)
-}
-
-pub fn resolve_context_window(tokens: f64, model: &str, env: &Env) -> (f64, bool) {
-    if let Some(window) = positive_safe_int(env, "ECC_CONTEXT_WINDOW_TOKENS") {
-        return (window, false);
-    }
-    if model.contains("[1m]")
-        || KNOWN_LARGE_MODEL_FAMILIES
+    if model.contains(LARGE_WINDOW_MODEL_MARKER)
+        || KNOWN_LARGE_WINDOW_FAMILIES
             .iter()
-            .any(|family| known_family_match(model, family))
+            .any(|family| is_known_family_match(model, family))
     {
-        return (LARGE_CONTEXT_WINDOW_TOKENS, false);
+        return ContextWindow {
+            window_tokens: LARGE_CONTEXT_WINDOW_TOKENS,
+            inferred: false,
+        };
     }
     if tokens.is_finite() && tokens > STANDARD_CONTEXT_WINDOW_TOKENS {
-        return (LARGE_CONTEXT_WINDOW_TOKENS, true);
+        return ContextWindow {
+            window_tokens: LARGE_CONTEXT_WINDOW_TOKENS,
+            inferred: true,
+        };
     }
-    if let Some(window) = positive_safe_int(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") {
-        return (window, false);
+    if let Some(window_tokens) = positive_safe_int(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") {
+        return ContextWindow {
+            window_tokens,
+            inferred: false,
+        };
     }
-    (STANDARD_CONTEXT_WINDOW_TOKENS, true)
+    ContextWindow {
+        window_tokens: STANDARD_CONTEXT_WINDOW_TOKENS,
+        inferred: true,
+    }
 }
 
-pub fn format_window_label(window: f64) -> String {
-    if window >= LARGE_CONTEXT_WINDOW_TOKENS {
+pub fn resolve_context_threshold(env: &Env, window_tokens: f64) -> f64 {
+    if let Some(raw) = env
+        .get("COMPACT_CONTEXT_THRESHOLD")
+        .filter(|v| !v.is_empty())
+    {
+        match js_parse_int(raw) {
+            Some(0) => return 0.0,
+            Some(n) if n > 0 && n <= MAX_TOKEN_SETTING => return n as f64,
+            _ => {}
+        }
+    }
+    let default = if window_tokens >= LARGE_CONTEXT_WINDOW_TOKENS {
+        DEFAULT_CONTEXT_THRESHOLD_LARGE
+    } else {
+        DEFAULT_CONTEXT_THRESHOLD_STANDARD
+    };
+    let Some(native_budget) = positive_safe_int(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") else {
+        return default;
+    };
+    let native = (native_budget
+        * (DEFAULT_CONTEXT_THRESHOLD_STANDARD / STANDARD_CONTEXT_WINDOW_TOKENS))
+        .floor()
+        .max(1.0);
+    default.min(native)
+}
+
+pub fn resolve_context_interval(env: &Env) -> i64 {
+    match env
+        .get("COMPACT_CONTEXT_INTERVAL")
+        .and_then(|v| js_parse_int(v))
+    {
+        Some(n) if n > 0 && n <= MAX_TOKEN_SETTING => n,
+        _ => DEFAULT_CONTEXT_INTERVAL_TOKENS,
+    }
+}
+
+pub fn compute_context_bucket(tokens: f64, threshold: f64, interval: i64) -> i64 {
+    if !tokens.is_finite() || threshold <= 0.0 || tokens < threshold {
+        return -1;
+    }
+    ((tokens - threshold) / interval as f64).floor() as i64
+}
+
+pub fn format_window_label(window_tokens: f64) -> String {
+    if window_tokens >= LARGE_CONTEXT_WINDOW_TOKENS {
         "1M".to_string()
     } else {
-        format!("{}k", js_number((window / 1000.0 + 0.5).floor()))
+        format!("{}k", js_number(js_round(window_tokens / 1000.0)))
     }
 }

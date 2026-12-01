@@ -36,8 +36,14 @@ fn records(dir: &Path) -> Vec<Value> {
 
 fn record_for(overrides: Value) -> Option<Value> {
     let dir = temp_dir("skill-runs");
-    let out = run_hook(HOOK, &payload(overrides), &dir, &[]);
-    assert_eq!(out.status.code(), Some(0));
+    let out = run_hook(
+        HOOK,
+        payload(overrides).as_bytes(),
+        &dir,
+        &dir.join("home"),
+        &[],
+    );
+    assert_eq!(out.status, 0);
     assert!(out.stdout.is_empty());
     let found = records(&dir);
     let _ = std::fs::remove_dir_all(&dir);
@@ -138,8 +144,8 @@ fn accepts_both_harness_spellings_of_the_skill_tool() {
     }
     for raw in ["not json", ""] {
         let dir = temp_dir("skill-runs");
-        let out = run_hook(HOOK, raw, &dir, &[]);
-        assert_eq!(out.status.code(), Some(0));
+        let out = run_hook(HOOK, raw.as_bytes(), &dir, &dir.join("home"), &[]);
+        assert_eq!(out.status, 0);
         assert!(records(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -150,11 +156,23 @@ fn writes_the_sink_owner_only_and_retightens_it() {
     //! The run history is created 0600 and an existing world-readable file is tightened to 0600.
     let dir = temp_dir("skill-runs");
     let file = runs_file(&dir);
-    run_hook(HOOK, &payload(json!({})), &dir, &[]);
+    run_hook(
+        HOOK,
+        payload(json!({})).as_bytes(),
+        &dir,
+        &dir.join("home"),
+        &[],
+    );
     let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-    run_hook(HOOK, &payload(json!({})), &dir, &[]);
+    run_hook(
+        HOOK,
+        payload(json!({})).as_bytes(),
+        &dir,
+        &dir.join("home"),
+        &[],
+    );
     let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     assert_eq!(records(&dir).len(), 2);
@@ -171,7 +189,13 @@ fn the_sink_is_bounded_by_the_retention_cap() {
         .map(|i| format!("{}\n", json!({"skill_id": format!("skill-{i}")})))
         .collect();
     std::fs::write(&file, seeded).unwrap();
-    run_hook(HOOK, &payload(json!({})), &dir, &[]);
+    run_hook(
+        HOOK,
+        payload(json!({})).as_bytes(),
+        &dir,
+        &dir.join("home"),
+        &[],
+    );
     let found = records(&dir);
     assert_eq!(found.len(), 5000);
     assert_eq!(found[0]["skill_id"], "skill-1");

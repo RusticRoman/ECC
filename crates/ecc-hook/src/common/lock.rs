@@ -5,9 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::common::fs::ensure_dir;
-use crate::common::js::{random_hex, Json};
+use crate::common::js::{is_safe_integer, random_hex, Json};
 use crate::common::time::{iso_now, mtime_ms, now_ms};
-use crate::hooks::session_common::is_safe_integer;
 
 const INVALID_LOCK_STALE_MS: f64 = 5.0 * 60.0 * 1000.0;
 

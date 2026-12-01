@@ -1,4 +1,3 @@
-#[path = "support/native.rs"]
 mod support;
 
 use serde_json::json;

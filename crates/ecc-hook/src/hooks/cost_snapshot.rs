@@ -4,7 +4,7 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::common::fs::{node_tmpdir, read_text_lossy};
-use crate::common::js::{js_number, random_hex, sha256_hex, JsError, Json};
+use crate::common::js::{is_safe_integer, js_number, random_hex, sha256_hex, JsError, Json};
 use crate::common::time::{date_parse, mtime_ms, now_ms};
 use crate::output::write_stderr;
 use crate::root;
@@ -21,7 +21,6 @@ const PRUNE_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 const SNAPSHOT_MAX_AGE_MS: f64 = 30.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 const MAX_SNAPSHOTS: usize = 512;
 const WARNING_CACHE_PREFIX: &str = "ecc-cost-snapshot-warnings-";
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 type Fingerprint = [String; 3];
 
@@ -180,7 +179,7 @@ fn valid_base(snapshot: &Json, file: &File, stat: &Stat, session_id: &str) -> Op
         return None;
     }
     let offset = source.get("offset_bytes").and_then(Json::as_num)?;
-    if offset.fract() != 0.0 || !(0.0..=MAX_SAFE_INTEGER).contains(&offset) {
+    if !is_safe_integer(offset) || offset < 0.0 {
         return None;
     }
     if offset > stat.size as f64 {

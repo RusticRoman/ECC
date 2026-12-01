@@ -8,4 +8,3 @@ pub mod project;
 pub mod session;
 pub mod time;
 pub mod transcript;
-pub mod transcript_context;

@@ -25,17 +25,56 @@ pub fn temp_dir(tag: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
-pub fn run_hook(hook_id: &str, stdin: &str, cwd: &Path, env: &[(&str, &str)]) -> Output {
+pub struct TempDir(pub PathBuf);
+
+impl TempDir {
+    pub fn new(tag: &str) -> TempDir {
+        TempDir(temp_dir(tag))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub struct Run {
+    pub status: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl From<Output> for Run {
+    fn from(output: Output) -> Run {
+        Run {
+            status: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+pub fn run_hook(
+    hook_id: &str,
+    input: &[u8],
+    cwd: &Path,
+    home: &Path,
+    extra: &[(&str, &str)],
+) -> Run {
     let root = repo_root();
-    let home = cwd.join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(home).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_ecc-hook"));
     command
         .arg(hook_id)
         .current_dir(cwd)
         .env_clear()
         .env("PATH", std::env::var("PATH").unwrap_or_default())
-        .env("HOME", &home)
+        .env("HOME", home)
         .env("CLAUDE_PLUGIN_ROOT", &root)
         .env("ECC_PLUGIN_ROOT", &root)
         .env("ECC_HOOK_PROFILE", "standard")
@@ -43,24 +82,26 @@ pub fn run_hook(hook_id: &str, stdin: &str, cwd: &Path, env: &[(&str, &str)]) ->
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for (key, value) in env {
+    for (key, value) in extra {
         command.env(key, value);
     }
     let mut child = command.spawn().unwrap();
-    let mut pipe = child.stdin.take().unwrap();
-    let payload = stdin.as_bytes().to_vec();
+    let mut stdin = child.stdin.take().unwrap();
+    let payload = input.to_vec();
     let writer = std::thread::spawn(move || {
-        let _ = pipe.write_all(&payload);
+        let _ = stdin.write_all(&payload);
     });
     let output = child.wait_with_output().unwrap();
     writer.join().unwrap();
-    output
+    output.into()
 }
 
-pub fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-pub fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
+pub fn additional_context(stdout: &str) -> String {
+    let value: serde_json::Value = serde_json::from_str(stdout.trim())
+        .unwrap_or_else(|e| panic!("stdout is not JSON ({e}): {stdout}"));
+    assert_eq!(value["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    value["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
 }

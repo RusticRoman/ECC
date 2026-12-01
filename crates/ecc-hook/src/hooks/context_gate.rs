@@ -6,18 +6,18 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::common::js::{js_number, js_trim, sha256_hex, string_to_number, utf16_prefix, Json};
+use crate::common::context_gate::{
+    resolve_gate_mode, resolve_gate_pct, resolve_pct, DEFAULT_EMERGENCY_PCT,
+};
+use crate::common::js::{js_number, js_trim, sha256_hex, utf16_prefix, Json};
 use crate::common::session::sanitize_session_id;
 use crate::common::transcript::{
-    format_window_label, read_latest_context_tokens, resolve_context_window,
+    format_window_label, read_latest_context_tokens, resolve_context_window, ContextWindow,
 };
 use crate::hooks::session_common::sessions_dir;
-use crate::output::write_stderr;
 use crate::root;
 use crate::{Env, HookCtx, HookResult};
 
-pub const DEFAULT_GATE_PCT: u32 = 90;
-pub const DEFAULT_EMERGENCY_PCT: u32 = 96;
 const MAX_CHECKPOINT_CANDIDATES: u32 = 50;
 const DASH: &str = "\u{2014}";
 
@@ -38,49 +38,6 @@ struct Reading {
     window: f64,
     inferred: bool,
     emergency: bool,
-}
-
-fn gate_mode(env: &Env) -> String {
-    let Some(raw) = env.get("ECC_CONTEXT_GATE_MODE") else {
-        return "advisory".to_string();
-    };
-    let mode = js_trim(raw).to_lowercase();
-    match mode.as_str() {
-        "" => "advisory".to_string(),
-        "advisory" | "enforce" | "off" => mode,
-        _ => {
-            write_stderr(&format!(
-                "[context-gate] ignoring invalid ECC_CONTEXT_GATE_MODE=\"{raw}\" (expected advisory, enforce, or off); using default advisory.\n"
-            ));
-            "advisory".to_string()
-        }
-    }
-}
-
-pub fn resolve_pct(env: &Env, name: &str, fallback: u32) -> u32 {
-    let Some(raw) = env.get(name).filter(|v| !v.is_empty()) else {
-        return fallback;
-    };
-    let text = js_trim(raw);
-    if text.is_empty() {
-        return fallback;
-    }
-    let whole = text == "0"
-        || (text.starts_with(|c: char| ('1'..='9').contains(&c))
-            && text.bytes().all(|b| b.is_ascii_digit()));
-    if whole {
-        let parsed = string_to_number(text);
-        if parsed == 0.0 {
-            return 0;
-        }
-        if (1.0..=100.0).contains(&parsed) {
-            return parsed as u32;
-        }
-    }
-    write_stderr(&format!(
-        "[context-gate] ignoring invalid {name}=\"{raw}\" (expected a whole integer 0-100); using default {fallback}.\n"
-    ));
-    fallback
 }
 
 fn en_us(n: f64) -> String {
@@ -309,10 +266,10 @@ fn output(system_message: String, context: String) -> HookResult {
 
 pub fn run(ctx: &HookCtx) -> HookResult {
     let env = ctx.env;
-    if gate_mode(env) != "enforce" {
+    if resolve_gate_mode(env) != "enforce" {
         return HookResult::Empty;
     }
-    let gate = resolve_pct(env, "ECC_CONTEXT_GATE_PCT", DEFAULT_GATE_PCT);
+    let gate = resolve_gate_pct(env);
     if gate == 0 {
         return HookResult::Empty;
     }
@@ -326,15 +283,18 @@ pub fn run(ctx: &HookCtx) -> HookResult {
             _ => return HookResult::Empty,
         }
     };
-    let Some((tokens, model)) = input
+    let Some(usage) = input
         .get("transcript_path")
         .and_then(Json::as_str)
-        .filter(|path| !path.is_empty())
         .and_then(|path| read_latest_context_tokens(Path::new(path)))
     else {
         return HookResult::Empty;
     };
-    let (window, inferred) = resolve_context_window(tokens, &model, env);
+    let tokens = usage.tokens;
+    let ContextWindow {
+        window_tokens: window,
+        inferred,
+    } = resolve_context_window(tokens, &usage.model, env);
     let pct = (tokens / window * 100.0).floor();
     if pct < f64::from(gate) {
         return HookResult::Empty;

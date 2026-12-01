@@ -1,8 +1,9 @@
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Mutex;
 
 use crate::common::js::js_trim;
-use crate::common::transcript_context::{read_latest_context_tokens, resolve_context_window};
+use crate::common::transcript::{read_latest_context_tokens, resolve_context_window};
 use crate::flags::is_hook_enabled;
 use crate::output::write_stderr;
 use crate::Env;
@@ -93,7 +94,7 @@ pub fn is_gate_active(tokens: f64, window_tokens: f64, env: &Env) -> bool {
 }
 
 pub fn gate_owns_transcript(transcript_path: &str, env: &Env) -> bool {
-    let Some(usage) = read_latest_context_tokens(transcript_path) else {
+    let Some(usage) = read_latest_context_tokens(Path::new(transcript_path)) else {
         return false;
     };
     let window = resolve_context_window(usage.tokens, &usage.model, env);

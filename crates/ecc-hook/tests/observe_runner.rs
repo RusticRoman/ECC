@@ -3,7 +3,7 @@ mod support;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use support::{run_hook, stderr, stdout, temp_dir};
+use support::{run_hook, temp_dir};
 
 const HOOK: &str = "pre:observe:continuous-learning";
 
@@ -31,16 +31,17 @@ fn invokes_observe_script_with_phase_stdin_and_plugin_root() {
     let text = root_env(&root);
     let out = run_hook(
         HOOK,
-        "payload",
+        b"payload",
         &root,
+        &root.join("home"),
         &[
             ("CLAUDE_PLUGIN_ROOT", &text),
             ("ECC_PLUGIN_ROOT", &text),
             ("BASH", "/bin/sh"),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out), format!("phase=pre input=payload root={text}"));
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, format!("phase=pre input=payload root={text}"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -51,8 +52,9 @@ fn fails_open_when_no_shell_runtime_is_available() {
     let text = root_env(&root);
     let out = run_hook(
         HOOK,
-        "payload",
+        b"payload",
         &root,
+        &root.join("home"),
         &[
             ("CLAUDE_PLUGIN_ROOT", &text),
             ("ECC_PLUGIN_ROOT", &text),
@@ -60,9 +62,9 @@ fn fails_open_when_no_shell_runtime_is_available() {
             ("PATH", ""),
         ],
     );
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "");
-    assert!(stderr(&out).contains("shell runtime unavailable"));
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "");
+    assert!(out.stderr.contains("shell runtime unavailable"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -73,13 +75,14 @@ fn reports_a_missing_observe_script() {
     let text = root_env(&root);
     let out = run_hook(
         HOOK,
-        "payload",
+        b"payload",
         &root,
+        &root.join("home"),
         &[("CLAUDE_PLUGIN_ROOT", &text), ("ECC_PLUGIN_ROOT", &text)],
     );
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "");
-    assert!(stderr(&out).contains(&format!(
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "");
+    assert!(out.stderr.contains(&format!(
         "[Hook] observe script not found: {text}/skills/continuous-learning-v2/hooks/observe.sh"
     )));
     let _ = std::fs::remove_dir_all(&root);
