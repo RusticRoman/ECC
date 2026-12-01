@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
-use crate::common::env::{env_is, ON};
+use crate::common::env::{var_is, ON};
+use crate::common::fs::normalize_for_match;
 use crate::common::js::{
     is_js_space, js_trim, utf16_len, utf16_prefix, JsError, Json, JS_SPACE_CLASS,
 };
@@ -545,10 +546,6 @@ fn is_rule_file_name(name: &str) -> bool {
         && !name[8..name.len() - 9].contains(['/', '\\'])
 }
 
-fn normalize_tracked_path(value: &str) -> String {
-    value.replace('\\', "/").to_lowercase()
-}
-
 pub struct Loaded {
     pub rules: Vec<Rule>,
     pub diagnostics: Vec<String>,
@@ -595,7 +592,7 @@ pub fn load_rules(project_root: &Path, excluded: &HashSet<String>) -> Loaded {
     let total = candidates.len();
     let eligible: Vec<(String, PathBuf)> = candidates
         .into_iter()
-        .filter(|(name, _)| !excluded.contains(&normalize_tracked_path(&format!(".claude/{name}"))))
+        .filter(|(name, _)| !excluded.contains(&normalize_for_match(&format!(".claude/{name}"))))
         .collect();
     let mut loaded = empty();
     if eligible.len() != total {
@@ -650,16 +647,22 @@ fn list_tracked_rule_files(project_root: &Path, env: &Env) -> Option<HashSet<Str
         String::from_utf8_lossy(&outcome.stdout)
             .split('\0')
             .filter(|p| !p.is_empty())
-            .map(normalize_tracked_path)
+            .map(normalize_for_match)
             .collect(),
     )
 }
 
+fn has_rule_candidates(project_root: &Path) -> bool {
+    match fs::read_dir(root::resolve(&root::cwd(), project_root).join(".claude")) {
+        Ok(entries) => entries
+            .filter_map(Result::ok)
+            .any(|entry| is_rule_file_name(&entry.file_name().to_string_lossy())),
+        Err(e) => e.raw_os_error() != Some(libc::ENOENT),
+    }
+}
+
 pub fn load_trusted_rules(project_root: &Path, env: &Env) -> Loaded {
-    if env_is(
-        env.get("ECC_HOOKIFY_ALLOW_TRACKED").map(String::as_str),
-        &ON,
-    ) {
+    if var_is(env, "ECC_HOOKIFY_ALLOW_TRACKED", &ON) || !has_rule_candidates(project_root) {
         return load_rules(project_root, &HashSet::new());
     }
     match list_tracked_rule_files(project_root, env) {
@@ -668,7 +671,7 @@ pub fn load_trusted_rules(project_root: &Path, env: &Env) -> Loaded {
     }
 }
 
-fn resolve_project_root(cwd: &Path, env: &Env) -> PathBuf {
+fn hookify_project_root(cwd: &Path, env: &Env) -> PathBuf {
     let configured = js_trim(env.get("CLAUDE_PROJECT_DIR").map_or("", String::as_str));
     let target = if configured.is_empty() {
         cwd
@@ -771,13 +774,13 @@ fn file_values(view: &View, limit: usize) -> Vec<String> {
     values
 }
 
-fn non_empty(values: impl IntoIterator<Item = String>) -> Vec<String> {
+fn drop_empty(values: impl IntoIterator<Item = String>) -> Vec<String> {
     values.into_iter().filter(|v| !v.is_empty()).collect()
 }
 
 fn simple_values(event: &str, view: &View, alias: &str, limit: usize) -> Vec<String> {
     if event == "all" {
-        let mut values = non_empty(
+        let mut values = drop_empty(
             [
                 view.get("prompt"),
                 view.get("user_prompt"),
@@ -789,7 +792,7 @@ fn simple_values(event: &str, view: &View, alias: &str, limit: usize) -> Vec<Str
             .map(bounded),
         );
         values.extend(file_values(view, limit));
-        values.extend(non_empty([bounded(view.get("tool_response"))]));
+        values.extend(drop_empty([bounded(view.get("tool_response"))]));
         if values.is_empty() {
             values.push(String::new());
         }
@@ -797,14 +800,14 @@ fn simple_values(event: &str, view: &View, alias: &str, limit: usize) -> Vec<Str
         return values;
     }
     match alias {
-        "bash" => non_empty([bounded(view.tool_get("command"))]),
+        "bash" => drop_empty([bounded(view.tool_get("command"))]),
         "file" => file_values(view, limit),
         "prompt" => {
             let prompt = view.get("prompt").filter(|p| p.truthy());
-            non_empty([bounded(prompt.or_else(|| view.get("user_prompt")))])
+            drop_empty([bounded(prompt.or_else(|| view.get("user_prompt")))])
         }
         "stop" => {
-            let values = non_empty([
+            let values = drop_empty([
                 bounded(view.get("last_assistant_message")),
                 bounded(view.get("reason")),
             ]);
@@ -826,7 +829,7 @@ fn present(value: Option<&Json>) -> Option<String> {
 
 fn field_value(field: &str, view: &View) -> Option<String> {
     let edit_field = |key: &str| -> Vec<String> {
-        non_empty(view.edits().into_iter().map(|edit| bounded(edit.get(key))))
+        drop_empty(view.edits().into_iter().map(|edit| bounded(edit.get(key))))
     };
     let joined = |direct: &[&str], edit_keys: &[&str]| -> Option<String> {
         let mut parts: Vec<String> = direct
@@ -1080,7 +1083,7 @@ pub fn evaluate(raw: &str, options: &Options) -> Outcome {
         stdout: raw.to_string(),
         stderr,
     };
-    let project_root = resolve_project_root(&options.cwd, options.env);
+    let project_root = hookify_project_root(&options.cwd, options.env);
     if options.truncated {
         return handle_truncated(raw, &project_root, options);
     }

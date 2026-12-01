@@ -363,6 +363,13 @@ function runTests() {
         'hooks',
         'before-shell-execution.js'
       );
+      const nativeHook = path.join(__dirname, '..', '..', 'target', 'release', 'ecc-hook');
+      const hasNativeHook = fs.existsSync(nativeHook);
+      if (hasNativeHook) {
+        fs.mkdirSync(path.join(projectDir, '.cursor', 'target', 'release'), { recursive: true });
+        fs.copyFileSync(nativeHook, path.join(projectDir, '.cursor', 'target', 'release', 'ecc-hook'));
+        fs.chmodSync(path.join(projectDir, '.cursor', 'target', 'release', 'ecc-hook'), 0o755);
+      }
       const blocked = spawnSync(process.execPath, [installedShellDispatcher], {
         cwd: projectDir,
         env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir },
@@ -372,10 +379,10 @@ function runTests() {
       });
       assert.strictEqual(
         blocked.status,
-        2,
-        `Installed Cursor dispatcher should preserve blocking exit codes: ${blocked.stderr}`
+        hasNativeHook ? 2 : 0,
+        `Installed Cursor dispatcher should preserve blocking exit codes and fail open without the native binary: ${blocked.stderr}`
       );
-      assert.match(blocked.stderr, /BLOCKED/);
+      if (hasNativeHook) assert.match(blocked.stderr, /BLOCKED/);
       assert.ok(mcpConfig.mcpServers['chrome-devtools'], 'Should install shared MCP servers into Cursor');
 
       const statePath = path.join(projectDir, '.cursor', 'ecc-install-state.json');

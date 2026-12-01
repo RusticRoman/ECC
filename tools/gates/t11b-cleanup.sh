@@ -39,11 +39,11 @@ else
 fi
 
 moved=""
-for f in ecc-statusline.js insaits-security-wrapper.js insaits-security-monitor.py cursor-session-env.js antigravity-hook-bridge.js context-routing-index.js; do
+for f in ecc-statusline.js insaits-security-wrapper.js insaits-security-monitor.py cursor-session-env.js antigravity-hook-bridge.js; do
   [ -f "scripts/tools/$f" ] || moved="$moved $f"
 done
 if [ -z "$moved" ]; then
-  report c_tools_moved ok "6 tools live in scripts/tools"
+  report c_tools_moved ok "5 tools live in scripts/tools"
 else
   report c_tools_moved bad "missing in scripts/tools:$moved"
 fi

@@ -291,3 +291,13 @@ fn hook_follows_manager_specific_option_arity() {
     ]);
     blocks(&["pnpm dev", "yarn dev", "bun dev", "npm run dev:ssr"]);
 }
+
+#[test]
+fn nested_substitutions_stay_bounded() {
+    //! Deep or unclosed `$(` nesting finishes fast, and a dev server a few levels down still blocks.
+    let started = std::time::Instant::now();
+    assert!(!is_dev_server_command(&"$(".repeat(20_000)));
+    assert!(!is_dev_server_command(&"$(echo ".repeat(5_000)));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    blocks(&["echo $(echo $(echo `npm run dev`))"]);
+}

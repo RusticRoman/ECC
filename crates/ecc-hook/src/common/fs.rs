@@ -46,6 +46,10 @@ pub fn relative(from: &Path, to: &Path) -> String {
     parts.join("/")
 }
 
+pub fn normalize_for_match(value: &str) -> String {
+    value.replace('\\', "/").to_lowercase()
+}
+
 pub fn last_segment(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or("")
 }

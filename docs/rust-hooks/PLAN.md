@@ -167,6 +167,33 @@ and their tests. The GateGuard dev scripts and docker arms now run the native bi
 `off` and `gate` arms remain.
 
 Moved to `scripts/tools` (not hooks): `ecc-statusline.js`, `insaits-security-wrapper.js`,
-`insaits-security-monitor.py`, `cursor-session-env.js`, `antigravity-hook-bridge.js`,
-`context-routing-index.js`. `hook-input.js` moved to `scripts/lib`. `scripts/hooks` no longer
+`insaits-security-monitor.py`, `cursor-session-env.js`, `antigravity-hook-bridge.js`.
+`context-routing-index.js` is deleted (no caller). `hook-input.js` moved to `scripts/lib`. `scripts/hooks` no longer
 exists. Gate: `tools/gates/t11b-cleanup.sh`.
+
+## Final run
+
+Run 3 on `rust-hooks` (2026-12-01): workspace nextest 1749 passed, 1 skipped; all 25 gates and
+`rust-hooks-score.sh` pass (`node_routed=0 native_routed=35 js_sub_hooks=0 js_hook_lines=0`);
+Node suite 8013 of 8014 pass. The one Node failure, `hooks/detect-project-cache.test.js` ("an
+explicit parent project still wins after the current directory becomes a nested repository"),
+also fails on `main`. Workspace clippy fails only in `ecc2`, with the same errors as `main`.
+
+Final-run fixes: one lifecycle deadline set before the watchdog, a 16 MiB child capture cap, a
+silent panic hook (a panic in `pre:bash:dispatcher` exits 2, others exit 0), bounded nested
+command substitutions, `ECC_PLUGIN_ROOT` as a plugin root fallback, a bounded lock file read,
+hookify skips the git tracking check when no rule files exist, shared `is_line_terminator`,
+`normalize_for_match`, `split_lines` and `JS_DOT` helpers, and removal of the dead
+`scripts/lib/shell-split.js` and `shell-substitution.js`. Gate fix: `t11a` no longer matches
+`quality-gate.json` as `quality-gate.js`.
+
+Known differences from the JS hooks:
+
+- The lifecycle watchdog exits 0 on timeout where JS exited 1.
+- The truncated pre-bash message text differs.
+- A missing `target/release/ecc-hook` fails open in every harness, so blocking guards are off
+  until the binary is built (open decision `rust-hooks-ship-binary`).
+- Dev-server detection fails open past its expansion budget; the GateGuard destructive scan fails
+  closed.
+- `scans_many_sibling_executable_containers_within_the_hook_time_budget` takes about 21 s in a
+  debug build (0.3 s release) against a 40 s budget, so it can fail under heavy machine load.

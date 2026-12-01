@@ -6,7 +6,8 @@ use regex::Regex;
 use crate::common::fs::posix_basename;
 use crate::common::js::{is_js_space, JS_SPACE_CLASS};
 use crate::common::shell::{
-    extract_command_substitutions, extract_subshell_groups, split_shell_segments, DQ_ESCAPABLE,
+    expansion_budget, extract_subshell_groups, outer_command_substitutions, split_shell_segments,
+    DQ_ESCAPABLE,
 };
 use crate::common::shell_scan::is_identifier;
 
@@ -400,6 +401,7 @@ pub fn collect_check_segments(cmd: &str) -> Vec<String> {
     queue.push(cmd.to_string());
     queue.extend(segments.iter().cloned());
     let mut seen: HashSet<String> = HashSet::new();
+    let mut budget = expansion_budget(cmd);
     let mut head = 0;
     while head < queue.len() {
         let current = std::mem::take(&mut queue[head]);
@@ -407,7 +409,11 @@ pub fn collect_check_segments(cmd: &str) -> Vec<String> {
         if !seen.insert(current.clone()) {
             continue;
         }
-        let mut bodies = extract_command_substitutions(&current, false);
+        let Some(left) = budget.checked_sub(current.len()) else {
+            break;
+        };
+        budget = left;
+        let mut bodies = outer_command_substitutions(&current);
         bodies.extend(extract_subshell_groups(&current));
         for body in bodies {
             let body_segments = split_shell_segments(&body);

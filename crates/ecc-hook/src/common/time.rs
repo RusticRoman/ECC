@@ -111,16 +111,7 @@ pub fn mtime_ms(meta: &fs::Metadata) -> f64 {
 }
 
 pub fn iso_now() -> String {
-    let ms = now_ms() as i64;
-    let rem = ms.rem_euclid(86_400_000);
-    let (y, m, d) = civil_from_days(ms.div_euclid(86_400_000));
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z",
-        rem / 3_600_000,
-        rem / 60_000 % 60,
-        rem / 1000 % 60,
-        rem % 1000
-    )
+    iso_from_ms(now_ms() as i64)
 }
 
 pub fn iso_from_ms(ms: i64) -> String {

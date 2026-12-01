@@ -569,3 +569,15 @@ fn brace_group_security_and_trailing_backslash() {
         .any(|b| b.contains("rm -rf /tmp/x")));
     assert_eq!(extract_brace_groups("{ foo\\"), [" foo\\"]);
 }
+
+#[test]
+fn destructive_scan_fails_closed_past_the_expansion_budget() {
+    //! Unclosed `$(` nesting past the expansion budget counts as destructive and finishes fast; nested rm is still found.
+    use ecc_hook::hooks::gateguard_fact_force::destructive::is_destructive_bash;
+    let env = ecc_hook::Env::new();
+    let started = std::time::Instant::now();
+    assert!(is_destructive_bash(&"$(".repeat(20_000), &env));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(is_destructive_bash("echo $(echo $(rm -rf /tmp/x))", &env));
+    assert!(!is_destructive_bash("echo $(echo $(ls))", &env));
+}

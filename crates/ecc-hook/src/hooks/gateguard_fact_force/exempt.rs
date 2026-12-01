@@ -1,13 +1,10 @@
 use regex::Regex;
 
+use crate::common::fs::normalize_for_match;
 use crate::common::js::{js_trim, Json};
 use crate::common::node_path::{posix, process_cwd, win32};
 use crate::gateguard::target_class::{is_windows_path, real_location_of};
 use crate::Env;
-
-pub fn normalize_for_match(value: &str) -> String {
-    value.replace('\\', "/").to_lowercase()
-}
 
 fn exempt_glob_regex(glob: &str) -> Option<Regex> {
     let chars: Vec<char> = glob.chars().collect();

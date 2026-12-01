@@ -3,15 +3,13 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use crate::common::js::{
-    js_number, js_trim, random_hex, sha256_hex, utf16_prefix, Json, JS_SPACE_CLASS,
+    js_number, js_trim, random_hex, sha256_hex, utf16_prefix, Json, JS_DOT, JS_SPACE_CLASS,
 };
 use crate::common::time::now_ms;
 use crate::gateguard::powershell_destructive::is_elevated_powershell_command;
 use crate::hooks::gateguard_fact_force::destructive::classify_destructive_command;
 use crate::output::write_stderr;
 use crate::{Env, HookCtx, HookResult};
-
-const JS_DOT: &str = r"[^\n\r\x{2028}\x{2029}]";
 
 pub const APPROVAL_SOURCES: [&str; 5] = [
     r"git\s+push\s+.*--force",

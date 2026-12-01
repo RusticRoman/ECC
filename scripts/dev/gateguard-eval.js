@@ -7,11 +7,10 @@ const os = require('os');
 const path = require('path');
 const { performance } = require('perf_hooks');
 const { pathToFileURL } = require('url');
+const { EDIT_GATE_ID, SHELL_GATE_ID, nativeBinary } = require('../../docker/gateguard-effectiveness/arms');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
-const NATIVE_BINARY = path.join(REPO_ROOT, 'target', 'release', process.platform === 'win32' ? 'ecc-hook.exe' : 'ecc-hook');
-const EDIT_HOOK_ID = 'pre:edit-write:gateguard-fact-force';
-const SHELL_HOOK_ID = 'pre:powershell:gateguard-fact-force';
+const NATIVE_BINARY = nativeBinary(REPO_ROOT);
 const HOOK_TIMEOUT_MS = 30000;
 const DEFAULT_CORPUS_DIR = path.join(REPO_ROOT, 'tests', 'fixtures', 'gateguard-scenarios');
 const EXPECTATIONS = new Set(['deny', 'allow']);
@@ -181,7 +180,7 @@ function prepareScenario(scenario, workDir) {
 
 /** Native hook id for a tool: shells share the gate entry that accepts Bash and PowerShell payloads. */
 function hookIdFor(toolName) {
-  return /^(bash|powershell)$/i.test(String(toolName)) ? SHELL_HOOK_ID : EDIT_HOOK_ID;
+  return /^(bash|powershell)$/i.test(String(toolName)) ? SHELL_GATE_ID : EDIT_GATE_ID;
 }
 
 /** The working-tree gate: the bin/ecc-hook launcher in front of the release binary. */

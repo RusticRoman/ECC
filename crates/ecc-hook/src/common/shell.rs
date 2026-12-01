@@ -546,7 +546,12 @@ fn read_dollar_substitution(s: &[char], start: usize) -> (String, usize) {
     (body, end)
 }
 
-fn iterate_command_substitutions(s: &[char], literal_outer_quotes: bool, out: &mut Vec<String>) {
+fn iterate_command_substitutions(
+    s: &[char],
+    literal_outer_quotes: bool,
+    nested: bool,
+    out: &mut Vec<String>,
+) {
     let mut in_single = false;
     let mut in_double = false;
     let mut i = 0;
@@ -585,17 +590,32 @@ fn iterate_command_substitutions(s: &[char], literal_outer_quotes: bool, out: &m
         if js_trim(&body).is_empty() {
             continue;
         }
+        if !nested {
+            out.push(body);
+            continue;
+        }
         let inner: Vec<char> = body.chars().collect();
         out.push(body);
-        iterate_command_substitutions(&inner, false, out);
+        iterate_command_substitutions(&inner, false, true, out);
     }
 }
 
 pub fn extract_command_substitutions(input: &str, literal_outer_quotes: bool) -> Vec<String> {
     let s: Vec<char> = input.chars().collect();
     let mut out = Vec::new();
-    iterate_command_substitutions(&s, literal_outer_quotes, &mut out);
+    iterate_command_substitutions(&s, literal_outer_quotes, true, &mut out);
     out
+}
+
+pub fn outer_command_substitutions(input: &str) -> Vec<String> {
+    let s: Vec<char> = input.chars().collect();
+    let mut out = Vec::new();
+    iterate_command_substitutions(&s, false, false, &mut out);
+    out
+}
+
+pub fn expansion_budget(input: &str) -> usize {
+    8 * input.len() + 65_536
 }
 
 #[derive(Debug, Clone, Copy, Default)]

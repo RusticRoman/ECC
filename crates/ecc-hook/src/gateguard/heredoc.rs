@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::common::js::{is_js_space, js_trim, JS_SPACE_CLASS};
+use crate::common::js::{is_js_space, js_trim, split_lines, JS_SPACE_CLASS};
 use crate::common::project::regex;
 use crate::common::shell::{ends_in_escape, extract_command_substitutions};
 use crate::common::shell_scan::is_identifier;
@@ -212,22 +212,6 @@ fn consume_heredoc_body(
         return Some((next, substitutions));
     }
     None
-}
-
-fn split_lines(raw: &str) -> Vec<&str> {
-    let pieces: Vec<&str> = raw.split('\n').collect();
-    let last = pieces.len() - 1;
-    pieces
-        .into_iter()
-        .enumerate()
-        .map(|(i, piece)| {
-            if i < last {
-                piece.strip_suffix('\r').unwrap_or(piece)
-            } else {
-                piece
-            }
-        })
-        .collect()
 }
 
 pub fn strip_heredoc_bodies(input: &str) -> String {

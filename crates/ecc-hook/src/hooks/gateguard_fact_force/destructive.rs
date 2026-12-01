@@ -1,10 +1,10 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::common::js::{is_js_space, js_trim, utf16_len};
+use crate::common::js::{is_js_space, is_line_terminator, js_trim, utf16_len};
 use crate::common::js_regex::JsRegex;
 use crate::common::shell::{
-    extract_brace_groups, extract_command_substitutions, extract_subshell_groups,
+    expansion_budget, extract_brace_groups, extract_subshell_groups, outer_command_substitutions,
 };
 use crate::gateguard::heredoc::strip_heredoc_bodies;
 use crate::gateguard::powershell_destructive::classify_powershell_destructive_command;
@@ -50,10 +50,6 @@ fn extra_destructive_regex(env: &Env) -> Option<Arc<JsRegex>> {
     };
     *cache = Some((raw.to_string(), regex.clone()));
     regex
-}
-
-fn is_line_terminator(c: char) -> bool {
-    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
 fn replace_all(input: &str, matcher: impl Fn(&[char], usize) -> Option<(usize, String)>) -> String {
@@ -1091,7 +1087,10 @@ fn is_destructive_quote_aware(raw: &str, depth: usize) -> bool {
     } else {
         strip_heredoc_bodies(raw)
     };
-    for body in collect_executable_bodies(&executable) {
+    let Some(bodies) = collect_executable_bodies(&executable) else {
+        return true;
+    };
+    for body in bodies {
         for (tokens, time_tokens) in quote_aware_segments_with_time(&body) {
             if tokens.is_empty() {
                 continue;
@@ -1373,15 +1372,17 @@ fn is_destructive_git(tokens: &[String]) -> bool {
     }
 }
 
-fn collect_executable_bodies(raw: &str) -> Vec<String> {
+fn collect_executable_bodies(raw: &str) -> Option<Vec<String>> {
     let mut bodies = vec![raw.to_string()];
     let mut queue = VecDeque::from([raw.to_string()]);
     let mut seen: HashSet<String> = HashSet::new();
+    let mut budget = expansion_budget(raw);
     while let Some(current) = queue.pop_front() {
         if seen.contains(&current) {
             continue;
         }
-        let found = extract_command_substitutions(&current, false)
+        budget = budget.checked_sub(current.len())?;
+        let found = outer_command_substitutions(&current)
             .into_iter()
             .chain(extract_subshell_groups(&current))
             .chain(extract_brace_groups(&current));
@@ -1394,7 +1395,7 @@ fn collect_executable_bodies(raw: &str) -> Vec<String> {
             queue.push_back(body);
         }
     }
-    bodies
+    Some(bodies)
 }
 
 const FIND_VALUE_PREDICATES: [&str; 41] = [
@@ -1542,7 +1543,9 @@ pub fn is_destructive_bash(command: &str, env: &Env) -> bool {
     if extra_matches(&flattened) {
         return true;
     }
-    let bodies = collect_executable_bodies(&executable);
+    let Some(bodies) = collect_executable_bodies(&executable) else {
+        return true;
+    };
     for body in &bodies {
         for raw_segment in body.split([';', '|', '&']).map(js_trim) {
             if !raw_segment.is_empty()

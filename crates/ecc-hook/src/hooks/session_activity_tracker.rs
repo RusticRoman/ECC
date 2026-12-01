@@ -7,8 +7,8 @@ use regex::Regex;
 use crate::common::fs::relative;
 use crate::common::git::git_timeout;
 use crate::common::js::{
-    is_js_space, js_number, js_trim, parse_hook_input, random_hex, utf16_len, utf16_prefix, Json,
-    JS_SPACE_CLASS,
+    is_js_space, is_line_terminator, js_number, js_trim, parse_hook_input, random_hex, utf16_len,
+    utf16_prefix, Json, JS_DOT, JS_SPACE_CLASS,
 };
 use crate::common::session_bridge::resolve_session_id;
 use crate::common::time::{iso_now, now_ms};
@@ -27,7 +27,6 @@ const FILE_PATH_KEYS: [&str; 6] = [
 ];
 const MAX_RELEVANT_PATCH_LINES: usize = 6;
 const GIT_TIMEOUT: Duration = Duration::from_millis(2500);
-const JS_DOT: &str = r"[^\n\r\x{2028}\x{2029}]";
 
 struct Patterns {
     credential: Regex,
@@ -69,10 +68,6 @@ fn patterns() -> &'static Patterns {
 
 fn is_assignment_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')
-}
-
-fn is_line_terminator(c: char) -> bool {
-    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
 fn is_credential_word(name: &str) -> bool {
@@ -546,7 +541,7 @@ pub fn extract_file_events(tool_name: &str, tool_input: &Json) -> Vec<Json> {
     events
 }
 
-fn run_git(args: &[&str], cwd: &Path, env: &Env) -> Option<String> {
+fn git_in(args: &[&str], cwd: &Path, env: &Env) -> Option<String> {
     git_timeout(args, Some(cwd), env, Some(GIT_TIMEOUT))
 }
 
@@ -582,7 +577,7 @@ fn candidate_git_paths(repo_root: &str, file_path: &str) -> Vec<String> {
 
 fn patch_from_git_diff(repo_root: &Path, candidates: &[String], env: &Env) -> Option<String> {
     for candidate in candidates {
-        let Some(patch) = run_git(
+        let Some(patch) = git_in(
             &[
                 "diff",
                 "--no-ext-diff",
@@ -632,7 +627,7 @@ fn enrich_file_event(tool_name: &str, mut event: Json, repo_root: Option<&str>, 
     let repo = Path::new(repo_root);
     let tracked = candidates
         .iter()
-        .any(|c| run_git(&["ls-files", "--error-unmatch", "--", c], repo, env).is_some());
+        .any(|c| git_in(&["ls-files", "--error-unmatch", "--", c], repo, env).is_some());
     let write_tool = js_trim(tool_name).to_lowercase().contains("write");
     if !write_tool && !tracked {
         return event;
@@ -746,7 +741,7 @@ pub fn build_activity_row(input: &Json, env: &Env) -> Option<Json> {
     let repo_root = if events.is_empty() {
         None
     } else {
-        run_git(&["rev-parse", "--show-toplevel"], &root::cwd(), env).filter(|r| !r.is_empty())
+        git_in(&["rev-parse", "--show-toplevel"], &root::cwd(), env).filter(|r| !r.is_empty())
     };
     let file_events: Vec<Json> = events
         .into_iter()

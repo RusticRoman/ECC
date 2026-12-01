@@ -530,22 +530,14 @@ fn watchdog_deadline_honors_only_earlier_inherited_values() {
     }
 }
 
-#[test]
-fn watchdog_exits_zero_when_stdin_never_closes() {
-    //! A hook stuck waiting on open stdin exits 0 with empty stdout once the inherited deadline passes.
+fn assert_watchdog_fires(id: &str, extra: &[(&str, &str)], within: Duration) {
     let home = Home::new();
-    let deadline = (ecc_hook::watchdog::now_ms() + 500).to_string();
-    let mut child = spawn(
-        &[DOC],
-        &home,
-        &[
-            ("ECC_HOOK_DEADLINE_MS", &deadline),
-            ("ECC_HOOK_INPUT_IDLE_TIMEOUT_MS", "0"),
-        ],
-    );
+    let mut extra = extra.to_vec();
+    extra.push(("ECC_HOOK_INPUT_IDLE_TIMEOUT_MS", "0"));
+    let mut child = spawn(&[id], &home, &extra);
     let stdin = child.stdin.take().unwrap();
     let started = Instant::now();
-    while child.try_wait().unwrap().is_none() && started.elapsed() < Duration::from_secs(20) {
+    while child.try_wait().unwrap().is_none() && started.elapsed() < within {
         std::thread::sleep(Duration::from_millis(50));
     }
     let finished = child.try_wait().unwrap().is_some();
@@ -559,6 +551,23 @@ fn watchdog_exits_zero_when_stdin_never_closes() {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(output.stdout.is_empty());
     assert!(stderr.contains("watchdog: deadline of"), "{stderr}");
+}
+
+#[test]
+fn watchdog_exits_zero_when_stdin_never_closes() {
+    //! A hook stuck waiting on open stdin exits 0 with empty stdout once the inherited deadline passes.
+    let deadline = (ecc_hook::watchdog::now_ms() + 500).to_string();
+    assert_watchdog_fires(
+        DOC,
+        &[("ECC_HOOK_DEADLINE_MS", &deadline)],
+        Duration::from_secs(20),
+    );
+}
+
+#[test]
+fn lifecycle_watchdog_enforces_the_hook_budget() {
+    //! A lifecycle hook stops at its own budget (10 s for stop:hookify-runtime), not the 330 s hard deadline.
+    assert_watchdog_fires("stop:hookify-runtime", &[], Duration::from_secs(20));
 }
 
 #[test]
@@ -576,4 +585,26 @@ fn raw_passthrough_is_classified_by_bytes() {
     let capped = &split[..64 * 1024];
     assert_eq!(*capped.last().unwrap(), "\u{e9}".as_bytes()[0]);
     assert!(is_raw_passthrough(&split, capped));
+}
+
+#[test]
+fn child_output_capture_is_capped() {
+    //! A child writing more than 16 MiB to stdout is captured up to the cap and still exits normally.
+    use ecc_hook::common::spawn::{run_command, MAX_CAPTURE_BYTES};
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "head -c 17000000 /dev/zero"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let outcome = run_command(command, "sh", b"", Some(Duration::from_secs(30)));
+    assert_eq!(outcome.status, Some(0));
+    assert_eq!(outcome.stdout.len() as u64, MAX_CAPTURE_BYTES);
+}
+
+#[test]
+fn plugin_root_falls_back_to_ecc_plugin_root() {
+    //! With only ECC_PLUGIN_ROOT set, the plugin root is that directory, as in the JS lifecycle bootstrap.
+    let env = env_of(&[("CLAUDE_PLUGIN_ROOT", " "), ("ECC_PLUGIN_ROOT", "/opt/ecc")]);
+    assert_eq!(ecc_hook::root::plugin_root(&env), PathBuf::from("/opt/ecc"));
 }

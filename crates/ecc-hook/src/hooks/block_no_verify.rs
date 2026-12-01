@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::common::fs::last_segment;
-use crate::common::js::{is_js_space, js_trim, string_to_number, utf16_len, Json};
+use crate::common::js::{
+    is_js_space, is_line_terminator, js_trim, string_to_number, utf16_len, Json,
+};
 use crate::common::shell_scan::{
     at, is_identifier, len, scan_shell, slice, Budget, Exceeded, Redirect, Scan, Word, ROOT_SCOPE,
 };
@@ -31,7 +33,7 @@ fn is_hook_redirect_config_key(key: &str) -> bool {
         || normalized
             .strip_prefix("includeif.")
             .and_then(|rest| rest.strip_suffix(".path"))
-            .is_some_and(|middle| !middle.contains(['\n', '\r', '\u{2028}', '\u{2029}']))
+            .is_some_and(|middle| !middle.contains(is_line_terminator))
 }
 
 fn config_key(setting: &str) -> &str {
@@ -609,7 +611,7 @@ impl Exec<'_> {
                 let attached = rest.find('a').is_some_and(|a| {
                     cl(&rest[..a])
                         && !rest[a + 1..].is_empty()
-                        && !rest[a + 1..].contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+                        && !rest[a + 1..].contains(is_line_terminator)
                 });
                 let only_cl = !rest.is_empty() && cl(rest);
                 if !attached && !only_cl {
@@ -1502,10 +1504,7 @@ fn printf_pieces(format: &str) -> Vec<String> {
     let mut pieces = vec![String::new()];
     let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
-        let next = chars
-            .peek()
-            .copied()
-            .filter(|n| !matches!(n, '\n' | '\r' | '\u{2028}' | '\u{2029}'));
+        let next = chars.peek().copied().filter(|&n| !is_line_terminator(n));
         match (c, next) {
             ('%', Some(n)) => {
                 chars.next();

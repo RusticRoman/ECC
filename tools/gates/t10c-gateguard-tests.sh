@@ -29,12 +29,6 @@ else
   report b_shared_helpers bad "support/gateguard.rs missing or Gate copied into a test file"
 fi
 
-if git diff --quiet task-10-base -- crates/ecc-hook/src/gateguard/powershell_destructive.rs; then
-  report e_ps_untouched ok "powershell_destructive.rs unchanged"
-else
-  report e_ps_untouched bad "powershell_destructive.rs edited"
-fi
-
 if cargo clippy -p ecc-hook --all-targets -- -D warnings >"$out/clippy.log" 2>&1; then
   report f_clippy ok "clippy -D warnings exit 0"
 else

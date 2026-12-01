@@ -10,6 +10,7 @@ use std::io::Read;
 
 use serde_json::{json, Value};
 
+use crate::common::env::{var_is, ENABLE};
 use crate::common::js::{js_parse_int, js_trim, sha256_hex, Json};
 use crate::common::time::now_ms;
 use crate::dispatch::showing_recovery_hints;
@@ -35,27 +36,15 @@ use store::{
     prune_stale_files, state_dir, DenialOpts, DirGateSpec, Store, ROUTINE_BASH_SESSION_KEY,
 };
 
-const ENABLE_VALUES: [&str; 6] = ["1", "true", "on", "enabled", "enable", "yes"];
-const DISABLE_VALUES: [&str; 5] = ["0", "false", "off", "disabled", "disable"];
 const DEFAULT_FULL_DENIALS: u64 = 3;
 const MAX_DENIALS_WARN_VALUE_CHARS: usize = 64;
 const MAX_CONTEXT_FILE_BYTES: u64 = 1024 * 1024;
 const TRIVIAL_CLASSES: [&str; 3] = ["code", "test", "prose"];
 static EMPTY_OBJECT: Json = Json::Obj(Vec::new());
+const DISABLE: [&str; 5] = ["0", "false", "off", "disabled", "disable"];
 
-fn env_value(env: &Env, key: &str) -> String {
-    env.get(key)
-        .map(|v| js_trim(v).to_lowercase())
-        .unwrap_or_default()
-}
-
-fn env_enabled(env: &Env, key: &str) -> bool {
-    ENABLE_VALUES.contains(&env_value(env, key).as_str())
-}
-
-fn is_disabled(env: &Env) -> bool {
-    env_value(env, "GATEGUARD_DISABLED") == "1"
-        || DISABLE_VALUES.contains(&env_value(env, "ECC_GATEGUARD").as_str())
+pub fn gateguard_disabled(env: &Env) -> bool {
+    var_is(env, "GATEGUARD_DISABLED", &["1"]) || var_is(env, "ECC_GATEGUARD", &DISABLE)
 }
 
 fn full_denial_budget(env: &Env) -> u64 {
@@ -66,7 +55,7 @@ fn full_denial_budget(env: &Env) -> u64 {
 }
 
 fn str_field<'j>(value: &'j Json, key: &str) -> &'j str {
-    value.get(key).and_then(Json::as_str).unwrap_or("")
+    value.get_str(key).unwrap_or("")
 }
 
 fn to_value(json: &Json) -> Value {
@@ -187,7 +176,7 @@ pub fn run_raw(raw: &str, ctx: &HookCtx) -> HookResult {
     let Some(data) = Json::parse(raw).filter(|d| matches!(d, Json::Obj(_))) else {
         return allow_raw(raw);
     };
-    if is_disabled(env) {
+    if gateguard_disabled(env) {
         return allow_raw(raw);
     }
     let raw_tool = str_field(&data, "tool_name");
@@ -212,7 +201,7 @@ pub fn run_raw(raw: &str, ctx: &HookCtx) -> HookResult {
         store: Store::new(dir, &data, env),
         scanner: create_turn_scanner(&data, env),
         evidence: SearchEvidence::default(),
-        metrics: RefCell::new(env_enabled(env, "GATEGUARD_METRICS").then(|| Pending {
+        metrics: RefCell::new(var_is(env, "GATEGUARD_METRICS", &ENABLE).then(|| Pending {
             entries: Vec::new(),
             keys: HashSet::new(),
         })),
@@ -329,9 +318,10 @@ impl Gate<'_> {
     fn question_options(&self) -> Json {
         Json::Obj(vec![(
             "externalContract".into(),
-            Json::Bool(env_enabled(
+            Json::Bool(var_is(
                 self.env,
                 "GATEGUARD_EXTERNAL_CONTRACT_QUESTION",
+                &ENABLE,
             )),
         )])
     }
@@ -1014,7 +1004,7 @@ impl Gate<'_> {
         {
             return self.destructive_shell(command);
         }
-        if env_enabled(self.env, "GATEGUARD_BASH_ROUTINE_DISABLED") {
+        if var_is(self.env, "GATEGUARD_BASH_ROUTINE_DISABLED", &ENABLE) {
             self.record("pass-exempt", "routine-disabled", Fields::default());
             return self.allow();
         }

@@ -192,10 +192,11 @@ fn inline_candidate(dir: &Path, env: &Env) -> Option<PathBuf> {
 }
 
 pub fn inline_resolve(env: &Env) -> PathBuf {
-    if let Some(root) = env
-        .get("CLAUDE_PLUGIN_ROOT")
+    if let Some(root) = ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
+        .iter()
+        .filter_map(|key| env.get(*key))
         .map(|v| v.trim())
-        .filter(|v| !v.is_empty())
+        .find(|v| !v.is_empty())
     {
         return PathBuf::from(root);
     }
@@ -231,10 +232,11 @@ pub fn exe_root() -> Option<PathBuf> {
 }
 
 pub fn plugin_root(env: &Env) -> PathBuf {
-    if let Some(root) = env
-        .get("CLAUDE_PLUGIN_ROOT")
+    if let Some(root) = ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
+        .iter()
+        .filter_map(|key| env.get(*key))
         .map(|v| v.trim())
-        .filter(|v| !v.is_empty())
+        .find(|v| !v.is_empty())
     {
         return PathBuf::from(root);
     }

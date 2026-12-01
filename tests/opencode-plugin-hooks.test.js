@@ -104,7 +104,7 @@ function createModularInstallRoot(options = {}) {
   // whole rather than file-by-file: scripts/lib has transitive requires (utils.js
   // alone pulls in agent-data-home), and a partial copy would fail the import for
   // reasons unrelated to what this test is about.
-  for (const dir of ["hooks", "lib"]) {
+  for (const dir of ["lib"]) {
     fs.cpSync(path.join(repoRoot, "scripts", dir), path.join(root, "scripts", dir), {
       recursive: true,
     })

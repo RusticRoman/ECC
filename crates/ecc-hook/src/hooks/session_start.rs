@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::observer_sessions::write_session_lease;
 use super::project_detect::{self, ext_name};
-use crate::common::env::{env_is, OFF};
+use crate::common::env::{env_is, var_is, OFF};
 use crate::common::fs::{ensure_dir, read_file, realpath_or};
 use crate::common::git::{project_name, repo_identity};
 use crate::common::js::{js_parse_int, js_trim, utf16_len, utf16_prefix, JsError};
@@ -61,8 +61,9 @@ fn retention_days(env: &Env) -> Option<i64> {
 }
 
 fn context_disabled(env: &Env) -> bool {
-    env_is(
-        env.get("ECC_SESSION_START_CONTEXT").map(String::as_str),
+    var_is(
+        env,
+        "ECC_SESSION_START_CONTEXT",
         &["0", "false", "off", "none", "disabled"],
     )
 }
@@ -530,11 +531,7 @@ fn extract_instinct_action(content: &str) -> String {
 }
 
 fn relevance_enabled(env: &Env) -> bool {
-    !env_is(
-        env.get("ECC_INSTINCT_RELEVANCE_RANKING")
-            .map(String::as_str),
-        &OFF,
-    )
+    !var_is(env, "ECC_INSTINCT_RELEVANCE_RANKING", &OFF)
 }
 
 fn stack_keywords(root_dir: &Path) -> HashSet<String> {

@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::Env;
 
 const KILL_GRACE: Duration = Duration::from_secs(1);
+pub const MAX_CAPTURE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -74,7 +75,8 @@ pub fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8
     thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut buf);
+            let _ = (&mut pipe).take(MAX_CAPTURE_BYTES).read_to_end(&mut buf);
+            let _ = io::copy(&mut pipe, &mut io::sink());
         }
         let _ = tx.send(buf);
     });

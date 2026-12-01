@@ -36,7 +36,7 @@ fn valid_session_key(key: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn truthy(value: Option<&Json>) -> Option<&Json> {
+fn when_truthy(value: Option<&Json>) -> Option<&Json> {
     value.filter(|v| v.truthy())
 }
 
@@ -51,7 +51,9 @@ fn object_values(value: Option<&Json>) -> Vec<&Json> {
 fn read_state(env: &Env) -> Option<Json> {
     let parsed = Json::parse(&fs::read_to_string(sessions_file(env)).ok()?)?;
     match &parsed {
-        Json::Obj(_) | Json::Arr(_) if truthy(parsed.get("sessions")).is_some() => Some(parsed),
+        Json::Obj(_) | Json::Arr(_) if when_truthy(parsed.get("sessions")).is_some() => {
+            Some(parsed)
+        }
         _ => None,
     }
 }
@@ -103,7 +105,7 @@ fn pending_sessions<'a>(state: &'a Json, cwd: &str, env: &Env) -> Vec<&'a Json> 
         .filter(|s| scope_all || s.get_str("file").is_some_and(|f| is_inside(cwd, f)))
         .collect();
     let updated = |s: &Json| {
-        truthy(s.get("updatedAt"))
+        when_truthy(s.get("updatedAt"))
             .map(Json::to_js_string)
             .unwrap_or_default()
     };
@@ -248,7 +250,7 @@ pub fn describe_item(item: &Json) -> Option<String> {
     if !matches!(item, Json::Obj(_) | Json::Arr(_)) {
         return None;
     }
-    let text = truthy(item.get("text")).map(text_of);
+    let text = when_truthy(item.get("text")).map(text_of);
     match item.get_str("kind") {
         Some("verdict") => {
             let label = if item.get_str("verdict") == Some("approve") {
@@ -262,8 +264,8 @@ pub fn describe_item(item: &Json) -> Option<String> {
             })
         }
         Some("annotation") => {
-            let anchor = truthy(item.get("anchor"));
-            let field = |name| anchor.and_then(|a| truthy(a.get(name)));
+            let anchor = when_truthy(item.get("anchor"));
+            let field = |name| anchor.and_then(|a| when_truthy(a.get(name)));
             let place = field("snippet")
                 .or_else(|| field("selector"))
                 .map_or_else(|| "the artifact".to_string(), text_of);
@@ -285,8 +287,9 @@ pub fn describe_item(item: &Json) -> Option<String> {
                 "APPLIED EDITS TO THE PREVIEW"
             };
             let place = [
-                truthy(item.get("exportPath")).map(|p| format!("final markup: {}", text_of(p))),
-                truthy(item.get("editsPath")).map(|p| format!("edit log: {}", text_of(p))),
+                when_truthy(item.get("exportPath"))
+                    .map(|p| format!("final markup: {}", text_of(p))),
+                when_truthy(item.get("editsPath")).map(|p| format!("edit log: {}", text_of(p))),
             ]
             .into_iter()
             .flatten()
@@ -304,9 +307,10 @@ pub fn describe_item(item: &Json) -> Option<String> {
                 text.map(|t| format!(": {t}")).unwrap_or_default()
             ))
         }
-        Some("chat") if truthy(item.get("anchor")).is_some() && text.is_some() => {
+        Some("chat") if when_truthy(item.get("anchor")).is_some() && text.is_some() => {
             let anchor = item.get("anchor")?;
-            let place = truthy(anchor.get("snippet")).or_else(|| truthy(anchor.get("selector")));
+            let place =
+                when_truthy(anchor.get("snippet")).or_else(|| when_truthy(anchor.get("selector")));
             let text = text?;
             Some(match place {
                 Some(place) => format!("on \"{}\": {text}", text_of(place)),
@@ -385,7 +389,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
     let Some(state) = read_state(ctx.env) else {
         return pass();
     };
-    let cwd = match truthy(payload.get("cwd")) {
+    let cwd = match when_truthy(payload.get("cwd")) {
         Some(Json::Str(cwd)) => cwd.clone(),
         Some(_) => return pass(),
         None => root::cwd().display().to_string(),

@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::common::js::{array_index, is_js_space, js_trim};
+use crate::common::js::{array_index, is_js_space, js_trim, split_lines};
 
 pub const MAX_MAPPING_ENTRIES: usize = 16;
 pub const MAX_RULE_CONDITIONS: usize = 16;
@@ -189,22 +189,6 @@ fn js_order(mapping: Mapping) -> Mapping {
     indexed.sort_by_key(|(key, _)| array_index(key));
     indexed.extend(named);
     indexed
-}
-
-fn split_lines(source: &str) -> Vec<&str> {
-    let pieces: Vec<&str> = source.split('\n').collect();
-    let last = pieces.len() - 1;
-    pieces
-        .into_iter()
-        .enumerate()
-        .map(|(i, piece)| {
-            if i < last {
-                piece.strip_suffix('\r').unwrap_or(piece)
-            } else {
-                piece
-            }
-        })
-        .collect()
 }
 
 pub fn parse_rule_frontmatter(source: &str) -> Result<Mapping, String> {

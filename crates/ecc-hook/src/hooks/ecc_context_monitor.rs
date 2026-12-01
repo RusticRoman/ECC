@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::common::context_gate::gate_owns_transcript;
-use crate::common::env::env_is;
+use crate::common::env::var_is;
 use crate::common::fs::node_tmpdir;
 use crate::common::js::{js_to_fixed, parse_hook_input, Json};
 use crate::common::session_bridge::{
@@ -28,9 +28,9 @@ pub struct Warning {
 }
 
 pub fn cost_warnings_enabled(env: &Env) -> bool {
-    !env_is(
-        env.get("ECC_CONTEXT_MONITOR_COST_WARNINGS")
-            .map(String::as_str),
+    !var_is(
+        env,
+        "ECC_CONTEXT_MONITOR_COST_WARNINGS",
         &["0", "false", "no", "off", "disabled"],
     )
 }

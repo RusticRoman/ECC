@@ -28,7 +28,7 @@ async function invoke({ hook = 'pre:edit-write:gateguard-fact-force', mode = 'pr
       },
     },
     '../lib/hook-flags': { isHookEnabled: () => true, isDryRun: () => false },
-    './hook-input': {
+    '../lib/hook-input': {
       resolveMaxStdin: () => 1024,
       readStdinRaw: async () => { if (readError) throw new Error('read failed'); return { raw, truncated }; },
     },

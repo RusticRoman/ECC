@@ -68,7 +68,7 @@ The opt-in UserPromptSubmit suggestion hook was removed when ECC hooks moved to 
 
 `ecc profile routing-index --state-root <store>` writes a metadata index for the current managed generation: the entries the resolver could suggest (not excluded, admissible without explicit selection), their curated triggers and precomputed retrieval vectors in a compact little-endian encoding. Building refuses a store whose generation no longer matches the canonical sources. A small pointer named by the generation binds the index to the state receipt; the entries file is named by the SHA-256 of its bytes. A `set`, `mode` or `rollback` retires the index until it is rebuilt; returning to an earlier generation reports its old index as missing. Reads validate every entry's fields and are bounded at 4 MiB and 2,048 entries. A build fails if skill sources change while it runs, and a non-UTF-8 skill source fails it instead of disappearing. `--dry-run` reports whether the current index exists.
 
-`scripts/tools/context-routing-index.js` exports `run()`, which builds a missing index for `ECC_CONTEXT_STATE_ROOT` and is inert unless that variable names an absolute store path. It is a plain tool, not a registered hook; run `ecc profile routing-index` to rebuild the index after a generation change.
+Run `ecc profile routing-index` to rebuild the index after a generation change.
 
 ## Isolated native Codex generations
 

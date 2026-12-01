@@ -77,9 +77,11 @@ fn inspect(lock_path: &Path) -> io::Result<(Option<Json>, fs::Metadata)> {
         return Ok((None, stats));
     }
     let mut text = String::new();
-    let metadata = file
+    let metadata = Read::by_ref(&mut file)
+        .take(4097)
         .read_to_string(&mut text)
         .ok()
+        .filter(|&read| read <= 4096)
         .and_then(|_| Json::parse(&text));
     Ok((metadata, stats))
 }

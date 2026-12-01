@@ -304,6 +304,10 @@ pub fn js_number(n: f64) -> String {
     format!("{sign}{body}")
 }
 
+pub fn is_line_terminator(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
 pub fn is_js_space(c: char) -> bool {
     matches!(
         c,
@@ -464,6 +468,7 @@ pub fn utf16_prefix(text: &str, units: usize) -> String {
     String::from_utf16_lossy(&encoded)
 }
 
+pub const JS_DOT: &str = r"[^\n\r\x{2028}\x{2029}]";
 pub const JS_SPACE_CLASS: &str = r"[\t\n\x0B\x0C\r \xA0\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
 
 pub fn random_hex(len: usize) -> String {
@@ -609,4 +614,20 @@ pub fn js_to_fixed(x: f64, digits: usize) -> String {
     let text = String::from_utf8(kept).unwrap_or_default();
     let text = text.strip_suffix('.').unwrap_or(&text);
     format!("{}{text}", if x < 0.0 { "-" } else { "" })
+}
+
+pub fn split_lines(source: &str) -> Vec<&str> {
+    let pieces: Vec<&str> = source.split('\n').collect();
+    let last = pieces.len() - 1;
+    pieces
+        .into_iter()
+        .enumerate()
+        .map(|(i, piece)| {
+            if i < last {
+                piece.strip_suffix('\r').unwrap_or(piece)
+            } else {
+                piece
+            }
+        })
+        .collect()
 }

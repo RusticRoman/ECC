@@ -216,10 +216,7 @@ fn glob_literal_prefix(pattern: &str) -> String {
 }
 
 fn str_field<'a>(input: &'a Json, key: &str) -> Option<&'a str> {
-    input
-        .get(key)
-        .and_then(Json::as_str)
-        .filter(|s| !s.is_empty())
+    input.get_str(key).filter(|s| !s.is_empty())
 }
 
 fn grep_detail(pattern: &str, input: &Json) -> String {

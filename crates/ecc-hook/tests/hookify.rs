@@ -921,6 +921,21 @@ fn unknown_tracking_status_fails_closed() {
 }
 
 #[test]
+fn no_rule_files_skip_the_tracking_check() {
+    //! Without hookify rule files, git is not asked for tracking status, so a missing git reports nothing.
+    let dir = project();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    let (raw, outcome) = eval_env(root, &bash("pwd"), &[("PATH", "")]);
+    assert_eq!(outcome.stdout, raw);
+    assert!(
+        !outcome.stderr.contains("could not verify"),
+        "{}",
+        outcome.stderr
+    );
+}
+
+#[test]
 fn project_dir_takes_precedence_over_payload_cwd() {
     //! CLAUDE_PROJECT_DIR wins over the payload cwd for rule discovery.
     let trusted = project();

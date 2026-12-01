@@ -27,7 +27,7 @@ else
   report a_js_deleted bad "still present:$present"
 fi
 
-pattern=$(for f in $deleted; do printf '%s\n' "hooks/$f\\.js|require\\(['\"]\\./$f['\"]"; done | paste -sd'|' -)
+pattern=$(for f in $deleted; do printf '%s\n' "hooks/$f\\.js([^o]|\$)|require\\(['\"]\\./$f['\"]"; done | paste -sd'|' -)
 harness=".cursor .opencode/plugins .opencode/package.json scripts/antigravity scripts/dashboard-web.js scripts/observability-readiness.js scripts/harness-audit.js hooks examples .agents skills .kiro manifests"
 refs=$(grep -rlIE --exclude-dir=node_modules --exclude-dir=dist "$pattern" $harness 2>/dev/null | grep -v '\.py$' | paste -sd, -)
 if [ -z "$refs" ]; then

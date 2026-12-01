@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::common::env::{env_is, is_truthy_flag, truthy_var};
+use crate::common::env::{is_truthy_flag, truthy_var, var_is, ENABLE};
 use crate::flags::{self, check_hook};
+use crate::hooks::gateguard_fact_force::gateguard_disabled;
 use crate::input::{self, Input};
 use crate::output::{self, write_stderr, write_stderr_line, write_stdout};
 use crate::registry::{self, Hook, Launch, Route};
@@ -14,6 +15,7 @@ use crate::{Env, HookCtx, HookResult};
 
 const BOOTSTRAP_TIMEOUT_MS: u64 = 30_000;
 const LIFECYCLE_MAX_TIMEOUT_MS: u64 = 300_000;
+const PANIC_BLOCKS: [&str; 1] = ["pre:bash:dispatcher"];
 const GATEGUARD_HOOKS: [&str; 3] = [
     "pre:bash:gateguard-fact-force",
     "pre:powershell:gateguard-fact-force",
@@ -154,7 +156,19 @@ fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
     code
 }
 
-fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
+fn run_lifecycle(hook: &Hook, budget_ms: u64, mut env: Env) -> i32 {
+    let timeout = if budget_ms == 0 {
+        BOOTSTRAP_TIMEOUT_MS
+    } else {
+        budget_ms.min(LIFECYCLE_MAX_TIMEOUT_MS)
+    };
+    let now = watchdog::now_ms();
+    env.insert(
+        "ECC_HOOK_DEADLINE_MS".to_string(),
+        watchdog::resolve_deadline(now, &env)
+            .min(now + timeout)
+            .to_string(),
+    );
     watchdog::install("lifecycle hook bootstrap", &env);
     let (input, max_stdin) = read_input(&env, true);
     let plugin_root = ["CLAUDE_PLUGIN_ROOT", "ECC_PLUGIN_ROOT"]
@@ -175,20 +189,11 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
             "[Hook] lifecycle stdin exceeded {max_stdin} bytes; forwarded a bounded prefix\n"
         ));
     }
-    let timeout = if budget_ms == 0 {
-        BOOTSTRAP_TIMEOUT_MS
-    } else {
-        budget_ms.min(LIFECYCLE_MAX_TIMEOUT_MS)
-    };
     let root_text = resolved.display().to_string();
-    let mut env = child_env(&env, &root_text, max_stdin, &input);
+    let env = child_env(&env, &root_text, max_stdin, &input);
     if !input.truncated && disabled(hook, &env) {
         return 0;
     }
-    env.insert(
-        "ECC_HOOK_DEADLINE_MS".to_string(),
-        (watchdog::now_ms() + timeout).to_string(),
-    );
     let Route::Native(handler) = hook.route;
     let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_text, &env);
     if stdout != input.raw {
@@ -198,23 +203,14 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
 }
 
 pub fn showing_recovery_hints(env: &Env) -> bool {
-    env_is(
-        env.get("ECC_SHOW_RECOVERY_HINTS").map(String::as_str),
-        &["1", "true", "on", "enabled", "enable", "yes"],
-    )
+    var_is(env, "ECC_SHOW_RECOVERY_HINTS", &ENABLE)
 }
 
 pub fn truncation_block(hook: &Hook, max_stdin: usize, env: &Env) -> Option<String> {
     if !hook.fail_closed {
         return None;
     }
-    if GATEGUARD_HOOKS.contains(&hook.flag_id)
-        && (env_is(env.get("GATEGUARD_DISABLED").map(String::as_str), &["1"])
-            || env_is(
-                env.get("ECC_GATEGUARD").map(String::as_str),
-                &["0", "false", "off", "disabled", "disable"],
-            ))
-    {
+    if GATEGUARD_HOOKS.contains(&hook.flag_id) && gateguard_disabled(env) {
         return None;
     }
     if hook.flag_id == "pre:mcp-health-check" && truthy_var(env, "ECC_MCP_HEALTH_FAIL_OPEN") {
@@ -326,7 +322,12 @@ pub fn run_native(
                 hook.flag_id,
                 panic_message(payload.as_ref())
             ));
-            (String::new(), 0)
+            let code = if PANIC_BLOCKS.contains(&hook.flag_id) {
+                2
+            } else {
+                0
+            };
+            (String::new(), code)
         }
     };
     if input.truncated && stdout == input.raw {
