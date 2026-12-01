@@ -320,7 +320,7 @@ fn literal_span_end(s: &[char], index: usize, at_word_start: bool) -> Option<usi
     }
 }
 
-fn ends_in_escape(text: &[char]) -> bool {
+pub fn ends_in_escape(text: &[char]) -> bool {
     text.iter().rev().take_while(|&&c| c == '\\').count() % 2 == 1
 }
 

@@ -1080,7 +1080,7 @@ impl Scanner<'_> {
     }
 }
 
-pub(crate) fn is_identifier(value: &str) -> bool {
+pub fn is_identifier(value: &str) -> bool {
     let mut chars = value.chars();
     chars
         .next()

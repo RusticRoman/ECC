@@ -14,5 +14,6 @@ pub mod spawn;
 pub mod time;
 pub mod transcript;
 
+pub mod node_path;
 pub mod shell;
 pub mod shell_scan;
