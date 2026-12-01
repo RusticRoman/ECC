@@ -25,4 +25,5 @@ pub mod session_end;
 pub mod session_end_marker;
 pub mod session_start;
 pub mod skill_run_tracker;
+pub mod stop_format_typecheck;
 pub mod suggest_compact;

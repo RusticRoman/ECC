@@ -194,7 +194,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:format-typecheck",
-        Route::Node("scripts/hooks/stop-format-typecheck.js"),
+        Route::Native(crate::hooks::stop_format_typecheck::run),
         STD,
         300_000,
     ),

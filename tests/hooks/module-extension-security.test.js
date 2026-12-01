@@ -58,17 +58,6 @@ for (const extension of extensions) {
     for (const character of ['&', '|', '<', '>', '^', '%', '!', '(', ')']) {
       const unsafe = path.join(root, `unsafe${character}module.${extension}`);
       assert.strictEqual(runHook('post-edit-format', unsafe).length, 0, `direct formatter rejects ${character}`);
-      const calls = runHook('stop-format-typecheck', unsafe);
-      assert.ok(calls.every(call => call.args.includes('tsc')), `Stop formatter rejects ${character}`);
-      for (const call of calls) assert.deepStrictEqual(call.args, ['--no-install', 'tsc', '--noEmit', '--pretty', 'false']);
-    }
-  });
-  test(`.${extension} plugin-clone edits never reach Stop formatters or typecheck`, () => {
-    const safe = path.join(root, `safe.${extension}`);
-    assert.ok(runHook('stop-format-typecheck', safe).some(call => call.bin === 'prettier.cmd'));
-    for (const base of [root, home]) {
-      const pluginFile = path.join(base, '.claude', 'plugins', 'installed', `source.${extension}`);
-      assert.strictEqual(runHook('stop-format-typecheck', pluginFile).length, 0);
     }
   });
 }

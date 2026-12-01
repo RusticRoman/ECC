@@ -95,16 +95,6 @@ function test(name, run) {
   }
 }
 
-function assertBatchCalls({ calls, diagnostics }, files, platform = process.platform) {
-  // Windows Stop intentionally skips a formatter batch if any path contains
-  // shell-sensitive characters, including spaces in the host's temp directory.
-  const skipsFormatting = platform === 'win32' && files.some(file => /[&|<>^%!\s()]/.test(file));
-  const expected = skipsFormatting ? [] : [['--write', ...files]];
-  expected.push(['--no-install', 'tsc', '--noEmit', '--pretty', 'false']);
-  assert.deepStrictEqual(calls.map(call => call.args), expected);
-  if (skipsFormatting) assert.ok(diagnostics.includes('unsafe path chars'));
-}
-
 test('Edit and MultiEdit accumulate all JS and TS module extensions', ({ root, files }) => {
   for (const file of files) invokeHook('post-edit-accumulator', root,
     JSON.stringify({ session_id: 'single', tool_input: { file_path: file } }));
@@ -137,21 +127,7 @@ test('the direct typecheck reports mts and cts diagnostics and skips JavaScript 
   }
 });
 
-test('the accumulator-to-Stop pipeline formats one batch and typechecks module files once', ({ root, files }) => {
-  const plugin = path.join(root, '.claude', 'plugins', 'installed', 'source.mts');
-  fs.mkdirSync(path.dirname(plugin), { recursive: true });
-  fs.writeFileSync(plugin, 'export const value = 1;\n');
-  invokeHook('post-edit-accumulator', root, JSON.stringify({
-    session_id: 'batch', tool_input: { edits: [...files, files[0], plugin].map(file_path => ({ file_path })) },
-  }));
-  const { calls, diagnostics } = invokeHook('stop-format-typecheck', root, JSON.stringify({ session_id: 'batch' }));
-  assertBatchCalls({ calls, diagnostics }, files);
-  for (const extension of ['ts', 'tsx', 'mts', 'cts']) assert.ok(diagnostics.includes(`TypeScript errors in source.${extension}:`));
-  for (const extension of ['js', 'jsx', 'mjs', 'cjs']) assert.ok(!diagnostics.includes(`TypeScript errors in source.${extension}:`));
-  assert.ok(!fs.existsSync(path.join(root, 'ecc-edited-batch.txt')), 'Stop consumes the session accumulator');
-});
-
-test('module extensions retain Windows formatter guards and batch diagnostic handling', ({ root, files }) => {
+test('module extensions retain Windows formatter guards', ({ root, files }) => {
   const moduleFile = files.find(file => file.endsWith('.mjs'));
   const input = JSON.stringify({ tool_input: { file_path: moduleFile } });
   const formatted = invokeHook('post-edit-format', root, input, { platform: 'win32' });
@@ -164,19 +140,6 @@ test('module extensions retain Windows formatter guards and batch diagnostic han
   fs.writeFileSync(unsafe, 'export const value = 1;\n');
   assert.strictEqual(invokeHook('post-edit-format', root,
     JSON.stringify({ tool_input: { file_path: unsafe } }), { platform: 'win32' }).calls.length, 0);
-  fs.writeFileSync(path.join(root, 'ecc-edited-unsafe.txt'), `${unsafe}\n`);
-  const guarded = invokeHook('stop-format-typecheck', root,
-    JSON.stringify({ session_id: 'unsafe' }), { platform: 'win32' });
-  assert.strictEqual(guarded.calls.length, 0);
-  assert.ok(guarded.diagnostics.includes('unsafe path chars'));
-
-  const typed = files.filter(file => file.endsWith('.mts') || file.endsWith('.cts'));
-  fs.writeFileSync(path.join(root, 'ecc-edited-typed.txt'), typed.join('\n'));
-  const checked = invokeHook('stop-format-typecheck', root,
-    JSON.stringify({ session_id: 'typed' }), { platform: 'win32' });
-  assertBatchCalls(checked, typed, 'win32');
-  assert.ok(checked.diagnostics.includes('TypeScript errors in source.mts:'));
-  assert.ok(checked.diagnostics.includes('TypeScript errors in source.cts:'));
 });
 
 console.log(`\nPassed: ${passed}, Failed: ${failed}`);

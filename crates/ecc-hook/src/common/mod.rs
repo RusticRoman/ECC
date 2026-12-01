@@ -1,5 +1,6 @@
 pub mod canvas;
 pub mod context_gate;
+pub mod edit_accumulator;
 pub mod formatter;
 pub mod fs;
 pub mod git;
@@ -9,5 +10,6 @@ pub mod lock;
 pub mod package_manager;
 pub mod project;
 pub mod session;
+pub mod spawn;
 pub mod time;
 pub mod transcript;

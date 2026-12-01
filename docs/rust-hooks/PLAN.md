@@ -82,6 +82,13 @@ JS test are deleted, no other harness ran the file. The HTTP probe uses `ureq` w
 redirects off. Event selection still reads `CLAUDE_HOOK_EVENT_NAME`, which `hooks.json` does not
 set, so the post id runs the PreToolUse path as the JS did.
 
+Task 8 progress: `stop:format-typecheck` is native (`hooks/stop_format_typecheck.rs`); the edit
+accumulator path and JS/TS extension regex moved to `common/edit_accumulator` and `post_edit` uses
+them. tsc still runs as `npx --no-install tsc`. `scripts/hooks/stop-format-typecheck.js` stays for
+`.cursor/hooks/stop.js` and `scripts/hooks/antigravity-hook-bridge.js`; its JS suite and the Stop
+cases in `module-extension-*` and `workspace-formatter` tests moved to
+`crates/ecc-hook/tests/stop_format_typecheck.rs`. The Windows `.cmd` unsafe-path guard is not ported.
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_sub_hooks` (dispatcher sub-hooks still on `Runner::Js`), `js_hook_lines`. It reads

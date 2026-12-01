@@ -17,7 +17,6 @@ const ROUTES = {
   'pre:hookify-runtime': flags('pre:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
   'prompt:hookify-runtime': flags('prompt:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
   'stop:hookify-runtime': lifecycle('stop:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL, '10000'),
-  'stop:format-typecheck': lifecycle('stop:format-typecheck', 'scripts/hooks/stop-format-typecheck.js', STD, '300000'),
 };
 
 function resolveRoot() {

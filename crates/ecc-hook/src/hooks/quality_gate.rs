@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use super::project_detect::ext_name;
@@ -9,23 +8,15 @@ use crate::common::formatter::{
 };
 use crate::common::fs::posix_basename;
 use crate::common::js::{js_trim, Json};
-use crate::node_fallback::{run_command, NodeOutcome};
+use crate::common::spawn::run_captured;
+use crate::node_fallback::NodeOutcome;
 use crate::output::write_stderr;
 use crate::{root, Env, HookCtx, HookResult};
 
 const TIMEOUT: Duration = Duration::from_millis(15_000);
 
 fn exec(env: &Env, bin: &str, args: &[String], cwd: &Path) -> NodeOutcome {
-    let mut command = Command::new(bin);
-    command
-        .args(args)
-        .current_dir(cwd)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    run_command(command, bin, b"", Some(TIMEOUT))
+    run_captured(env, bin, args, cwd, TIMEOUT)
 }
 
 fn log(message: &str) {

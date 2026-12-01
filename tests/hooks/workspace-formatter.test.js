@@ -60,21 +60,3 @@ test('post-edit formatter uses the workspace config and local binary', () => {
     assert.deepStrictEqual(calls, [{ bin: binary, args: ['--write', files[0]], cwd: root }]);
   });
 });
-
-test('Stop batches files from sibling packages under their shared formatter', () => {
-  withWorkspace(({ root, binary, files }) => {
-    const calls = [];
-    const hook = loadHook('stop-format-typecheck.js', calls);
-    const sessionId = `workspace-format-${process.pid}-${Date.now()}`;
-    const accumulator = path.join(os.tmpdir(), `ecc-edited-${sessionId}.txt`);
-    fs.writeFileSync(accumulator, files.join('\n') + '\n', { flag: 'wx', mode: 0o600 });
-    try {
-      const input = JSON.stringify({ session_id: sessionId });
-      assert.strictEqual(hook.run(input), input);
-      assert.deepStrictEqual(calls, [{ bin: binary, args: ['--write', ...files], cwd: root }]);
-      assert.strictEqual(fs.existsSync(accumulator), false);
-    } finally {
-      fs.rmSync(accumulator, { force: true });
-    }
-  });
-});
