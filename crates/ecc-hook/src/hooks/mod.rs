@@ -1,7 +1,11 @@
+pub mod check_console_log;
+pub mod config_protection;
 pub mod cost_snapshot;
 pub mod cost_tracker;
 pub mod desktop_notify;
+pub mod doc_file_warning;
 pub mod evaluate_session;
+pub mod governance_capture;
 pub mod llm_summary;
 pub mod observer_sessions;
 pub mod pre_compact;
@@ -10,3 +14,4 @@ pub mod session_common;
 pub mod session_end;
 pub mod session_end_marker;
 pub mod session_start;
+pub mod suggest_compact;

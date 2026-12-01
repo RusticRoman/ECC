@@ -33,6 +33,11 @@ pub fn realpath_or(path: &str) -> String {
         .unwrap_or_else(|_| path.to_string())
 }
 
+pub fn posix_basename(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    trimmed.rsplit('/').next().unwrap_or("")
+}
+
 pub fn node_tmpdir(env: &Env) -> PathBuf {
     let raw = ["TMPDIR", "TMP", "TEMP"]
         .iter()

@@ -13,11 +13,7 @@ const lifecycle = (id, script, profiles, budget) => ({ kind: 'lifecycle', id, sc
 const ROUTES = {
   'pre:bash:dispatcher': { kind: 'bootstrap', script: 'scripts/hooks/pre-bash-dispatcher.js' },
   'pre:powershell:gateguard-fact-force': flags('pre:powershell:gateguard-fact-force', 'scripts/hooks/gateguard-fact-force.js'),
-  'pre:write:doc-file-warning': flags('pre:write:doc-file-warning', 'scripts/hooks/doc-file-warning.js'),
-  'pre:edit-write:suggest-compact': flags('pre:edit-write:suggest-compact', 'scripts/hooks/suggest-compact.js'),
   'pre:observe:continuous-learning': flags('pre:observe', 'scripts/hooks/observe-runner.js'),
-  'pre:governance-capture': flags('pre:governance-capture', 'scripts/hooks/governance-capture.js'),
-  'pre:config-protection': flags('pre:config-protection', 'scripts/hooks/config-protection.js'),
   'pre:mcp-health-check': flags('pre:mcp-health-check', 'scripts/hooks/mcp-health-check.js'),
   'pre:edit-write:gateguard-fact-force': flags('pre:edit-write:gateguard-fact-force', 'scripts/hooks/gateguard-fact-force.js'),
   'pre:hookify-runtime': flags('pre:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
@@ -31,7 +27,6 @@ const ROUTES = {
   'stop:hookify-runtime': lifecycle('stop:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL, '10000'),
   'stop:plan-canvas-pending': lifecycle('stop:plan-canvas-pending', 'scripts/hooks/plan-canvas-pending.js', ALL, '30000'),
   'stop:format-typecheck': lifecycle('stop:format-typecheck', 'scripts/hooks/stop-format-typecheck.js', STD, '300000'),
-  'stop:check-console-log': lifecycle('stop:check-console-log', 'scripts/hooks/check-console-log.js', STD, '30000'),
 };
 
 function resolveRoot() {

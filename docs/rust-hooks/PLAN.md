@@ -71,6 +71,12 @@ checked by `scripts/harness-audit.js`, so deleting them needs those adapters ret
 `bin/ecc-hook` first. Node tests that run a native id need `target/release/ecc-hook` (the
 `bin/ecc-hook` Node fallback prints `unknown hook id` for it).
 
+Task 3a progress: `pre:write:doc-file-warning`, `pre:edit-write:suggest-compact`,
+`pre:config-protection`, `pre:governance-capture` and `stop:check-console-log` are native. Their JS
+entries stay for Antigravity, Cursor, OpenCode, `harness-audit.js`, `pre-write-doc-warn.js` and
+`post:governance-capture` (task 6). PowerShell classification in governance-capture calls
+`gateguard-fact-force.js` through `node -e` until task 10 ports it.
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads

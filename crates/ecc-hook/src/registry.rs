@@ -68,13 +68,13 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "pre:write:doc-file-warning",
-        Route::Node("scripts/hooks/doc-file-warning.js"),
+        Route::Native(crate::hooks::doc_file_warning::run),
         STD,
         false,
     ),
     flags(
         "pre:edit-write:suggest-compact",
-        Route::Node("scripts/hooks/suggest-compact.js"),
+        Route::Native(crate::hooks::suggest_compact::run),
         STD,
         false,
     ),
@@ -89,13 +89,13 @@ pub static HOOKS: &[Hook] = &[
     },
     flags(
         "pre:governance-capture",
-        Route::Node("scripts/hooks/governance-capture.js"),
+        Route::Native(crate::hooks::governance_capture::run),
         STD,
         false,
     ),
     flags(
         "pre:config-protection",
-        Route::Node("scripts/hooks/config-protection.js"),
+        Route::Native(crate::hooks::config_protection::run),
         STD,
         false,
     ),
@@ -200,7 +200,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:check-console-log",
-        Route::Node("scripts/hooks/check-console-log.js"),
+        Route::Native(crate::hooks::check_console_log::run),
         STD,
         30_000,
     ),
