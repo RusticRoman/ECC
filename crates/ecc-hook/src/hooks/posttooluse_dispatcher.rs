@@ -23,7 +23,6 @@ pub struct SubHook {
     pub id: &'static str,
     pub matcher: &'static str,
     pub profiles: &'static str,
-    pub script: &'static str,
     pub runner: Runner,
 }
 
@@ -31,14 +30,12 @@ const fn sub(
     id: &'static str,
     matcher: &'static str,
     profiles: &'static str,
-    script: &'static str,
     runner: Runner,
 ) -> SubHook {
     SubHook {
         id,
         matcher,
         profiles,
-        script,
         runner,
     }
 }
@@ -48,56 +45,48 @@ pub const SYNC_HOOKS: [SubHook; 8] = [
         "post:hookify-runtime",
         "*",
         ALL,
-        "scripts/hooks/hookify-runtime.js",
         Runner::Native(hookify_post),
     ),
     sub(
         "post:edit:design-quality-check",
         "Edit|Write|MultiEdit",
         STD,
-        "scripts/hooks/design-quality-check.js",
         Runner::Native(post_edit::design_quality_check),
     ),
     sub(
         "post:edit:accumulator",
         "Edit|Write|MultiEdit",
         STD,
-        "scripts/hooks/post-edit-accumulator.js",
         Runner::Native(post_edit::accumulator),
     ),
     sub(
         "post:edit:console-warn",
         "Edit",
         STD,
-        "scripts/hooks/post-edit-console-warn.js",
         Runner::Native(post_edit::console_warn),
     ),
     sub(
         "post:governance-capture",
         "Bash|PowerShell|Write|Edit|MultiEdit",
         STD,
-        "scripts/hooks/governance-capture.js",
         Runner::Native(governance_capture::run),
     ),
     sub(
         "post:session-activity-tracker",
         "*",
         STD,
-        "scripts/hooks/session-activity-tracker.js",
         Runner::Native(session_activity_tracker::run),
     ),
     sub(
         "post:ecc-metrics-bridge",
         "*",
         ALL,
-        "scripts/hooks/ecc-metrics-bridge.js",
         Runner::Native(ecc_metrics_bridge::run),
     ),
     sub(
         "post:ecc-context-monitor",
         "*",
         STD,
-        "scripts/hooks/ecc-context-monitor.js",
         Runner::Native(ecc_context_monitor::run),
     ),
 ];
@@ -107,28 +96,24 @@ pub const ASYNC_HOOKS: [SubHook; 4] = [
         "post:bash:dispatcher",
         "Bash",
         ALL,
-        "scripts/hooks/post-bash-dispatcher.js",
         Runner::Native(post_bash::run),
     ),
     sub(
         "post:quality-gate",
         "Edit|Write|MultiEdit",
         STD,
-        "scripts/hooks/quality-gate.js",
         Runner::Native(quality_gate::run),
     ),
     sub(
         "post:observe:continuous-learning",
         "*",
         STD,
-        "scripts/hooks/observe-runner.js",
         Runner::Native(observe_runner::run),
     ),
     sub(
         "post:skill:track",
         "Skill",
         STD,
-        "scripts/hooks/skill-run-tracker.js",
         Runner::Native(skill_run_tracker::run),
     ),
 ];
@@ -197,8 +182,8 @@ fn dry_run_preview(hook: &SubHook, raw: &str) -> String {
         format!(" target={target}")
     };
     format!(
-        "[DryRun] Hook \"{}\" would execute: {} (enabled=true, profiles={}){suffix}\n",
-        hook.id, hook.script, hook.profiles
+        "[DryRun] Hook \"{0}\" would execute: {0} (enabled=true, profiles={1}){suffix}\n",
+        hook.id, hook.profiles
     )
 }
 

@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 /**
- * InsAIts Security Monitor - wrapper for run-with-flags compatibility.
+ * InsAIts Security Monitor - Node entry point for the opt-in monitor.
  *
- * This thin wrapper receives stdin from the hooks infrastructure and
- * delegates to the Python-based insaits-security-monitor.py script.
- *
- * The wrapper exists because run-with-flags.js spawns child scripts
- * via `node`, so a JS entry point is needed to bridge to Python.
+ * This thin wrapper receives hook stdin and delegates to the Python-based
+ * insaits-security-monitor.py script next to it.
  */
 
 'use strict';

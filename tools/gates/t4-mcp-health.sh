@@ -25,19 +25,9 @@ else
   report a_native_routes bad "$native/2 native, still node:$not_native"
 fi
 
-routed=""
-for id in $ids; do
-  grep -q "'$id':" scripts/hooks/legacy-route.js && routed="$routed $id"
-done
-if [ -z "$routed" ]; then
-  report b_legacy_routes_removed ok "0/2 ids left in legacy-route.js ROUTES"
-else
-  report b_legacy_routes_removed bad "still routed:$routed"
-fi
-
 f=mcp-health-check.js
 if [ -e "scripts/hooks/$f" ]; then
-  refs=$(git grep -l "$f" -- . ':!scripts/hooks/legacy-route.js' ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' ':!docs/rust-hooks' | paste -sd, -)
+  refs=$(git grep -l "$f" -- . ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' ':!docs/rust-hooks' | paste -sd, -)
   if [ -n "$refs" ]; then
     report c_js_entry ok "kept, referenced by [$refs]"
   else
@@ -69,7 +59,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|mcp-health-check|legacy-route|ecc-hook-command|claude-config-dir-routing'
+  pattern='hooks\.json|mcp-health-check|ecc-hook-command|claude-config-dir-routing'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report g_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

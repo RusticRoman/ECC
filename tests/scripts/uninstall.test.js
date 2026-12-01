@@ -198,7 +198,7 @@ function runTests() {
     const claudeRoot = path.join(projectRoot, '.claude');
     const userPackagePath = path.join(claudeRoot, 'package.json');
     const scriptsPackagePath = path.join(claudeRoot, 'scripts', 'package.json');
-    const hooksPackagePath = path.join(claudeRoot, 'scripts', 'hooks', 'package.json');
+    const toolsPackagePath = path.join(claudeRoot, 'scripts', 'tools', 'package.json');
     const libPackagePath = path.join(claudeRoot, 'scripts', 'lib', 'package.json');
     const statePath = path.join(claudeRoot, 'ecc', 'install-state.json');
     const userPackage = '{"name":"user-claude-config","type":"module"}\n';
@@ -225,7 +225,7 @@ function runTests() {
           timeout: CLI_TIMEOUT_MS,
         }
       );
-      assert.deepStrictEqual(JSON.parse(fs.readFileSync(hooksPackagePath, 'utf8')), { type: 'commonjs' });
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(toolsPackagePath, 'utf8')), { type: 'commonjs' });
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(libPackagePath, 'utf8')), { type: 'commonjs' });
       assert.strictEqual(fs.readFileSync(scriptsPackagePath, 'utf8'), userScriptsPackage);
 
@@ -236,7 +236,7 @@ function runTests() {
       assert.strictEqual(uninstallResult.code, 0, uninstallResult.stderr);
       assert.strictEqual(fs.readFileSync(userPackagePath, 'utf8'), userPackage);
       assert.strictEqual(fs.readFileSync(scriptsPackagePath, 'utf8'), userScriptsPackage);
-      assert.ok(!fs.existsSync(hooksPackagePath));
+      assert.ok(!fs.existsSync(toolsPackagePath));
       assert.ok(!fs.existsSync(libPackagePath));
       assert.ok(!fs.existsSync(statePath));
     } finally {

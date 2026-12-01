@@ -22,12 +22,12 @@ impl Fixture {
         ));
         let _ = std::fs::remove_dir_all(&base);
         let fixture = Fixture { base };
-        for dir in ["home", "work", "plugin/scripts/hooks", "homunculus"] {
+        for dir in ["home", "work", "plugin/bin", "homunculus"] {
             std::fs::create_dir_all(fixture.base.join(dir)).unwrap();
         }
         std::fs::set_permissions(fixture.homunculus(), std::fs::Permissions::from_mode(0o700))
             .unwrap();
-        std::fs::write(fixture.plugin().join("scripts/hooks/run-with-flags.js"), "").unwrap();
+        std::fs::write(fixture.plugin().join("bin/ecc-hook"), "").unwrap();
         if let Some(config) = config {
             let dir = fixture.plugin().join("skills/continuous-learning");
             std::fs::create_dir_all(&dir).unwrap();
@@ -160,6 +160,17 @@ impl Drop for Fixture {
 
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn lifecycle_runs_from_a_root_with_only_the_launcher() {
+    //! A lifecycle id runs when the plugin root has bin/ecc-hook and no scripts/hooks JS.
+    let fixture = Fixture::new(None);
+    assert!(fixture.plugin().join("bin/ecc-hook").is_file());
+    assert!(!fixture.plugin().join("scripts").exists());
+    let stderr = fixture.stderr_for(9);
+    assert!(!stderr.contains("could not resolve"), "{stderr}");
+    assert!(stderr.contains("too short"), "{stderr}");
 }
 
 #[test]

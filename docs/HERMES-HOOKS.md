@@ -9,7 +9,7 @@ runtime — so Hermes operators get ECC's rules, skills, and commands with no
 hooks at all.
 
 This directory ports the two ECC hooks that matter outside Claude Code as
-self-contained Hermes-native hooks. No ECC runtime, no `run-with-flags.js`, no
+self-contained Hermes-native hooks. No ECC runtime, no `bin/ecc-hook` binary, no
 `.pi` extension — just two Python scripts and a config block.
 
 ## Why only these two

@@ -400,7 +400,7 @@ test('the underpowered warning clears once there are enough pairs', () => {
 test('unengaged reports scenarios the gate never fired on', () => {
   const rows = [
     row({ scenario: 'quiet', arm: 'gate', gateDenials: 0 }),
-    row({ scenario: 'quiet', arm: 'placebo', gateDenials: 0 }),
+    row({ scenario: 'quiet', arm: 'off', gateDenials: 0 }),
     row({ scenario: 'noisy', arm: 'gate', gateDenials: 2 })
   ];
   assert.deepStrictEqual(coverage.unengaged(rows), ['quiet']);
@@ -614,6 +614,10 @@ function syntheticIntentRunner(root, { fakeEnv = {}, arms = 'off,gate' } = {}) {
   const config = path.join(root, 'claude-config');
   fs.mkdirSync(repo);
   fs.cpSync(path.join(ROOT, 'scripts'), path.join(repo, 'scripts'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'bin'), path.join(repo, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'target', 'release'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'target', 'release', 'ecc-hook'), path.join(repo, 'target', 'release', 'ecc-hook'));
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'target/\n');
   fs.cpSync(DIR, copied, { recursive: true });
   fs.mkdirSync(path.join(repo, 'docker', 'context-profiles'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docker', 'context-profiles', 'ai-eval-lib.js'), path.join(repo, 'docker', 'context-profiles', 'ai-eval-lib.js'));
@@ -684,15 +688,15 @@ test('actual runner stops before recording a gated trial whose hook never ran', 
   } finally { removeOwnedRunnerFixture(root); }
 });
 
-test('actual runner freezes arm-patch source and refuses changed-input resume before dispatch', () => {
+test('actual runner freezes arm source and refuses changed-input resume before dispatch', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gg-intent-resume-'));
   try {
     const { copied, out, calls, config, run } = syntheticIntentRunner(root);
     const first = run();
     assert.strictEqual(first.status, 0, first.stderr);
     const meta = JSON.parse(fs.readFileSync(path.join(out, 'meta.json'), 'utf8'));
-    const patch = path.join(copied, 'arm-patch.js');
-    assert.strictEqual(meta.sourceFingerprints['arm-patch.js'], evidence.hashFile(patch));
+    const patch = path.join(copied, 'arms.js');
+    assert.strictEqual(meta.sourceFingerprints['arms.js'], evidence.hashFile(patch));
     assert.deepStrictEqual(fs.readdirSync(path.join(config, 'projects')), ['concurrent-gateguard-intent-OTHER'], 'concurrent folder survives exact cleanup');
     const results = fs.readFileSync(path.join(out, 'results.jsonl'), 'utf8');
     const callsBefore = fs.readFileSync(calls, 'utf8');

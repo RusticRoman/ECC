@@ -1,14 +1,11 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::common::env::{env_is, is_truthy_flag, truthy_var};
-use crate::common::spawn::Outcome;
 use crate::flags::{self, check_hook};
 use crate::input::{self, Input};
-use crate::node_fallback::{self, NodeCall};
 use crate::output::{self, write_stderr, write_stderr_line, write_stdout};
 use crate::registry::{self, Hook, Launch, Route};
 use crate::root;
@@ -17,7 +14,6 @@ use crate::{Env, HookCtx, HookResult};
 
 const BOOTSTRAP_TIMEOUT_MS: u64 = 30_000;
 const LIFECYCLE_MAX_TIMEOUT_MS: u64 = 300_000;
-const RUN_WITH_FLAGS: &str = "scripts/hooks/run-with-flags.js";
 const GATEGUARD_HOOKS: [&str; 3] = [
     "pre:bash:gateguard-fact-force",
     "pre:powershell:gateguard-fact-force",
@@ -95,14 +91,7 @@ fn disabled(hook: &Hook, env: &Env) -> bool {
 }
 
 fn run_direct(hook: &Hook, root: &Path, env: &Env) -> i32 {
-    let handler = match hook.route {
-        Route::Native(handler) => handler,
-        Route::Node(script) => {
-            let reason = node_fallback::exec(root.join(script), hook.args, env);
-            write_stderr(&format!("[ecc-hook] {reason}\n"));
-            return 0;
-        }
-    };
+    let Route::Native(handler) = hook.route;
     watchdog::install("PostToolUse dispatcher", env);
     let (input, max_stdin) = read_input(env, true);
     let ctx = HookCtx {
@@ -140,14 +129,6 @@ fn run_direct(hook: &Hook, root: &Path, env: &Env) -> i32 {
     }
 }
 
-fn runner_args(hook: &Hook, script: &str) -> Vec<String> {
-    vec![
-        hook.flag_id.to_string(),
-        script.to_string(),
-        hook.profiles.to_string(),
-    ]
-}
-
 fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
     watchdog::install("plugin hook bootstrap", &env);
     let (input, max_stdin) = read_input(&env, false);
@@ -167,41 +148,10 @@ fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
         output::bootstrap_passthrough(raw, b"", Some(0));
         return 0;
     }
-    let script = match hook.route {
-        Route::Native(handler) => {
-            let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_dir, &env);
-            output::bootstrap_passthrough(raw, stdout.as_bytes(), Some(code));
-            return code;
-        }
-        Route::Node(script) => script,
-    };
-    let outcome = match hook.launch {
-        Launch::Flags => node_fallback::run(NodeCall {
-            script: PathBuf::from(&root_dir).join(RUN_WITH_FLAGS),
-            args: runner_args(hook, script),
-            stdin: raw,
-            env: &env,
-            timeout: None,
-            capture_stdout: true,
-            capture_stderr: false,
-        }),
-        _ => node_fallback::run(NodeCall {
-            script: PathBuf::from(&root_dir).join(script),
-            args: hook.args.iter().map(|a| a.to_string()).collect(),
-            stdin: raw,
-            env: &env,
-            timeout: Some(Duration::from_millis(BOOTSTRAP_TIMEOUT_MS)),
-            capture_stdout: true,
-            capture_stderr: true,
-        }),
-    };
-    output::bootstrap_passthrough(raw, &outcome.stdout, outcome.status);
-    write_stderr(&String::from_utf8_lossy(&outcome.stderr));
-    if let Some(reason) = outcome.failure_reason("terminated by signal ") {
-        write_stderr(&format!("[Hook] bootstrap execution failed: {reason}\n"));
-        return 0;
-    }
-    outcome.status.unwrap_or(0)
+    let Route::Native(handler) = hook.route;
+    let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_dir, &env);
+    output::bootstrap_passthrough(raw, stdout.as_bytes(), Some(code));
+    code
 }
 
 fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
@@ -214,8 +164,7 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
         .cloned()
         .unwrap_or_default();
     let resolved = root::resolve(&root::cwd(), Path::new(&plugin_root));
-    let runner = resolved.join(RUN_WITH_FLAGS);
-    if plugin_root.is_empty() || !runner.exists() {
+    if plugin_root.is_empty() || !resolved.join(root::LAUNCHER).is_file() {
         write_stderr(
             "[Hook] lifecycle bootstrap could not resolve ECC plugin root; skipping hook\n",
         );
@@ -240,39 +189,11 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
         "ECC_HOOK_DEADLINE_MS".to_string(),
         (watchdog::now_ms() + timeout).to_string(),
     );
-    let script = match hook.route {
-        Route::Native(handler) => {
-            let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_text, &env);
-            if stdout != input.raw {
-                write_stdout(stdout.as_bytes());
-            }
-            return code;
-        }
-        Route::Node(script) => script,
-    };
-    let outcome: Outcome = node_fallback::run(NodeCall {
-        script: runner,
-        args: runner_args(hook, script),
-        stdin: input.raw.as_bytes(),
-        env: &env,
-        timeout: Some(Duration::from_millis(timeout)),
-        capture_stdout: true,
-        capture_stderr: true,
-    });
-    let failure = outcome.failure_reason("signal ");
-    let mut stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
-    let mut code = outcome.status.unwrap_or(0);
-    if let Some(reason) = &failure {
-        stderr.push_str(&format!(
-            "[Hook] lifecycle runner failed for {}: {reason}\n",
-            hook.id
-        ));
-        code = 1;
+    let Route::Native(handler) = hook.route;
+    let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_text, &env);
+    if stdout != input.raw {
+        write_stdout(stdout.as_bytes());
     }
-    if failure.is_none() && outcome.stdout != input.raw.as_bytes() {
-        write_stdout(&outcome.stdout);
-    }
-    write_stderr(&stderr);
     code
 }
 

@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { readStdinRaw, resolveMaxStdin } = require('./hook-input');
+const { readStdinRaw, resolveMaxStdin } = require('../lib/hook-input');
 const { isHookEnabled, isDryRun } = require('../lib/hook-flags');
 
 function parseArgs(argv) {

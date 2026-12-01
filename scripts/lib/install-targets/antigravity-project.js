@@ -20,7 +20,7 @@ const SUPPORTED_SOURCE_PREFIXES = [
   'skills',
   'hooks',
   'bin',
-  'scripts/hooks',
+  'scripts/tools',
   'scripts/lib',
   'mcp-configs',
   '.mcp.json',
@@ -164,7 +164,7 @@ module.exports = createInstallTargetAdapter({
                 scaffoldOnly: false,
                 mergePayload: buildAntigravityHooksConfig({
                   profile,
-                  bridgeScript: path.join(targetRoot, 'scripts', 'hooks', 'antigravity-hook-bridge.js'),
+                  bridgeScript: path.join(targetRoot, 'scripts', 'tools', 'antigravity-hook-bridge.js'),
                 }),
               }),
               createManagedOperation({
@@ -218,7 +218,7 @@ module.exports = createInstallTargetAdapter({
             return operations;
           }
 
-          if (['bin', 'scripts/hooks', 'scripts/lib'].includes(normalizedSourcePath)) {
+          if (['bin', 'scripts/tools', 'scripts/lib'].includes(normalizedSourcePath)) {
             return [adapter.createScaffoldOperation(module.id, normalizedSourcePath, planningInput)];
           }
 

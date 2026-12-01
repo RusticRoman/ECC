@@ -47,7 +47,7 @@ Use the smallest set of reads needed for the user's question.
 - `skills/*/SKILL.md`: reusable workflows and domain playbooks
 - `agents/*.md`: delegated subagent role prompts
 - `rules/`: language and harness rules
-- `hooks/README.md`, `hooks/hooks.json`, `scripts/hooks/`: hook behavior and safety gates
+- `hooks/README.md`, `hooks/hooks.json`, `crates/ecc-hook/`: hook behavior and safety gates
 - `manifests/install-*.json`: selective install modules, components, profiles, and target support
 - `docs/`: harness guides, architecture notes, translated docs, release docs
 

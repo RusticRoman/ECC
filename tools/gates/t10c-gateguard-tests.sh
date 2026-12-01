@@ -29,28 +29,6 @@ else
   report b_shared_helpers bad "support/gateguard.rs missing or Gate copied into a test file"
 fi
 
-for js in gateguard-fact-force gateguard-batch-message gateguard-scenarios gateguard-metrics; do
-  f=tests/hooks/$js.test.js
-  if [ -e "$f" ]; then
-    refs=$(git grep -l "$js.test" -- . ':!tools/gates' ':!docs/rust-hooks' ":!$f" | paste -sd, -)
-    if [ -n "$refs" ]; then
-      report "c_js_test $js" ok "kept, referenced by: $refs"
-    elif [ "$js" = gateguard-metrics ] && ! grep -qE 'gateguard-fact-force|run-with-flags|spawnSync' "$f"; then
-      report "c_js_test $js" ok "kept with lib-level cases only"
-    else
-      report "c_js_test $js" bad "$f still present and unreferenced"
-    fi
-  else
-    report "c_js_test $js" ok "deleted"
-  fi
-done
-
-if [ -e scripts/hooks/gateguard-fact-force.js ]; then
-  report d_js_entry_kept ok "scripts/hooks/gateguard-fact-force.js kept"
-else
-  report d_js_entry_kept bad "scripts/hooks/gateguard-fact-force.js was deleted"
-fi
-
 if git diff --quiet task-10-base -- crates/ecc-hook/src/gateguard/powershell_destructive.rs; then
   report e_ps_untouched ok "powershell_destructive.rs unchanged"
 else

@@ -57,14 +57,7 @@ if [ ! -x "$release" ]; then
   cp target/debug/ecc-hook "$release" && built_tmp=1
 fi
 
-node tests/hooks/run-with-flags-no-output.test.js >"$out/no-output.log" 2>&1
-line=$(grep 'SessionEnd unresolved-root fallback stays silent' "$out/no-output.log")
-case $line in
-  *PASS*) report e_missing_root ok "$line" ;;
-  *) report e_missing_root bad "${line:-test line not found} $(grep -A1 'SessionEnd unresolved-root' "$out/no-output.log" | tail -n 1)" ;;
-esac
-
-pattern='hooks\.json|session-start|session-end|pre-compact|evaluate-session|cost-tracker|desktop-notify|legacy-route|ecc-hook-command'
+pattern='hooks\.json|session-start|session-end|pre-compact|evaluate-session|cost-tracker|desktop-notify|ecc-hook-command'
 files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
 if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
   report f_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

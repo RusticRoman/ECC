@@ -17,8 +17,6 @@ for m in code_lexer file_context change_profile readonly_shell metrics; do
   else
     report "b_test_$m" bad "$t missing"
   fi
-  js=scripts/lib/gateguard-$(echo "$m" | tr _ -).js
-  if [ -f "$js" ]; then report "c_js_kept_$m" ok "$js kept for task 10"; else report "c_js_kept_$m" bad "$js deleted"; fi
 done
 
 if grep -q '^pub mod gateguard;' crates/ecc-hook/src/lib.rs; then

@@ -12,7 +12,7 @@ To try it on macOS or Linux, adapt the existing statusline example in
 {
   "statusLine": {
     "type": "command",
-    "command": "ECC_STATUSLINE_USAGE=1 /absolute/path/to/node /absolute/path/to/ecc/scripts/hooks/ecc-statusline.js"
+    "command": "ECC_STATUSLINE_USAGE=1 /absolute/path/to/node /absolute/path/to/ecc/scripts/tools/ecc-statusline.js"
   }
 }
 ```

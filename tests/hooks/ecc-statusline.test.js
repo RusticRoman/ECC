@@ -1,5 +1,5 @@
 /**
- * Tests for scripts/hooks/ecc-statusline.js
+ * Tests for scripts/tools/ecc-statusline.js
  *
  * Run with: node tests/hooks/ecc-statusline.test.js
  */
@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { formatDuration, buildContextBar, readCurrentTask } = require('../../scripts/hooks/ecc-statusline');
+const { formatDuration, buildContextBar, readCurrentTask } = require('../../scripts/tools/ecc-statusline');
 
 // Test helper
 function test(name, fn) {

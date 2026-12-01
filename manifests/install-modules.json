@@ -106,7 +106,7 @@
       "paths": [
         "bin",
         "hooks",
-        "scripts/hooks",
+        "scripts/tools",
         "scripts/lib"
       ],
       "targets": [

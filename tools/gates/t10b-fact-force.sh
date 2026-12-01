@@ -15,19 +15,7 @@ for id in pre:edit-write:gateguard-fact-force pre:powershell:gateguard-fact-forc
   else
     report "a_native_route $id" bad "not Route::Native"
   fi
-  if grep -q "'$id':" scripts/hooks/legacy-route.js; then
-    report "b_legacy_route $id" bad "still in legacy-route.js ROUTES"
-  else
-    report "b_legacy_route $id" ok "not in legacy-route.js ROUTES"
-  fi
 done
-
-node_rows=$(grep -c 'Route::Node("scripts/hooks/gateguard-fact-force.js")' "$reg")
-if [ "$node_rows" -eq 0 ]; then
-  report c_no_node_rows ok "0 registry rows route to gateguard-fact-force.js"
-else
-  report c_no_node_rows bad "$node_rows registry rows route to gateguard-fact-force.js"
-fi
 
 bridges=$(grep -lE 'node.*-e|gateguard-fact-force\.js|POWERSHELL_BRIDGE' crates/ecc-hook/src/hooks/pre_bash.rs crates/ecc-hook/src/hooks/governance_capture.rs 2>/dev/null | paste -sd, -)
 if [ -z "$bridges" ]; then
@@ -40,18 +28,6 @@ if [ -e crates/ecc-hook/src/hooks/gateguard_fact_force.rs ] || [ -e crates/ecc-h
   report e_native_module ok "hooks/gateguard_fact_force present"
 else
   report e_native_module bad "hooks/gateguard_fact_force missing"
-fi
-
-f=scripts/hooks/gateguard-fact-force.js
-if [ -e "$f" ]; then
-  refs=$(git grep -l "gateguard-fact-force" -- . ':!scripts/hooks/legacy-route.js' ':!tools/gates' ':!crates' ":!$f" ':!docs/rust-hooks' | paste -sd, -)
-  if [ -n "$refs" ]; then
-    report f_js_entry ok "kept, referenced by: $refs"
-  else
-    report f_js_entry bad "$f unreferenced but still present"
-  fi
-else
-  report f_js_entry ok "$f deleted"
 fi
 
 rt=crates/ecc-hook/tests/gateguard_fact_force.rs
@@ -87,7 +63,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|gateguard|governance-capture|pre:bash:dispatcher|legacy-route|ecc-hook-command'
+  pattern='hooks\.json|gateguard|governance-capture|pre:bash:dispatcher|ecc-hook-command'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report k_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

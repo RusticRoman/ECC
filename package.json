@@ -158,7 +158,7 @@
     "scripts/release-video-suite.js",
     "scripts/dashboard-web.js",
     "scripts/skills-health.js",
-    "scripts/hooks/",
+    "scripts/tools/",
     "scripts/install-apply.js",
     "scripts/install-guided.js",
     "scripts/install-plan.js",

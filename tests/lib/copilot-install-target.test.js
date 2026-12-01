@@ -327,7 +327,7 @@ test('rule transform keeps lowercase readme links and rewrites uppercase .MD rul
 test('unsupported source paths produce no operations', () => {
   const operations = planFor([
     { id: 'commands-core', paths: ['commands', 'scripts/harness-audit.js'] },
-    { id: 'hooks-runtime', paths: ['hooks', 'scripts/hooks'] },
+    { id: 'hooks-runtime', paths: ['hooks', 'scripts/tools'] },
     { id: 'platform-configs', paths: ['.claude-plugin', '.codex', 'mcp-configs'] },
   ]);
   assert.strictEqual(operations.length, 0);

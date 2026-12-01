@@ -24,26 +24,14 @@ else
   report a_native_routes bad "$native/2 native, still node:$not_native"
 fi
 
-unexplained=""
-summary=""
+left=""
 for f in session-end-marker.js cost-tracker.js; do
-  if [ ! -e "scripts/hooks/$f" ]; then
-    summary="$summary $f=deleted"
-    continue
-  fi
-  refs=$(git grep -l "$f" -- . ':!scripts/hooks/legacy-route.js' ':!crates' ':!docs' ':!*.md' | grep -v "^scripts/hooks/$f$" | paste -sd, -)
-  if grep -q "scripts/hooks/$f" scripts/hooks/legacy-route.js; then
-    unexplained="$unexplained $f(still in legacy-route ROUTES)"
-  elif [ -n "$refs" ]; then
-    summary="$summary $f=kept(refs:$refs)"
-  else
-    unexplained="$unexplained $f(no external refs)"
-  fi
+  [ -e "scripts/hooks/$f" ] && left="$left $f"
 done
-if [ -z "$unexplained" ]; then
-  report b_js_entry ok "$summary"
+if [ -z "$left" ]; then
+  report b_js_entry ok "0/2 entry files remain in scripts/hooks"
 else
-  report b_js_entry bad "$unexplained;$summary"
+  report b_js_entry bad "still present:$left"
 fi
 
 if cargo clippy -p ecc-hook --all-targets -- -D warnings >"$out/clippy.log" 2>&1; then
@@ -60,7 +48,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|cost-tracker|session-end-marker|observer-session|legacy-route|ecc-hook-command|stop-hooks-stdout'
+  pattern='hooks\.json|cost-tracker|session-end-marker|observer-session|ecc-hook-command|stop-hooks-stdout'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report e_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

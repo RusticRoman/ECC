@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 const { resolveWindowsBashCandidates } = require('../../scripts/lib/windows-bash');
-const { buildUsageLines } = require('../../scripts/hooks/ecc-statusline');
+const { buildUsageLines } = require('../../scripts/tools/ecc-statusline');
 const { buildUsageLine } = require('../../scripts/lib/statusline-render');
 const shellQuote = value => {
   const portable = process.platform === 'win32' ? value.split('\\').join('/') : value;
@@ -28,8 +28,8 @@ function registeredDisplay(t, payload, options = {}, bridge, inspect) {
   if (bridge) fs.writeFileSync(bridgePath, JSON.stringify(bridge));
   const example = JSON.parse(fs.readFileSync(path.join(repoRoot, 'examples/statusline.json'), 'utf8'));
   const command = example.statusLine.command.replace(/^node /, `${shellQuote(process.execPath)} `)
-    .replace('"<plugin-root>/scripts/hooks/ecc-statusline.js"',
-      shellQuote(path.join(repoRoot, 'scripts/hooks/ecc-statusline.js')));
+    .replace('"<plugin-root>/scripts/tools/ecc-statusline.js"',
+      shellQuote(path.join(repoRoot, 'scripts/tools/ecc-statusline.js')));
   const settingsPath = path.join(configDir, 'settings.json');
   fs.writeFileSync(settingsPath, JSON.stringify({ statusLine: { ...example.statusLine, command } }));
   const before = fs.readFileSync(settingsPath);

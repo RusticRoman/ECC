@@ -40,17 +40,6 @@ else
   report c_tests bad "missing:$missing"
 fi
 
-kept=""
-for f in scripts/lib/gateguard-target-class.js scripts/lib/gateguard-search-filters.js scripts/lib/gateguard-turn-scan.js \
-  scripts/lib/gateguard-search-evidence.js scripts/lib/gateguard-state.js scripts/hooks/gateguard-heredoc.js; do
-  [ -e "$f" ] || kept="$kept $f"
-done
-if [ -z "$kept" ]; then
-  report d_js_kept ok "JS libs kept"
-else
-  report d_js_kept bad "deleted:$kept"
-fi
-
 if cargo clippy -p ecc-hook --all-targets -- -D warnings >"$out/clippy.log" 2>&1; then
   report e_clippy ok "clippy -D warnings exit 0"
 else

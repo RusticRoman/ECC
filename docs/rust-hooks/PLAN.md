@@ -149,29 +149,24 @@ five hook-only libs (`context-gate-state`, `session-cost-snapshot`, `hook-sessio
 `tools/gates/t11a-retarget.sh`. The per-task gates t3a to t8 still name deleted JS for parity
 runs and no longer apply.
 
-Installs do not ship `target/`, so an installed harness without a built binary falls back to
-`legacy-route.js`, which prints "unknown hook id" and exits 0 (fail open).
+## Task 11b progress
 
-Remaining `scripts/hooks` files:
+The Node plumbing is gone. `Route` has only `Native`, `node_fallback.rs` and `RUN_WITH_FLAGS` are
+deleted, and `SubHook.script` is dropped. The lifecycle root check accepts a root that holds
+`bin/ecc-hook` (test `lifecycle_runs_from_a_root_with_only_the_launcher`). Installs do not ship
+`target/`, so `bin/ecc-hook` without a built binary prints
+`[ecc-hook] native binary missing; run: cargo build --release -p ecc-hook` to stderr and exits 0
+(fail open). Codex runs `exec sh "$PLUGIN_ROOT/bin/ecc-hook" session:start`.
 
-| File | What it is | Run by | Lines | Native id covers it |
-|---|---|---|---:|---|
-| antigravity-hook-bridge.js | Antigravity payload adapter, calls native ids | Antigravity installs via `scripts/antigravity/hook-bridge.js` | 210 | no, adapter |
-| check-hook-enabled.js | profile/flag check helper | `run-with-flags-shell.sh` | 12 | no, flags live in the crate |
-| context-prompt-suggestions.js | context companion prompt suggestions | no runtime caller, tests only | 114 | no |
-| context-routing-index.js | context routing library | `scripts/lib/context-profile-commands.js`, context-prompt-suggestions | 25 | no, library |
-| cursor-session-env.js | Cursor session env export | `.cursor/hooks/session-start.js`, install-executor | 50 | no |
-| ecc-statusline.js | statusline command | `examples/statusline.json` | 245 | no, not a hook |
-| gateguard-fact-force.js | GateGuard JS (kept by brief) | dev eval scripts, docker arms, run-with-flags | 2848 | yes, three gateguard ids |
-| gateguard-heredoc.js | GateGuard heredoc helper (kept by brief) | gateguard-fact-force.js | 265 | yes, via gateguard ids |
-| hook-input-limits.js | stdin cap helper | bootstraps, run-with-flags | 111 | no, library |
-| hook-input.js | bounded stdin reader | bootstraps, run-with-flags, Antigravity bridges | 178 | no, library |
-| hook-watchdog.js | child timeout helper | bootstraps, run-with-flags | 103 | no, library |
-| insaits-security-monitor.py | opt-in InsAIts monitor | insaits-security-wrapper.js | 269 | no |
-| insaits-security-wrapper.js | opt-in InsAIts launcher | user settings only | 119 | no |
-| legacy-route.js | fallback when the binary is missing | `bin/ecc-hook` | 67 | no, empty ROUTES |
-| lifecycle-hook-bootstrap.js | lifecycle bootstrap | legacy-route.js | 137 | no |
-| plugin-hook-bootstrap.js | plugin root bootstrap | `hooks/codex-hooks.json` (runs `bin/ecc-hook session:start`), legacy-route.js | 367 | no, wrapper |
-| pretooluse-visible-output.js | PreToolUse output shaping | run-with-flags.js | 41 | no, library |
-| run-with-flags-shell.sh | shell runner for user hooks | user configs | 58 | no |
-| run-with-flags.js | profile-gated runner for JS hooks | `dispatch.rs` (`RUN_WITH_FLAGS`), docker arms, bootstraps | 363 | no, runner |
+Deleted: `legacy-route.js`, `run-with-flags.js`, `run-with-flags-shell.sh`,
+`check-hook-enabled.js`, `plugin-hook-bootstrap.js`, `lifecycle-hook-bootstrap.js`,
+`hook-input-limits.js`, `hook-watchdog.js`, `pretooluse-visible-output.js`,
+`context-prompt-suggestions.js`, `gateguard-fact-force.js`, `gateguard-heredoc.js`, the
+`scripts/lib/gateguard-*` libs except `gateguard-metrics.js`, `docker/gateguard-effectiveness/arm-patch.js`
+and their tests. The GateGuard dev scripts and docker arms now run the native binary, so only the
+`off` and `gate` arms remain.
+
+Moved to `scripts/tools` (not hooks): `ecc-statusline.js`, `insaits-security-wrapper.js`,
+`insaits-security-monitor.py`, `cursor-session-env.js`, `antigravity-hook-bridge.js`,
+`context-routing-index.js`. `hook-input.js` moved to `scripts/lib`. `scripts/hooks` no longer
+exists. Gate: `tools/gates/t11b-cleanup.sh`.

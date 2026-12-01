@@ -80,8 +80,8 @@ function runTests() {
     const files = [
       'scripts/lib/hook-flags.js',
       'scripts/lib/resolve-ecc-root.js',
-      'scripts/hooks/plugin-hook-bootstrap.js',
-      'scripts/hooks/run-with-flags.js',
+      'crates/ecc-hook/src/dispatch.rs',
+      'crates/ecc-hook/src/root.rs',
       'crates/ecc-hook/src/hooks/observe_runner.rs',
       'crates/ecc-hook/src/hooks/posttooluse_dispatcher.rs',
     ];

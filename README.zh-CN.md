@@ -438,8 +438,7 @@ ECC/
 |   |-- lib/                     # 通用工具库
 |   |   |-- utils.js             # 跨平台文件 / 路径 / 系统工具
 |   |   |-- package-manager.js   # 包管理器检测与选择
-|   |-- hooks/                   # 钩子实现
-|   |   |-- run-with-flags.js    # 按配置文件门控的 JS 钩子运行器
+|   |-- tools/                   # 非钩子的 Node 工具（状态栏、桥接脚本）
 |   |-- setup-package-manager.js # 交互式包管理器设置
 |
 |-- tests/            # 测试套件（新增）

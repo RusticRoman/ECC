@@ -28,7 +28,7 @@ else
 fi
 
 pattern=$(for f in $deleted; do printf '%s\n' "hooks/$f\\.js|require\\(['\"]\\./$f['\"]"; done | paste -sd'|' -)
-harness=".cursor .opencode/plugins .opencode/package.json scripts/hooks scripts/antigravity scripts/dashboard-web.js scripts/observability-readiness.js scripts/harness-audit.js hooks examples .agents skills .kiro manifests"
+harness=".cursor .opencode/plugins .opencode/package.json scripts/antigravity scripts/dashboard-web.js scripts/observability-readiness.js scripts/harness-audit.js hooks examples .agents skills .kiro manifests"
 refs=$(grep -rlIE --exclude-dir=node_modules --exclude-dir=dist "$pattern" $harness 2>/dev/null | grep -v '\.py$' | paste -sd, -)
 if [ -z "$refs" ]; then
   report b_no_harness_refs ok "no harness, adapter or manifest file names a deleted hook script"
@@ -76,7 +76,7 @@ if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
     report f_list_json bad "bin/ecc-hook --list: $(head -c 200 "$out/list.check" 2>/dev/null)"
   fi
 
-  pattern='hooks\.json|run-with-flags|hookify|statusline|CLAUDE_CONFIG_DIR|integration/hooks|cursor|antigravity|opencode|dashboard-web|observability-readiness|harness-audit|memory-persistence|ecc-hook|install-apply|dry-run|hook-consent|grok-harness|plugin-hook-bootstrap|module-extension|hooks/hooks\.test'
+  pattern='hooks\.json|hookify|statusline|CLAUDE_CONFIG_DIR|integration/hooks|cursor|antigravity|opencode|dashboard-web|observability-readiness|harness-audit|memory-persistence|ecc-hook|install-apply|dry-run|hook-consent|grok-harness|module-extension|hooks/hooks\.test'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | grep -v 'gateguard-' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report g_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

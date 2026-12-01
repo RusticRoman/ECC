@@ -25,31 +25,14 @@ else
   report a_native_routes bad "$native/3 native, still node:$not_native"
 fi
 
-routed=""
-for id in $ids; do
-  grep -q "'$id':" scripts/hooks/legacy-route.js && routed="$routed $id"
-done
-if [ -z "$routed" ]; then
-  report b_legacy_routes_removed ok "0/3 ids left in legacy-route.js ROUTES"
-else
-  report b_legacy_routes_removed bad "still routed:$routed"
-fi
-
-kept=""
-unexplained=""
+left=""
 for f in session-end.js evaluate-session.js pre-compact.js; do
-  [ -e "scripts/hooks/$f" ] || continue
-  refs=$(git grep -l "$f" -- . ':!scripts/hooks/legacy-route.js' ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' | paste -sd, -)
-  if [ -n "$refs" ]; then
-    kept="$kept $f<-[$refs]"
-  else
-    unexplained="$unexplained $f"
-  fi
+  [ -e "scripts/hooks/$f" ] && left="$left $f"
 done
-if [ -z "$unexplained" ]; then
-  report c_js_entries ok "deleted or externally referenced:${kept:- all deleted}"
+if [ -z "$left" ]; then
+  report c_js_entries ok "0/3 entry files remain in scripts/hooks"
 else
-  report c_js_entries bad "unreferenced but still present:$unexplained"
+  report c_js_entries bad "still present:$left"
 fi
 
 if cargo clippy -p ecc-hook --all-targets -- -D warnings >"$out/clippy.log" 2>&1; then
@@ -66,7 +49,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|session-end|pre-compact|evaluate-session|llm-summary|transcript-context|legacy-route|ecc-hook-command'
+  pattern='hooks\.json|session-end|pre-compact|evaluate-session|llm-summary|transcript-context|ecc-hook-command'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report f_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

@@ -7,11 +7,11 @@ skills from other plugins, from their own `skills/` folder, or from another
 tool. A task often fits an ECC skill and one of those other skills at the same
 time: a slow Postgres query fits ECC's `postgres-patterns` and the user's own
 database review skill, which may carry the team's conventions. Today the
-resolver and the opt-in suggestion hook say nothing about the second skill.
+resolver says nothing about the second skill.
 
 The resolver runs through `ecc profile resolve` and `ecc profile run`. The
-opt-in prompt suggestion hook (`scripts/hooks/context-prompt-suggestions.js`)
-uses the same retrieval engine to suggest up to three skills.
+earlier opt-in prompt suggestion hook used the same retrieval engine; it was
+removed when ECC hooks moved to the native `ecc-hook` binary.
 
 ## Rule
 
@@ -58,7 +58,7 @@ use ECC's skill and the user's skills together.
   that names each companion with its source and a description capped at 200
   characters, so the launched session can invoke it. A bare launch has no ECC
   context and no companions.
-- **Suggestion hook.** With `ECC_CONTEXT_NEIGHBORS` set, the hook prints ECC's
+- **Suggestion hook (since removed).** With `ECC_CONTEXT_NEIGHBORS` set, the hook prints ECC's
   suggestions unchanged, then up to three companions. It prints companions on
   their own when ECC has no suggestion. ECC's suggestions are computed and
   budget-checked first; a missing, unreadable or invalid snapshot, or a spent
@@ -106,8 +106,7 @@ and installed copies of ECC skills (same name and description as the registry)
 are excluded and counted. Unreadable or incomplete skills are skipped and
 counted.
 
-Use the snapshot with `ecc profile resolve|run --neighbors <file>`, or set
-`ECC_CONTEXT_NEIGHBORS` to its absolute path for the suggestion hook.
+Use the snapshot with `ecc profile resolve|run --neighbors <file>`.
 
 ## Non-goals
 
@@ -130,14 +129,14 @@ Use the snapshot with `ecc profile resolve|run --neighbors <file>`, or set
   purpose: "red, yellow or green" in a status report shares the TDD words of
   ECC's `tdd-workflow`. When ECC ranks no candidates (reuse, manual mode, a
   no-workflow task or a declined proposal) companions are listed without it.
-- **The hook reads the snapshot on every prompt.** Resolution is deterministic
+- **The removed hook read the snapshot on every prompt.** Resolution is deterministic
   for a given list, but the hook reads whatever file `ECC_CONTEXT_NEIGHBORS`
   points to at that moment.
 - **Recall is partial.** On the evaluation below the intended skill was listed
   for 68 to 76 percent of prompts written for it. Most of the rest score below
   the automatic-load bar; the lower fallback bar was rejected because it
   listed many unrelated skills.
-- **Suggestion hook budget.** Reading and scoring a snapshot of 194 neighbors
+- **Suggestion hook budget (historical).** Reading and scoring a snapshot of 194 neighbors
   added 5 to 20 ms (median, two idle runs over 50 prompts; about 55 ms without
   neighbors) to the hook's work on the evaluation machine; the ECC index is
   built once and shared. ECC's suggestions are budget-checked

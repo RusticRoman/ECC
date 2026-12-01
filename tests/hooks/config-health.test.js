@@ -437,7 +437,7 @@ function runTests() {
     const fx = makeFixture();
     const cmd = 'node -e "const p=require(\'path\');const s=p.join(r,'
       + '\'scripts/hooks/ghost-never-created.js\');require(s)"'
-      + ' node scripts/hooks/run-with-flags.js pre:x scripts/hooks/hook-input.js standard,strict';
+      + ' node scripts/hooks/ghost-runner.js pre:x scripts/hooks/ghost-input.js standard,strict';
     writeSettings(fx.home, ONE_HOOK(cmd));
     const r = run('--startup', fx);
     assert.ok(!r.stdout.includes('ghost-never-created.js'),

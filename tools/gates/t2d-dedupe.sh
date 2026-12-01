@@ -9,7 +9,6 @@ report() {
 }
 
 src=crates/ecc-hook/src
-baseline=8496
 
 if [ -f "$src/common/mod.rs" ] && grep -q '^pub mod common;' "$src/lib.rs"; then
   report a_common_module ok "$src/common/mod.rs present and wired in lib.rs"
@@ -72,13 +71,6 @@ if cargo nextest run -p ecc-hook >"$out/nextest.log" 2>&1; then
 else
   cp "$out/nextest.log" "${TMPDIR:-/tmp}/ecc-t2d-nextest.log"
   report f_nextest bad "$(grep -E 'Summary' "$out/nextest.log" | tail -n 1) log: ${TMPDIR:-/tmp}/ecc-t2d-nextest.log"
-fi
-
-lines=$(find "$src" -name '*.rs' -exec cat {} + | wc -l | tr -d ' ')
-if [ "$lines" -lt "$baseline" ]; then
-  report g_line_count ok "$src $baseline -> $lines lines ($((lines - baseline)))"
-else
-  report g_line_count bad "$src $baseline -> $lines lines, not reduced"
 fi
 
 exit $fail

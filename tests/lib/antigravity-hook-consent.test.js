@@ -21,7 +21,7 @@ for (const target of ['antigravity', 'antigravity-home']) {
         applyInstallPlan(enabled);
         const hooksPath = path.join(enabled.targetRoot, 'hooks.json');
         const setupPath = path.join(enabled.targetRoot, 'ecc', 'setup.json');
-        const bridgePath = path.join(enabled.targetRoot, 'scripts', 'hooks', 'antigravity-hook-bridge.js');
+        const bridgePath = path.join(enabled.targetRoot, 'scripts', 'tools', 'antigravity-hook-bridge.js');
         const marker = path.join(root, 'hook-ran');
         // Simulate an already installed bridge that predates managed flag support.
         if (legacy) {
@@ -112,7 +112,7 @@ for (const target of ['antigravity', 'antigravity-home']) {
       applyInstallPlan(plan);
       assert.equal(fs.existsSync(path.join(plan.targetRoot, 'hooks.json')), false);
       assert.equal(fs.existsSync(path.join(plan.targetRoot, 'ecc', 'setup.json')), false);
-      assert.equal(fs.existsSync(path.join(plan.targetRoot, 'scripts', 'hooks')), false);
+      assert.equal(fs.existsSync(path.join(plan.targetRoot, 'scripts', 'tools')), false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

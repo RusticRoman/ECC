@@ -15,7 +15,7 @@ const records = { 'a-only@fixture': [{ scope: 'local', projectPath: a, version: 
 const write = value => fs.writeFileSync(path.join(config, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: value }));
 const settings = (dir, name, value) => fs.writeFileSync(path.join(dir, '.claude', name), JSON.stringify({ enabledPlugins: value }));
 function cli(project) {
-  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/hooks/ecc-statusline.js')], {
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/tools/ecc-statusline.js')], {
     input: JSON.stringify({ model: { display_name: 'Fixture' }, workspace: { current_dir: project } }), encoding: 'utf8', timeout: 5000,
     env: { ...process.env, CLAUDE_CONFIG_DIR: config, ECC_STATUSLINE_USAGE: '1', ECC_STATUSLINE_COMPACT: '0' },
   });assert.equal(result.status, 0, result.stderr);return result.stdout;

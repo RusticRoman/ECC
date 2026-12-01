@@ -57,7 +57,7 @@ The capsule is the baseline counter for the 85 percent goal: rebase and merge-co
 
 ## Where it plugs in
 
-- **Claude Code**: a `PreToolUse` entry in `hooks/hooks.json` with matcher `Edit|Write|MultiEdit`, routed through `scripts/hooks/run-with-flags.js` so `ECC_HOOK_PROFILE` and `ECC_DISABLED_HOOKS` gate it. Script under `scripts/hooks/tcas-pre-edit.js`, helpers in `scripts/lib/control-pane/tcas.js`. Budget: under 200 ms, no network beyond loopback, exit 0 on any parse or fetch error.
+- **Claude Code**: a `PreToolUse` entry in `hooks/hooks.json` with matcher `Edit|Write|MultiEdit`, run as a native id through `bin/ecc-hook <id>` so the binary's `ECC_HOOK_PROFILE` and `ECC_DISABLED_HOOKS` gating applies. Handler under `crates/ecc-hook/src/hooks/`, registered in `crates/ecc-hook/src/registry.rs`. Budget: under 200 ms, no network beyond loopback, exit 0 on any parse or fetch error.
 - **Codex**: no PreToolUse. The instruction-backed equivalent is the `proximity_steer` / `proximity_hold` message the tick already writes into the ECC2 `messages` table, surfaced on the next turn. `pause` degrades to a strong instruction.
 - **Hermes**: gateway hook on the tool-call path, same decision table, same capsule entry.
 

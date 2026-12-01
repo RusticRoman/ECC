@@ -1,7 +1,8 @@
 # GateGuard design notes
 
 Rationale for the decisions in the GateGuard fact-forcing gate
-(`scripts/hooks/gateguard-fact-force.js` and `scripts/lib/gateguard-*.js`).
+(`crates/ecc-hook/src/hooks/gateguard_fact_force/` and
+`crates/ecc-hook/src/gateguard/`).
 Code comments point here as `docs/gateguard/design-notes.md#<anchor>`; keep
 headings stable, since they are the anchors. How a change is read (questions
 and trivial edits) is in [change-profile.md](change-profile.md).
@@ -46,64 +47,63 @@ and trivial edits) is in [change-profile.md](change-profile.md).
 
 ## Module layout
 
-- `scripts/hooks/gateguard-fact-force.js`: the hook. Owns the shell parser
-  (`quoteAwareSegments`, `commandBasename`, `SHELL_SEGMENT_SEPARATORS`) that the
-  destructive Bash/PowerShell detector uses, the state file I/O, the gate
-  messages, and `run()`. It stays one file above the 800-line guideline: the
-  destructive detector and the shell parser that the search evidence and the
-  read-only shell check are built from must not drift apart, and the gate
-  messages share the hook's state and deny helpers. Logic that needs neither
-  lives in `scripts/lib/`.
-- `scripts/lib/gateguard-target-class.js`: target identity and classification
+GateGuard is native Rust in the `ecc-hook` binary. The hook ids are
+`pre:edit-write:gateguard-fact-force`, `pre:powershell:gateguard-fact-force`
+and the Bash check inside `pre:bash:dispatcher`.
+
+- `crates/ecc-hook/src/hooks/gateguard_fact_force/`: the hook. `mod.rs` holds
+  the entry points and the allow and deny flow, `destructive.rs` the
+  destructive Bash/PowerShell detector, `exempt.rs` the exempt globs,
+  `messages.rs` the gate messages and `store.rs` the state file I/O and the
+  one-write event helpers.
+- `crates/ecc-hook/src/gateguard/shell_segments.rs`: the quote-aware shell parser
+  (segments, command basenames, separators). The destructive detector, the
+  search evidence and the read-only shell check all use this one parser, so
+  they cannot drift apart. `heredoc.rs` filters heredoc bodies out of it and
+  `powershell_destructive.rs` holds the PowerShell destructive rules.
+- `crates/ecc-hook/src/gateguard/target_class.rs`: target identity and classification
   for first-touch Edit/Write/MultiEdit/NotebookEdit targets: canonical path
   keys, target classes and their questions, sensitive-target and hard-link
-  detection and sibling-collapse eligibility. Stateless; filesystem access is
-  limited to worktree `.git` checks, realpath/lstat of the target's parent
-  chain, and lstat/stat of the target for its link count.
-- `scripts/lib/file-tail.js`: the bounded tail read shared with the
-  strategic-compact hook's `transcript-context.js`.
-- `scripts/lib/gateguard-turn-scan.js`: one bounded tail read of the Claude Code
+  detection and sibling-collapse eligibility. Filesystem access is limited to
+  worktree `.git` checks, realpath/lstat of the target's parent chain, and
+  lstat/stat of the target for its link count.
+- `crates/ecc-hook/src/gateguard/turn_scan.rs`: one bounded tail read of the Claude Code
   JSONL transcript, walked back to the start of the current turn. Yields the
   turn id, the turn's completed non-error search calls (newest first), their
   batch ids, the turn's shell commands and its `Read` calls (used only to
   explain a denial, never as evidence).
-- `scripts/lib/gateguard-search-evidence.js`: decides whether a search in the
-  current turn covers a target (prior-search credit). Its shell-dependent part
-  is built by `createSearchEvidence()` from the hook's shell parser, so the
-  parser the destructive detector relies on is shared, not copied or moved.
-- `scripts/lib/gateguard-search-filters.js`: the include and exclusion
+- `crates/ecc-hook/src/gateguard/search_evidence.rs`: decides whether a search in the
+  current turn covers a target (prior-search credit), using the shared shell
+  parser.
+- `crates/ecc-hook/src/gateguard/search_filters.rs`: the include and exclusion
   filters of a search (glob, `--include`/`--exclude`, `find` name tests,
   PowerShell `-Filter`/`-Include`/`-Exclude`) and whether they admit a target.
   Pure; used by the search evidence.
-- `scripts/lib/gateguard-state.js`: pure helpers for the session-state fields
+- `crates/ecc-hook/src/gateguard/state.rs`: pure helpers for the session-state fields
   (counters, per-class counts, sibling dir gates). Reading and writing the
-  state file, and the one-write event helpers built on it, stay in the hook.
-- `scripts/lib/gateguard-change-profile.js`: pure analysis of the change text
+  state file stays in the hook's `store.rs`.
+- `crates/ecc-hook/src/gateguard/change_profile.rs`: pure analysis of the change text
   of an Edit/Write/MultiEdit into a bounded change profile (see
   [Change profile](change-profile.md#change-profile)). It uses
-  `gateguard-code-lexer.js`, which reduces a snippet to its code lines, and
-  `gateguard-file-context.js`, which checks that an edit's window of the file
+  `code_lexer.rs`, which reduces a snippet to its code lines, and
+  `file_context.rs`, which checks that an edit's window of the file
   starts outside any string, comment or heredoc.
-- `scripts/lib/gateguard-readonly-shell.js`: decides whether a Bash or
+- `crates/ecc-hook/src/gateguard/readonly_shell.rs`: decides whether a Bash or
   PowerShell command is allowlisted read-only introspection (see
-  [Read-only first shell command](#read-only-first-shell-command)). Built by
-  `createReadOnlyShell()` from the hook's `quoteAwareSegments`, like the
-  search evidence.
-- `scripts/lib/gateguard-metrics.js`: builds, validates and appends the opt-in
+  [Read-only first shell command](#read-only-first-shell-command)), using the
+  shared shell parser.
+- `crates/ecc-hook/src/gateguard/metrics.rs`: builds, validates and appends the opt-in
   decision metrics lines (see [Metrics](#metrics)). `scripts/gateguard-report.js`
-  reads them back.
+  reads them back through `scripts/lib/gateguard-metrics.js`.
 
 ## Lazy loading
 
 Most hook calls are shell commands and edits of files already checked in the
 session; neither needs the target classification beyond the path key, the
-transcript scan, the search matcher or the change profile. The hook requires
-those modules on first use, so a shell command loads only the shell parser and
-the state helpers, as on `main`. Every Node process runs one hook call, so a
-module that is loaded is also compiled on that call: the cost of a
-first-touch edit follows how much code it runs, not how much the files hold.
-`module.exports` lists `run` first because `run-with-flags.js` recognises a
-`run()` hook by a lexical match on the export object.
+transcript scan, the search matcher or the change profile. The hook runs those
+steps only on a first-touch edit, so a shell command pays for the shell parser
+and the state helpers only. The earlier Node hook loaded those modules on first
+use for the same reason; the native binary has no per-call compile cost.
 
 ## Fail to deny
 

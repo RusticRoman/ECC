@@ -22,7 +22,7 @@ Setup:
           "hooks": [
             {
               "type": "command",
-              "command": "node scripts/hooks/insaits-security-wrapper.js"
+              "command": "node scripts/tools/insaits-security-wrapper.js"
             }
           ]
         }

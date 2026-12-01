@@ -6,9 +6,9 @@ const path = require('path');
 const vm = require('vm');
 const os = require('os');
 const { spawnSync } = require('child_process');
-const { adaptAntigravityInputToEcc } = require('../../scripts/hooks/antigravity-hook-bridge');
+const { adaptAntigravityInputToEcc } = require('../../scripts/tools/antigravity-hook-bridge');
 
-const bridgePath = path.resolve(__dirname, '../../scripts/hooks/antigravity-hook-bridge.js');
+const bridgePath = path.resolve(__dirname, '../../scripts/tools/antigravity-hook-bridge.js');
 async function invoke({ hook = 'pre:edit-write:gateguard-fact-force', mode = 'pre-tool-use', raw = '{}', truncated = false, child = { status: 0, stdout: '', stderr: '' }, readError = false, hookError = false } = {}) {
   let output = '';
   let spawnOptions;

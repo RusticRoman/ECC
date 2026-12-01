@@ -5,7 +5,7 @@
 // selection and all permission-decision translation.
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { readStdinRaw, resolveMaxStdin } = require('../hooks/hook-input');
+const { readStdinRaw, resolveMaxStdin } = require('../lib/hook-input');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const CANONICAL_HOOK_IDS = Object.freeze({
   'config-protection': 'pre:config-protection',
@@ -106,7 +106,7 @@ async function main(providedRaw) {
     const target = normalized.tool_name === 'Bash' ? normalized.tool_input.command : normalized.tool_input.file_path;
     if (typeof target !== 'string' || !target.trim()) throw new Error('Missing native tool arguments');
     const result = spawnSync(process.execPath, [
-      path.join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-bridge.js'),
+      path.join(REPO_ROOT, 'scripts', 'tools', 'antigravity-hook-bridge.js'),
       '--mode', 'pre-tool-use', '--hook', hookId,
     ], {
       input: JSON.stringify(normalized),

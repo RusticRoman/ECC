@@ -14,14 +14,15 @@
 ## Stack
 
 - **Runtime**: Node.js >=18 (no transpilation, plain CommonJS)
-- **Test runner**: `node tests/run-all.js` — individual files via `node tests/**/*.test.js`
+- **Test runner**: `node tests/run-all.js` - individual files via `node tests/**/*.test.js`; hooks: `cargo nextest run -p ecc-hook`
 - **Linter**: ESLint (`@eslint/js`, flat config)
 - **Coverage**: c8
 - **Lint**: markdownlint-cli for `.md` files
 
 ## File Conventions
 
-- `scripts/` — Node.js utilities, hooks. CommonJS (`require`/`module.exports`)
+- `scripts/` - Node.js utilities and tools. CommonJS (`require`/`module.exports`)
+- `crates/ecc-hook/` - the Rust hook binary
 - `agents/`, `commands/`, `skills/`, `rules/` — Markdown with YAML frontmatter
 - `tests/` — Mirror the `scripts/` structure. Test files named `*.test.js`
 - File naming: **lowercase with hyphens** (e.g. `check-console-log.js`, `post-edit-format.js`)
@@ -31,22 +32,23 @@
 - CommonJS only — no ESM (`import`/`export`) unless file ends in `.mjs`
 - No TypeScript — plain `.js` throughout
 - Prefer `const` over `let`; never `var`
-- Keep hook scripts under 200 lines — extract helpers to `scripts/lib/`
-- All hooks must `exit 0` on non-critical errors (never block tool execution unexpectedly)
+- Node scripts that report errors must `exit 0` on non-critical failures (never block tool execution unexpectedly)
 
 ## Hook Development
 
-- Hook scripts normally receive JSON on stdin, but hooks routed through `scripts/hooks/run-with-flags.js` can export `run(rawInput)` and let the wrapper handle parsing/gating
+- Hooks are Rust in `crates/ecc-hook`; every harness runs `sh <root>/bin/ecc-hook <id>`, and ids are registered in `crates/ecc-hook/src/registry.rs`
+- Profile gating (`ECC_HOOK_PROFILE`, `ECC_DISABLED_HOOKS`, `ECC_DRY_RUN`), bounded stdin and the watchdog live in the crate (`flags.rs`, `input.rs`, `watchdog.rs`, `output.rs`); there is no Node wrapper for hooks
+- Build with `cargo build --release -p ecc-hook`; without a built binary the launcher prints one hint line and exits 0
 - Async hooks: mark `"async": true` in `settings.json` with a timeout ≤30s
-- Blocking hooks (PreToolUse, stop): keep fast (<200ms) — no network calls
-- Use `run-with-flags.js` wrapper for all hooks so `ECC_HOOK_PROFILE` and `ECC_DISABLED_HOOKS` runtime gating works
+- Blocking hooks (PreToolUse, stop): keep fast (<200ms), no network calls
 - Always exit 0 on parse errors; log to stderr with `[HookName]` prefix
+- Node utilities that are not hooks (statusline, bridges, opt-in monitors) live in `scripts/tools/`
 
 ## Testing Requirements
 
 - Run `node tests/run-all.js` before committing
 - New scripts in `scripts/lib/` require a matching test in `tests/lib/`
-- New hooks require at least one integration test in `tests/hooks/`
+- New hooks require Rust tests under `crates/ecc-hook/tests/` (`cargo nextest run -p ecc-hook`)
 
 ## Markdown / Agent Files
 

@@ -1,5 +1,5 @@
 /**
- * Subprocess tests for scripts/hooks/insaits-security-monitor.py.
+ * Subprocess tests for scripts/tools/insaits-security-monitor.py.
  */
 
 'use strict';
@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'insaits-security-monitor.py');
+const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'tools', 'insaits-security-monitor.py');
 const MONITOR_TIMEOUT_MS = 60000;
 
 function createTempDir() {

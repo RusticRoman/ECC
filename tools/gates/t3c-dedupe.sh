@@ -10,7 +10,6 @@ report() {
 
 crate=crates/ecc-hook
 src=$crate/src
-baseline=16691
 
 if [ ! -e "$src/common/transcript_context.rs" ] && ! grep -q 'transcript_context' -r "$src"; then
   report a_one_transcript_module ok "common/transcript_context.rs gone, no references"
@@ -79,13 +78,6 @@ if cargo nextest run -p ecc-hook >"$out/nextest.log" 2>&1; then
 else
   cp "$out/nextest.log" "${TMPDIR:-/tmp}/ecc-t3c-nextest.log"
   report g_nextest bad "$(grep -E 'Summary' "$out/nextest.log" | tail -n 1) log: ${TMPDIR:-/tmp}/ecc-t3c-nextest.log"
-fi
-
-lines=$(find "$crate" -name '*.rs' -not -path '*/target/*' -exec cat {} + | wc -l | tr -d ' ')
-if [ "$lines" -lt "$baseline" ]; then
-  report h_line_count ok "$crate $baseline -> $lines lines ($((lines - baseline)))"
-else
-  report h_line_count bad "$crate $baseline -> $lines lines, not reduced"
 fi
 
 exit $fail

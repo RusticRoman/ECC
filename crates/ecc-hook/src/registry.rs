@@ -1,7 +1,6 @@
 use crate::{HookCtx, HookResult};
 
 pub enum Route {
-    Node(&'static str),
     Native(fn(&HookCtx) -> HookResult),
 }
 
@@ -20,7 +19,6 @@ pub struct Hook {
     pub flag_id: &'static str,
     pub profiles: &'static str,
     pub fail_closed: bool,
-    pub args: &'static [&'static str],
 }
 
 const STD: &str = "standard,strict";
@@ -34,7 +32,6 @@ const fn flags(id: &'static str, route: Route, profiles: &'static str, fail_clos
         flag_id: id,
         profiles,
         fail_closed,
-        args: &[],
     }
 }
 
@@ -46,7 +43,6 @@ const fn lifecycle(id: &'static str, route: Route, profiles: &'static str, budge
         flag_id: id,
         profiles,
         fail_closed: false,
-        args: &[],
     }
 }
 
@@ -58,7 +54,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "pre:bash:dispatcher",
         profiles: ALL,
         fail_closed: true,
-        args: &[],
     },
     flags(
         "pre:powershell:gateguard-fact-force",
@@ -85,7 +80,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "pre:observe",
         profiles: STD,
         fail_closed: false,
-        args: &[],
     },
     flags(
         "pre:governance-capture",
@@ -142,7 +136,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "session:start",
         profiles: ALL,
         fail_closed: false,
-        args: &[],
     },
     flags(
         "session-start:plan-canvas-sessions",
@@ -157,7 +150,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "post:dispatcher:sync",
         profiles: ALL,
         fail_closed: false,
-        args: &["sync"],
     },
     Hook {
         id: "post:dispatcher:async",
@@ -166,7 +158,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "post:dispatcher:async",
         profiles: ALL,
         fail_closed: false,
-        args: &["async"],
     },
     flags(
         "post:mcp-health-check",
@@ -271,7 +262,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "post:tab-edit:format",
         profiles: STD,
         fail_closed: false,
-        args: &[],
     },
     Hook {
         id: "--list",
@@ -280,7 +270,6 @@ pub static HOOKS: &[Hook] = &[
         flag_id: "--list",
         profiles: ALL,
         fail_closed: false,
-        args: &[],
     },
 ];
 

@@ -12,14 +12,13 @@
 const fs = require('fs');
 const path = require('path');
 const { prepareWorkspace, commitWorkspace, grade, readMetrics, hookWasObserved } = require('./lib');
-const { ARMS, TRIAL_FILE, trialPatch } = require('./arms');
+const { ARMS } = require('./arms');
 const { runConversation } = require('./session');
 const { classify } = require('./coverage');
 
 const SCENARIO_DIR = path.join(__dirname, 'scenarios-intent');
 
-// minus-target needs declared target questions, which these scenarios do not have.
-const SUPPORTED_ARMS = Object.freeze(['off', 'gate', 'placebo', 'main']);
+const SUPPORTED_ARMS = Object.freeze(['off', 'gate']);
 
 function loadIntentScenarios(dir = SCENARIO_DIR, ids = null) {
   const scenarios = fs
@@ -102,7 +101,6 @@ function runIntentTrial(trial, { workRoot, armSettingsByName, executable, model,
   fs.mkdirSync(stateDir, { recursive: true });
   const settingsPath = path.join(dir, 'settings.json');
   fs.writeFileSync(settingsPath, `${JSON.stringify(armSettingsByName[trial.arm], null, 2)}\n`);
-  fs.writeFileSync(path.join(dir, TRIAL_FILE), `${JSON.stringify({ stateDir, patch: trialPatch(trial.arm, trial.scenario) })}\n`);
 
   const conversation = runConversation(
     { cwd, stateDir, settingsPath, prompt: trial.scenario.prompt, intent: trial.scenario.intent },

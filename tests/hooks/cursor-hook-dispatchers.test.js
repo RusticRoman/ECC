@@ -123,7 +123,7 @@ function createInstalledCursorFixture(options = {}) {
     );
   }
   writeFile(
-    path.join(scriptsRoot, 'hooks', 'cursor-session-env.js'),
+    path.join(scriptsRoot, 'tools', 'cursor-session-env.js'),
     "process.stdout.write(JSON.stringify({ env: { ECC_AGENT_DATA_HOME: '/tmp/cursor-ecc' }, additional_context: 'cursor env' }));\n"
   );
   writeFile(

@@ -361,7 +361,6 @@ fn test_hook(id: &'static str, handler: fn(&HookCtx) -> HookResult) -> SubHook {
         id,
         matcher: "*",
         profiles: "standard,strict",
-        script: "scripts/hooks/test.js",
         runner: Runner::Native(handler),
     }
 }

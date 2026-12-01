@@ -22,12 +22,6 @@ else
   report b_no_node_bash_routes bad "$node_bash registry rows still route to the bash dispatchers"
 fi
 
-if grep -q "'$id':" scripts/hooks/legacy-route.js; then
-  report c_legacy_route_removed bad "$id still in legacy-route.js ROUTES"
-else
-  report c_legacy_route_removed ok "$id not in legacy-route.js ROUTES"
-fi
-
 if [ -e crates/ecc-hook/src/common/shell.rs ]; then
   report d_shell_module ok "crates/ecc-hook/src/common/shell.rs present"
 else
@@ -41,7 +35,7 @@ for f in scripts/hooks/pre-bash-dispatcher.js scripts/hooks/bash-hook-dispatcher
   scripts/lib/dev-command.js scripts/lib/shell-split.js scripts/lib/shell-substitution.js; do
   name=$(basename "$f")
   if [ -e "$f" ]; then
-    refs=$(git grep -l "${name%.js}" -- . ':!scripts/hooks/legacy-route.js' ':!tools/gates' ':!crates' ":!$f" ':!docs/rust-hooks' | grep -v '^tests/' | paste -sd, -)
+    refs=$(git grep -l "${name%.js}" -- . ':!tools/gates' ':!crates' ":!$f" ':!docs/rust-hooks' | grep -v '^tests/' | paste -sd, -)
     if [ -n "$refs" ]; then
       js_status="$js_status $name(kept:$refs)"
     else
@@ -89,7 +83,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|pre:bash:dispatcher|bash-hook-dispatcher|block-no-verify|commit-quality|dev-server|legacy-route|ecc-hook-command|hook-input'
+  pattern='hooks\.json|pre:bash:dispatcher|bash-hook-dispatcher|block-no-verify|commit-quality|dev-server|ecc-hook-command|hook-input'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report j_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

@@ -387,7 +387,7 @@ test('codex lifecycle hook bundle contains only Codex 0.146-supported schema', (
         assert.strictEqual(handler.type, 'command', `Codex 0.146 only executes command handlers (${event})`);
         assert.ok(!Object.prototype.hasOwnProperty.call(handler, 'async'), `Codex 0.146 skips async handlers (${event})`);
         assert.ok(
-          handler.command.includes('process.env.CLAUDE_PLUGIN_ROOT=process.env.PLUGIN_ROOT'),
+          handler.command.includes('CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"'),
           `Codex plugin hooks must pin Claude-compatible bootstrap resolution to Codex PLUGIN_ROOT (${event})`
         );
         if (event === 'SessionEnd' && Number.isFinite(handler.timeout)) {
@@ -409,9 +409,9 @@ test('codex lifecycle hook bundle contains only Codex 0.146-supported schema', (
   };
   assert.deepStrictEqual(config.hooks.SessionStart[0], expectedSessionStart, 'Codex SessionStart hook must track its canonical implementation with a Codex-root bootstrap');
   for (const handler of codexHandlers) {
-    assert.ok(handler.command.startsWith('node -e "if(!process.env.PLUGIN_ROOT)throw new Error(\'Missing Codex PLUGIN_ROOT\');'));
-    assert.ok(handler.command.includes('scripts/hooks/plugin-hook-bootstrap.js'));
-    assert.ok(handler.command.endsWith('" shell bin/ecc-hook session:start'), 'Codex SessionStart must run the canonical session:start hook id');
+    assert.ok(handler.command.startsWith('[ -n "$PLUGIN_ROOT" ] || { echo \'Missing Codex PLUGIN_ROOT\' >&2; exit 1; };'));
+    assert.ok(!handler.command.includes('node '), 'Codex SessionStart must not need Node');
+    assert.ok(handler.command.endsWith('exec sh "$PLUGIN_ROOT/bin/ecc-hook" session:start'), 'Codex SessionStart must run the canonical session:start hook id');
   }
 });
 
@@ -490,7 +490,7 @@ test('qoder native surface ships in npm package', () => {
   const packageFiles = new Set(rootPackage.files);
   assert.ok(packageFiles.has('.qoder-plugin/'));
   assert.ok(packageFiles.has('hooks/'));
-  assert.ok(packageFiles.has('scripts/hooks/'));
+  assert.ok(packageFiles.has('scripts/tools/'));
 });
 
 // ── Antigravity plugin manifest ───────────────────────────────────────────────
@@ -614,7 +614,7 @@ test('marketplace local plugin source is a self-contained native Codex bundle', 
       assert.ok(fs.existsSync(target), `${field} target is missing from the installed source root: ${manifest[field]}`);
     }
 
-    assert.ok(fs.existsSync(path.join(sourceRoot, 'scripts', 'hooks', 'plugin-hook-bootstrap.js')), 'Codex hook runtime must ship inside the installed source root');
+    assert.ok(fs.existsSync(path.join(sourceRoot, 'bin', 'ecc-hook')), 'Codex hook launcher must ship inside the installed source root');
     assert.ok(fs.existsSync(path.join(sourceRoot, 'skills', 'configure-ecc', 'SKILL.md')), 'Codex configure-ecc skill must ship inside the installed source root');
   }
 });

@@ -1,45 +1,49 @@
 #!/usr/bin/env node
 'use strict';
 
-const { execFileSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { performance } = require('perf_hooks');
 const { pathToFileURL } = require('url');
-const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
-const HOOK_RELATIVE_PATH = 'scripts/hooks/gateguard-fact-force.js';
+const NATIVE_BINARY = path.join(REPO_ROOT, 'target', 'release', process.platform === 'win32' ? 'ecc-hook.exe' : 'ecc-hook');
+const EDIT_HOOK_ID = 'pre:edit-write:gateguard-fact-force';
+const SHELL_HOOK_ID = 'pre:powershell:gateguard-fact-force';
+const HOOK_TIMEOUT_MS = 30000;
 const DEFAULT_CORPUS_DIR = path.join(REPO_ROOT, 'tests', 'fixtures', 'gateguard-scenarios');
-const DEFAULT_BASELINE = 'upstream/main';
 const EXPECTATIONS = new Set(['deny', 'allow']);
 const TOKEN_CHARS = 4;
 const CONDENSED_PREFIX = /^\[Fact-Forcing Gate\] \(denial #\d+ this session\) First (edit|creation) of /;
+const SEARCH_HINT = '(search the tree \u2014 Glob/Grep, or find/grep via Bash)';
 
-const QUESTION_IDS = Object.freeze([
-  'importers',
-  'public-api',
-  'local-callers',
-  'callers',
-  'no-duplicate',
-  'data-schema',
-  'external-contract',
-  'loader',
-  'behaviour-change',
-  'no-duplicate-instruction',
-  'under-test',
-  'existing-tests',
-  'supersedes',
-  'linked-from',
-  'why-new-file',
-  'references',
-  'corrects-or-adds',
-  'config-reader',
-  'config-effect',
-  'no-plaintext-secrets',
-  'quote-instruction'
+const QUESTIONS = Object.freeze([
+  ['importers', `List ALL files that import/require this file ${SEARCH_HINT}`, 'the files that import this file'],
+  ['public-api', 'List the public functions/classes affected by this change', 'the public functions/classes affected'],
+  ['local-callers', `List the call sites in this file or its module that rely on the changed behaviour ${SEARCH_HINT}`, 'the call sites in this file or its module that rely on the change'],
+  ['callers', 'Name the file(s) and line(s) that will call this new file', 'the file(s) and line(s) that will call it'],
+  ['no-duplicate', `Confirm no existing file serves the same purpose ${SEARCH_HINT}`, 'that no existing file serves the same purpose'],
+  ['data-schema', 'If this file reads/writes data files, show field names, structure, and date format (use redacted or synthetic values, not raw production data)', 'the data schemas it reads or writes'],
+  ['external-contract', 'Name what outside this repository decides the format, units, timezone or protocol semantics here (the consumer, the producer, or a stated convention), or state that the choice is unconstrained', 'what outside the repository fixes the format or semantics'],
+  ['loader', 'Name the harness/loader that reads this file (Claude Code, Codex, Cursor, OpenCode, \u2026) and when it loads it', ''],
+  ['behaviour-change', 'Describe what agent behaviour changes as a result', ''],
+  ['no-duplicate-instruction', `Confirm no existing instruction, skill, or agent file already covers this ${SEARCH_HINT}`, ''],
+  ['under-test', 'Name what behaviour is under test and which module/function it exercises', ''],
+  ['existing-tests', `Name the existing test file(s) covering this module, or confirm none exist ${SEARCH_HINT}`, ''],
+  ['supersedes', `Name any existing doc this supersedes or duplicates ${SEARCH_HINT}`, ''],
+  ['linked-from', 'State where it will be linked or referenced from', ''],
+  ['why-new-file', 'Explain why a new file rather than editing an existing one', ''],
+  ['references', `List other docs or code that reference the section being changed ${SEARCH_HINT}`, ''],
+  ['corrects-or-adds', 'State what the change corrects or adds', ''],
+  ['config-reader', 'Name which process/tool reads this file and when', ''],
+  ['config-effect', 'Describe the effect of the change', ''],
+  ['no-plaintext-secrets', 'Confirm no secrets or credentials are being written in plain text', ''],
+  ['quote-instruction', "Quote the user's current instruction verbatim", "the user's verbatim instruction"]
 ]);
+
+const QUESTION_IDS = Object.freeze(QUESTIONS.map(([id]) => id));
 
 const LEGACY_CONDENSED_PHRASES = Object.freeze([
   { phrase: 'call sites in this file or its module', ids: { edit: 'local-callers', creation: 'local-callers' } },
@@ -104,51 +108,6 @@ function loadCorpus(dir = DEFAULT_CORPUS_DIR, platform = process.platform) {
         : step);
       return { ...scenario, steps, file: name };
     });
-}
-
-// --- baseline materialisation ---
-
-function gitShow(ref, relativePath) {
-  return execFileSync('git', ['show', `${ref}:${relativePath}`], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-}
-
-function relativeRequires(source) {
-  const specs = [];
-  const pattern = /require\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g;
-  for (let match = pattern.exec(source); match; match = pattern.exec(source)) specs.push(match[1]);
-  return specs;
-}
-
-function requireTarget(fromFile, spec) {
-  const joined = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), spec));
-  return path.posix.extname(joined) ? joined : `${joined}.js`;
-}
-
-/** Write the hook at a git ref, and every file it requires relatively, into a temp tree; returns the hook path. */
-function materializeHook(ref, outDir) {
-  const seen = new Set();
-  const queue = [HOOK_RELATIVE_PATH];
-  while (queue.length > 0) {
-    const relative = queue.shift();
-    if (seen.has(relative)) continue;
-    seen.add(relative);
-    let source;
-    try {
-      source = gitShow(ref, relative);
-    } catch (error) {
-      fail(`cannot read ${relative} at ${ref} (fetch the ref first): ${String(error.stderr || error.message).trim()}`);
-    }
-    const target = path.join(outDir, ...relative.split('/'));
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, source, 'utf8');
-    if (relative.endsWith('.js')) relativeRequires(source).forEach(spec => queue.push(requireTarget(relative, spec)));
-  }
-  return path.join(outDir, ...HOOK_RELATIVE_PATH.split('/'));
 }
 
 // --- scenario setup ---
@@ -220,22 +179,34 @@ function prepareScenario(scenario, workDir) {
 
 // --- hook execution ---
 
-function runStepsInWorker(hookFile, prepared) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(__filename, {
-      env: prepared.env,
-      workerData: { gateguardEval: true, hookFile, transcript: prepared.transcript, steps: prepared.steps }
-    });
-    let outcome = null;
-    worker.once('message', message => {
-      outcome = message;
-    });
-    worker.once('error', reject);
-    worker.once('exit', code => {
-      if (outcome) resolve(outcome);
-      else reject(new Error(`scenario worker exited with code ${code}`));
-    });
+/** Native hook id for a tool: shells share the gate entry that accepts Bash and PowerShell payloads. */
+function hookIdFor(toolName) {
+  return /^(bash|powershell)$/i.test(String(toolName)) ? SHELL_HOOK_ID : EDIT_HOOK_ID;
+}
+
+/** The working-tree gate: the bin/ecc-hook launcher in front of the release binary. */
+function workingTreeHook() {
+  if (!fs.existsSync(NATIVE_BINARY)) fail(`native binary missing at ${NATIVE_BINARY}; run: cargo build --release -p ecc-hook`);
+  return [NATIVE_BINARY];
+}
+
+function runHook(command, payload, env) {
+  const started = performance.now();
+  const run = spawnSync(command[0], [...command.slice(1), hookIdFor(payload.tool_name)], {
+    input: JSON.stringify(payload),
+    env,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: HOOK_TIMEOUT_MS
   });
+  const latencyMs = performance.now() - started;
+  let error = null;
+  if (run.error) error = String(run.error.message || run.error);
+  else if (run.status !== 0) {
+    const detail = String(run.stderr || '').trim().split('\n')[0];
+    error = `${run.status === null ? `signal ${run.signal}` : `exit ${run.status}`}${detail ? `: ${detail}` : ''}`;
+  }
+  return { stdout: run.stdout || '', latencyMs, error };
 }
 
 function hookOutput(result) {
@@ -249,7 +220,7 @@ function hookOutput(result) {
     }
   }
   const specific = parsed && parsed.hookSpecificOutput ? parsed.hookSpecificOutput : {};
-  const context = [].concat(result.additionalContext || specific.additionalContext || []).join('\n');
+  const context = [].concat(specific.additionalContext || []).join('\n');
   return { decision: specific.permissionDecision || null, reason: specific.permissionDecisionReason || '', context };
 }
 
@@ -260,53 +231,36 @@ function allowKind(context) {
   return 'pass';
 }
 
-function workerMain() {
-  const { hookFile, transcript, steps } = workerData;
-  const hook = require(hookFile);
-  const results = [];
-  for (const step of steps) {
+/** Replay one prepared scenario, one hook process per step, appending each step's transcript records first. */
+function replay(command, prepared) {
+  return prepared.steps.map(step => {
     if (step.records.length > 0) {
-      fs.appendFileSync(transcript, step.records.map(record => `${JSON.stringify(record)}\n`).join(''), 'utf8');
+      fs.appendFileSync(prepared.transcript, step.records.map(record => `${JSON.stringify(record)}\n`).join(''), 'utf8');
     }
-    const raw = JSON.stringify(step.payload);
-    let result;
-    let error = null;
-    const started = performance.now();
-    try {
-      result = hook.run(raw);
-    } catch (thrown) {
-      error = String(thrown && thrown.message ? thrown.message : thrown);
-      result = raw;
-    }
-    const latencyMs = performance.now() - started;
-    const output = hookOutput(result);
+    const run = runHook(command, step.payload, prepared.env);
+    const output = hookOutput(run);
     const denied = output.decision === 'deny';
-    results.push({
+    return {
       id: step.id,
       decision: denied ? 'deny' : 'allow',
       kind: denied ? 'deny' : allowKind(output.context),
       explicitAllow: output.decision === 'allow',
       reason: output.reason,
-      latencyMs,
-      error
-    });
-  }
-  parentPort.postMessage({ results });
+      latencyMs: run.latencyMs,
+      error: run.error
+    };
+  });
 }
 
-/** Run every scenario against one hook file; each scenario gets its own project, state dir, transcript and clean env. */
-async function runCorpus(hookFile, scenarios) {
+/** Run every scenario against one hook command; each scenario gets its own project, state dir, transcript and clean env. */
+async function runCorpus(command, scenarios) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-eval-'));
   try {
     const runs = [];
     for (const scenario of scenarios) {
       const prepared = prepareScenario(scenario, workDir);
-      if (prepared.skipped) {
-        runs.push({ scenario, skipped: prepared.skipped, results: [] });
-        continue;
-      }
-      const { results } = await runStepsInWorker(hookFile, prepared);
-      runs.push({ scenario, skipped: null, results });
+      if (prepared.skipped) runs.push({ scenario, skipped: prepared.skipped, results: [] });
+      else runs.push({ scenario, skipped: null, results: replay(command, prepared) });
     }
     return runs;
   } finally {
@@ -317,57 +271,21 @@ async function runCorpus(hookFile, scenarios) {
 // --- cold latency ---
 // see docs/gateguard/evaluation.md#latency
 
-// A hook that throws is recorded the way workerMain records it - the raw payload
-// stands in for the result, so the step reads as an allow - rather than ending the
-// run. Otherwise one throwing step aborted the whole replay and no report was written.
-const COLD_PROBE = [
-  "const { performance } = require('perf_hooks');",
-  'const started = performance.now();',
-  'let result;',
-  'let error = null;',
-  'try {',
-  '  result = require(process.argv[1]).run(process.argv[2]);',
-  '} catch (thrown) {',
-  '  error = String(thrown && thrown.message ? thrown.message : thrown);',
-  '  result = process.argv[2];',
-  '}',
-  'const ms = performance.now() - started;',
-  'process.stdout.write(JSON.stringify({ ms, result: result === undefined ? null : result, error }));'
-].join('\n');
-
-/** Replay every scenario with one fresh Node process per step; returns per-step require+run latency and decisions. */
-function measureColdLatency(hookFile, scenarios) {
+/** Replay every scenario again with fresh state; a failed step keeps its allow decision but reports no latency. */
+function measureColdLatency(command, scenarios) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-cold-'));
   try {
     const steps = [];
     for (const scenario of scenarios) {
       const prepared = prepareScenario(scenario, workDir);
       if (prepared.skipped) continue;
-      for (const step of prepared.steps) {
-        if (step.records.length > 0) {
-          fs.appendFileSync(prepared.transcript, step.records.map(record => `${JSON.stringify(record)}\n`).join(''), 'utf8');
-        }
-        const raw = JSON.stringify(step.payload);
-        let probe;
-        try {
-          probe = JSON.parse(execFileSync(process.execPath, ['-e', COLD_PROBE, hookFile, raw], {
-            env: prepared.env,
-            encoding: 'utf8',
-            maxBuffer: 16 * 1024 * 1024,
-            stdio: ['ignore', 'pipe', 'ignore']
-          }));
-        } catch (failed) {
-          // The process died or wrote nothing parseable, so there is no latency to
-          // report; the step still counts, as an allow, matching a throwing hook.
-          probe = { ms: null, result: raw, error: String(failed && failed.message ? failed.message : failed) };
-        }
-        const output = hookOutput(probe.result);
+      for (const result of replay(command, prepared)) {
         steps.push({
           scenario: scenario.name,
-          step: step.id,
-          latencyMs: probe.ms,
-          decision: output.decision === 'deny' ? 'deny' : 'allow',
-          error: probe.error || null
+          step: result.id,
+          latencyMs: result.error ? null : result.latencyMs,
+          decision: result.decision,
+          error: result.error
         });
       }
     }
@@ -380,7 +298,7 @@ function measureColdLatency(hookFile, scenarios) {
 function coldSummary(coldSteps, warmSteps) {
   // A step whose process died has no latency; it still counts toward disagreements
   // and errors. Failures are counted on their own: a failed step is recorded as an
-  // allow, so where the worker also allowed it, it is no disagreement and would
+  // allow, so where the corpus pass also allowed it, it is no disagreement and would
   // otherwise vanish from the report and the exit status.
   const sorted = coldSteps.map(step => step.latencyMs).filter(Number.isFinite).sort((a, b) => a - b);
   const warmDecisions = new Map(warmSteps.map(step => [`${step.scenario}/${step.step}`, step.decision]));
@@ -400,10 +318,9 @@ function coldSummary(coldSteps, warmSteps) {
 // --- question mapping ---
 
 function questionTextTable() {
-  const { questionText, condensedQuestionPhrase } = require(path.join(REPO_ROOT, 'scripts', 'lib', 'gateguard-target-class'));
-  const table = new Map(QUESTION_IDS.map(id => [questionText(id), id]));
+  const table = new Map(QUESTIONS.map(([id, text]) => [text, id]));
   table.condensed = [
-    ...QUESTION_IDS.filter(id => condensedQuestionPhrase(id)).map(id => ({ phrase: condensedQuestionPhrase(id), ids: { edit: id, creation: id } })),
+    ...QUESTIONS.filter(([, , phrase]) => phrase).map(([id, , phrase]) => ({ phrase, ids: { edit: id, creation: id } })),
     ...LEGACY_CONDENSED_PHRASES
   ];
   return table;
@@ -544,9 +461,9 @@ const METRIC_ROWS = [
   ['Hook latency p50, fresh process (ms)', s => coldMs(s, 'p50Ms')],
   ['Hook latency p90, fresh process (ms)', s => coldMs(s, 'p90Ms')],
   ['Hook latency p95, fresh process (ms)', s => coldMs(s, 'p95Ms')],
-  ['run() latency p50, warm (ms)', s => s.latency.p50Ms.toFixed(2)],
-  ['run() latency p90, warm (ms)', s => s.latency.p90Ms.toFixed(2)],
-  ['run() latency p95, warm (ms)', s => s.latency.p95Ms.toFixed(2)]
+  ['Hook latency p50, corpus pass (ms)', s => s.latency.p50Ms.toFixed(2)],
+  ['Hook latency p90, corpus pass (ms)', s => s.latency.p90Ms.toFixed(2)],
+  ['Hook latency p95, corpus pass (ms)', s => s.latency.p95Ms.toFixed(2)]
 ];
 
 function markdownTable(header, rows) {
@@ -692,15 +609,17 @@ function renderSarif(report) {
 // --- CLI ---
 
 const USAGE = [
-  'Usage: node scripts/dev/gateguard-eval.js [--markdown | --json] [--baseline <ref>]... [--corpus <dir>] [--sarif <file>]',
+  'Usage: node scripts/dev/gateguard-eval.js [--markdown | --json] [--baseline <ecc-hook>]... [--corpus <dir>] [--sarif <file>]',
   '',
-  '  --baseline <ref>  git ref whose hook is compared with the working tree (repeatable;',
-  `                    default ${DEFAULT_BASELINE})`,
+  '  --baseline <bin>  another ecc-hook executable compared with the working tree (repeatable;',
+  '                    for example one built from an older commit)',
   '  --corpus <dir>    scenario directory (default tests/fixtures/gateguard-scenarios)',
   '  --markdown        print markdown tables (default)',
   '  --json            print the full report as JSON',
   '  --sarif <file>    also write working-tree gate failures as SARIF 2.1.0',
-  '  --no-cold         skip the fresh-process latency pass (one Node process per step)'
+  '  --no-cold         skip the second fresh-state replay that checks every step decides the same way',
+  '',
+  'Needs the release binary: cargo build --release -p ecc-hook'
 ].join('\n');
 
 function parseArgs(argv) {
@@ -717,34 +636,30 @@ function parseArgs(argv) {
       else options.corpus = path.resolve(argv[++i]);
     } else fail(`unknown or incomplete argument: ${arg}\n\n${USAGE}`);
   }
-  if (options.baselines.length === 0) options.baselines.push(DEFAULT_BASELINE);
   return options;
 }
 
-/** Evaluate the working-tree hook and each baseline ref over a corpus. */
-async function evaluate({ baselines = [DEFAULT_BASELINE], corpus = DEFAULT_CORPUS_DIR, cold = false } = {}) {
+/** Evaluate the working-tree gate and each baseline ecc-hook executable over a corpus. */
+async function evaluate({ baselines = [], corpus = DEFAULT_CORPUS_DIR, cold = false } = {}) {
   const scenarios = loadCorpus(corpus);
   const table = questionTextTable();
-  const hooks = [{ label: 'working tree', ref: null, file: path.join(REPO_ROOT, ...HOOK_RELATIVE_PATH.split('/')) }];
-  const materialized = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-baseline-'));
-  try {
-    baselines.forEach((ref, index) => {
-      hooks.push({ label: ref, ref, file: materializeHook(ref, path.join(materialized, String(index))) });
-    });
-    const evaluated = [];
-    for (const hook of hooks) {
-      const summary = summarize(await runCorpus(hook.file, scenarios), table);
-      if (cold) summary.cold = coldSummary(measureColdLatency(hook.file, scenarios), summary.steps);
-      evaluated.push({ label: hook.label, ref: hook.ref, summary });
-    }
-    return {
-      corpus: { scenarios: scenarios.length, steps: scenarios.reduce((sum, scenario) => sum + scenario.steps.length, 0) },
-      corpusDir: corpus,
-      hooks: evaluated
-    };
-  } finally {
-    fs.rmSync(materialized, { recursive: true, force: true });
+  const hooks = [{ label: 'working tree', ref: null, command: workingTreeHook() }];
+  for (const binary of baselines) {
+    const resolved = path.resolve(binary);
+    if (!fs.existsSync(resolved)) fail(`baseline ecc-hook not found: ${resolved}`);
+    hooks.push({ label: binary, ref: resolved, command: [resolved] });
   }
+  const evaluated = [];
+  for (const hook of hooks) {
+    const summary = summarize(await runCorpus(hook.command, scenarios), table);
+    if (cold) summary.cold = coldSummary(measureColdLatency(hook.command, scenarios), summary.steps);
+    evaluated.push({ label: hook.label, ref: hook.ref, summary });
+  }
+  return {
+    corpus: { scenarios: scenarios.length, steps: scenarios.reduce((sum, scenario) => sum + scenario.steps.length, 0) },
+    corpusDir: corpus,
+    hooks: evaluated
+  };
 }
 
 async function main() {
@@ -770,9 +685,7 @@ function gateFails(report) {
     working.errors > 0 || cold.disagreements > 0 || cold.errors > 0;
 }
 
-if (!isMainThread && workerData && workerData.gateguardEval) {
-  workerMain();
-} else if (require.main === module) {
+if (require.main === module) {
   main().catch(error => {
     process.stderr.write(`[gateguard-eval] ${error.message}\n`);
     process.exitCode = 2;
@@ -780,6 +693,6 @@ if (!isMainThread && workerData && workerData.gateguardEval) {
 }
 
 module.exports = {
-  loadCorpus, materializeHook, runCorpus, measureColdLatency, coldSummary, summarize, questionsAsked,
+  loadCorpus, workingTreeHook, runHook, runCorpus, measureColdLatency, coldSummary, summarize, questionsAsked,
   renderMarkdown, renderSarif, parseArgs, evaluate, gateFails
 };

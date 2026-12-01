@@ -25,23 +25,13 @@ else
   report a_native_routes bad "$native/2 native, still node:$not_native"
 fi
 
-routed=""
-for id in $ids; do
-  grep -q "'$id':" scripts/hooks/legacy-route.js && routed="$routed $id"
-done
-if [ -z "$routed" ]; then
-  report b_legacy_routes_removed ok "0/2 ids left in legacy-route.js ROUTES"
-else
-  report b_legacy_routes_removed bad "still routed:$routed"
-fi
-
 entries="posttooluse-dispatcher.js bash-hook-dispatcher.js post-bash-dispatcher.js post-bash-command-log.js post-bash-pr-created.js post-bash-build-complete.js quality-gate.js design-quality-check.js post-edit-accumulator.js post-edit-console-warn.js session-activity-tracker.js ecc-metrics-bridge.js ecc-context-monitor.js observe-runner.js skill-run-tracker.js governance-capture.js"
 kept=0
 deleted=0
 orphans=""
 for f in $entries; do
   if [ -e "scripts/hooks/$f" ]; then
-    refs=$(git grep -l "$f" -- . ':!scripts/hooks/legacy-route.js' ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' ':!docs/rust-hooks' | paste -sd, -)
+    refs=$(git grep -l "$f" -- . ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' ':!docs/rust-hooks' | paste -sd, -)
     if [ -n "$refs" ]; then
       kept=$((kept + 1))
       echo "  kept $f: [$refs]"
@@ -79,7 +69,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|legacy-route|ecc-hook-command|posttooluse-dispatcher|bash-hook-dispatcher|quality-gate|design-quality-check|ecc-metrics-bridge|ecc-context-monitor|session-activity-tracker|post:dispatcher'
+  pattern='hooks\.json|ecc-hook-command|posttooluse-dispatcher|bash-hook-dispatcher|quality-gate|design-quality-check|ecc-metrics-bridge|ecc-context-monitor|session-activity-tracker|post:dispatcher'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report g_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

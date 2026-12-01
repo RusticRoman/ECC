@@ -257,7 +257,7 @@ function runTests() {
       assert.ok(fs.existsSync(path.join(claudeRoot, 'rules', 'ecc', 'typescript', 'testing.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'commands', 'plan.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'bin', 'ecc-hook')));
-      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'hooks', 'run-with-flags.js')));
+      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'tools', 'ecc-statusline.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'lib', 'utils.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'skills', 'tdd-workflow', 'SKILL.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'skills', 'coding-standards', 'SKILL.md')));
@@ -1223,7 +1223,7 @@ function runTests() {
     const claudeRoot = path.join(projectDir, '.claude');
     const userPackagePath = path.join(claudeRoot, 'package.json');
     const scriptsPackagePath = path.join(claudeRoot, 'scripts', 'package.json');
-    const hooksPackagePath = path.join(claudeRoot, 'scripts', 'hooks', 'package.json');
+    const toolsPackagePath = path.join(claudeRoot, 'scripts', 'tools', 'package.json');
     const libPackagePath = path.join(claudeRoot, 'scripts', 'lib', 'package.json');
     const userPackage = '{"name":"user-claude-config","type":"module"}\n';
     const userScriptsPackage = '{"name":"user-claude-scripts","type":"module"}\n';
@@ -1241,12 +1241,12 @@ function runTests() {
       assert.strictEqual(firstInstall.code, 0, firstInstall.stderr);
       assert.strictEqual(fs.readFileSync(userPackagePath, 'utf8'), userPackage);
       assert.strictEqual(fs.readFileSync(scriptsPackagePath, 'utf8'), userScriptsPackage);
-      assert.deepStrictEqual(readJson(hooksPackagePath), { type: 'commonjs' });
+      assert.deepStrictEqual(readJson(toolsPackagePath), { type: 'commonjs' });
       assert.deepStrictEqual(readJson(libPackagePath), { type: 'commonjs' });
 
       const hookResult = spawnSync(
         process.execPath,
-        [path.join(claudeRoot, 'scripts', 'hooks', 'check-hook-enabled.js')],
+        ['-e', `process.stdout.write(typeof require(${JSON.stringify(path.join(claudeRoot, 'scripts', 'lib', 'hook-input.js'))}).readStdinRaw === 'function' ? 'yes' : 'no')`],
         {
           input: '',
           encoding: 'utf8',
@@ -1265,7 +1265,7 @@ function runTests() {
       assert.strictEqual(fs.readFileSync(scriptsPackagePath, 'utf8'), userScriptsPackage);
 
       const state = readJson(path.join(claudeRoot, 'ecc', 'install-state.json'));
-      const boundaryPaths = [hooksPackagePath, libPackagePath].map(file => fs.realpathSync(file));
+      const boundaryPaths = [toolsPackagePath, libPackagePath].map(file => fs.realpathSync(file));
       const packageBoundaryOperations = state.operations.filter(operation => (
         boundaryPaths.includes(operation.destinationPath)
       ));

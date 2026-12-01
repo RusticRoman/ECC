@@ -41,7 +41,8 @@ detector, but its exact head still has these reproduced mismatches:
 The focused PR-head suites pass with 166 GateGuard tests and 35 governance
 tests. Those green suites do not cover the mismatches above. A direct
 `merge-tree` check against current `main` reports conflicts in
-`scripts/hooks/gateguard-fact-force.js` and `tests/hooks/hooks.test.js`.
+the then Node GateGuard hook (now `crates/ecc-hook/src/hooks/gateguard_fact_force/`) and
+`tests/hooks/hooks.test.js`.
 
 Applying the stale PR files wholesale would also discard current-main heredoc
 filtering, narrow recovery guidance, valid `.*` hook matchers, post-dispatcher

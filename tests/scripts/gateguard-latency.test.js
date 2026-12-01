@@ -5,7 +5,7 @@
 'use strict';
 
 const assert = require('assert');
-const path = require('path');
+const { workingTreeHook } = require('../../scripts/dev/gateguard-eval');
 const { quantile, bootstrapDifference, verdict, summarize, measure, parseArgs } = require('../../scripts/dev/gateguard-latency');
 
 let passed = 0;
@@ -66,16 +66,16 @@ test('summaries compare the working tree with every baseline', () => {
   assert.strictEqual(rows[0].quantiles.main.p50, quantile(slow, 0.5));
 });
 
-test('arguments default to upstream/main and validate --runs', () => {
-  assert.deepStrictEqual(parseArgs([]).baselines, ['upstream/main']);
+test('arguments default to no baseline and validate --runs', () => {
+  assert.deepStrictEqual(parseArgs([]).baselines, []);
+  assert.deepStrictEqual(parseArgs(['--baseline', 'old/ecc-hook']).baselines, ['old/ecc-hook']);
   assert.strictEqual(parseArgs(['--runs', '5']).runs, 5);
   assert.throws(() => parseArgs(['--runs', '0']), /incomplete argument/);
   assert.throws(() => parseArgs(['--runs']), /incomplete argument/);
 });
 
 test('one round times every call type in fresh processes', () => {
-  const hookFile = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'gateguard-fact-force.js');
-  const samples = measure([{ label: 'working tree', file: hookFile }], { runs: 1 });
+  const samples = measure([{ label: 'working tree', command: workingTreeHook() }], { runs: 1 });
   const calls = Object.keys(samples);
   assert.strictEqual(calls.length, 7);
   for (const call of calls) {

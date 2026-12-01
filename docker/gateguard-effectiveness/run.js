@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { ARMS, DEFAULT_ARMS, resolveRef, materializeTree, armSettings } = require('./arms');
+const { ARMS, DEFAULT_ARMS, resolveRef, requireNativeGate, armSettings } = require('./arms');
 const { loadScenarios, schedule, runTrial, summarize, renderMarkdown, completedTrialKeys, isAuthenticationFailure } = require('./lib');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -20,18 +20,16 @@ const USAGE = `Usage: node docker/gateguard-effectiveness/run.js --out <dir> --m
   --arms <a,b,...>        ${Object.keys(ARMS).join(', ')} (default: ${DEFAULT_ARMS.join(',')})
   --scenarios <a,b,...>   scenario ids (default: all)
   --reps <n>              repetitions per scenario and arm (default: 3)
-  --candidate-ref <ref>   commit whose gate the gate, minus-target and placebo arms run (default: HEAD)
-  --main-ref <ref>        commit whose gate the main arm runs (default: upstream/main)
   --max-turns <n>         agent turn limit per trial (default: 40)
   --timeout-min <n>       wall-clock limit per trial (default: 15)
   --seed <n>              arm order seed (default: 11)
-  --dry-run               prepare hook trees and print the schedule without running sessions
+  --dry-run               print the schedule without running sessions
   --summarize             only rebuild summary.md from results.jsonl`;
 
 function parseArgs(argv) {
   const options = {
     out: null, model: null, claude: 'claude', arms: DEFAULT_ARMS.slice(), scenarios: null, reps: 3,
-    candidateRef: 'HEAD', mainRef: 'upstream/main', maxTurns: 40, timeoutMin: 15, seed: 11,
+    maxTurns: 40, timeoutMin: 15, seed: 11,
     allowRealProvider: false, dryRun: false, summarizeOnly: false, help: false
   };
   const list = value => value.split(',').map(item => item.trim()).filter(Boolean);
@@ -51,8 +49,6 @@ function parseArgs(argv) {
     else if (arg === '--arms') options.arms = list(next());
     else if (arg === '--scenarios') options.scenarios = list(next());
     else if (arg === '--reps') options.reps = positive(next(), '--reps');
-    else if (arg === '--candidate-ref') options.candidateRef = next();
-    else if (arg === '--main-ref') options.mainRef = next();
     else if (arg === '--max-turns') options.maxTurns = positive(next(), '--max-turns');
     else if (arg === '--timeout-min') options.timeoutMin = positive(next(), '--timeout-min');
     else if (arg === '--seed') options.seed = positive(next(), '--seed');
@@ -145,13 +141,11 @@ function main() {
     const resultsFile = path.join(options.out, 'results.jsonl');
     const metaFile = path.join(options.out, 'meta.json');
     const scenarios = loadScenarios(undefined, options.scenarios);
-    const trees = { candidate: resolveRef(REPO_ROOT, options.candidateRef) };
-    if (options.arms.includes('main')) trees.main = resolveRef(REPO_ROOT, options.mainRef);
-    const meta = { model: options.model, sha: trees.candidate, mainSha: trees.main || null, reps: options.reps, arms: options.arms, scenarios: scenarios.map(s => s.id), maxTurns: options.maxTurns };
+    const meta = { model: options.model, sha: resolveRef(REPO_ROOT, 'HEAD'), reps: options.reps, arms: options.arms, scenarios: scenarios.map(s => s.id), maxTurns: options.maxTurns };
     const metadataText = readOptionalText(metaFile);
     const previous = metadataText === null ? null : JSON.parse(metadataText);
     if (previous) {
-      for (const key of ['model', 'sha', 'mainSha', 'maxTurns']) {
+      for (const key of ['model', 'sha', 'maxTurns']) {
         if (!options.summarizeOnly && !options.dryRun && previous[key] !== meta[key]) throw new Error(`--out was started with ${key}=${previous[key]}; use a new --out`);
       }
     }
@@ -164,9 +158,8 @@ function main() {
 
     const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-effectiveness-'));
     try {
-      const treeRoots = {};
-      for (const [name, sha] of Object.entries(trees)) treeRoots[name] = materializeTree(REPO_ROOT, sha, path.join(workRoot, 'trees', name));
-      const armSettingsByName = Object.fromEntries(options.arms.map(arm => [arm, armSettings(ARMS[arm].gate ? treeRoots[ARMS[arm].tree] : null)]));
+      if (options.arms.some(arm => ARMS[arm].gate)) requireNativeGate(REPO_ROOT);
+      const armSettingsByName = Object.fromEntries(options.arms.map(arm => [arm, armSettings(ARMS[arm].gate ? REPO_ROOT : null)]));
       // Failed attempts stay in results.jsonl for audit; a key is done only once a valid trial is recorded.
       const done = completedTrialKeys(rows);
       const trials = schedule(scenarios, options.arms, options.reps, options.seed).filter(trial => !done.has(trial.key));

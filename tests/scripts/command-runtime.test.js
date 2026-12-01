@@ -52,7 +52,7 @@ function test(name, fn, target = 'claude-project') {
     ok(result); return result.stdout.trim();
   };
   const noPayload = () => {
-    for (const file of ['.mcp.json', 'hooks/hooks.json', 'scripts/hooks']) {
+    for (const file of ['.mcp.json', 'hooks/hooks.json', 'scripts/tools']) {
       assert.ok(!fs.existsSync(path.join(root, file)), `Unexpected ${file}`);
     }
     const settings = path.join(root, 'settings.json');

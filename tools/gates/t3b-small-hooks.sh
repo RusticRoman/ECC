@@ -11,38 +11,22 @@ report() {
 reg=crates/ecc-hook/src/registry.rs
 ids="pre:observe:continuous-learning post:skill:track user-prompt:context-gate session-start:plan-canvas-sessions stop:plan-canvas-pending"
 not_native=""
-in_legacy=""
 for id in $ids; do
   ID="$id" perl -0ne 'exit(/"\Q$ENV{ID}\E",\s*(route: )?Route::Native\(/ ? 0 : 1)' "$reg" || not_native="$not_native $id"
-  grep -q "'$id'" scripts/hooks/legacy-route.js && in_legacy="$in_legacy $id"
 done
 if [ -z "$not_native" ]; then
   report a_native_route ok "5/5 ids Route::Native"
 else
   report a_native_route bad "not native:$not_native"
 fi
-if [ -z "$in_legacy" ]; then
-  report a_legacy_route ok "0 ids left in legacy-route.js ROUTES"
-else
-  report a_legacy_route bad "still in legacy-route.js:$in_legacy"
-fi
-
-refs=".cursor/hooks hooks/codex-hooks.json hooks/qoder-hooks.json hooks/memory-persistence/hooks.json scripts/harness-audit.js scripts/hooks/posttooluse-dispatcher.js .opencode/plugins .pi/extensions manifests/install-assets scaffolds"
-unexplained=""
-summary=""
+left=""
 for f in observe-runner.js skill-run-tracker.js context-gate.js plan-canvas-sessions.js plan-canvas-pending.js; do
-  if [ -e "scripts/hooks/$f" ]; then
-    n=$(grep -rl "$f" $refs 2>/dev/null | wc -l | tr -d ' ')
-    summary="$summary $f:kept($n external refs)"
-    [ "$n" = 0 ] && unexplained="$unexplained $f"
-  else
-    summary="$summary $f:deleted"
-  fi
+  [ -e "scripts/hooks/$f" ] && left="$left $f"
 done
-if [ -z "$unexplained" ]; then
-  report b_js_entry ok "$summary"
+if [ -z "$left" ]; then
+  report b_js_entry ok "0/5 entry files remain in scripts/hooks"
 else
-  report b_js_entry bad "kept without external reference:$unexplained"
+  report b_js_entry bad "still present:$left"
 fi
 
 stale=""
@@ -73,7 +57,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|legacy-route|ecc-hook-command|observe-runner|skill-run-tracker|context-gate|plan-canvas|ui-canvas|claude-config-dir-routing'
+  pattern='hooks\.json|ecc-hook-command|observe-runner|skill-run-tracker|context-gate|plan-canvas|ui-canvas|claude-config-dir-routing'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report e_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

@@ -61,7 +61,8 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  files="hooks/cursor-hook-dispatchers.test.js,hooks/hooks.test.js,hooks/run-with-flags-no-output.test.js,hooks/stop-hooks-stdout.test.js,hooks/ecc-metrics-bridge.test.js,integration/hooks.test.js,lib/dry-run.test.js,lib/hook-consent.test.js,lib/serialized-hook-wsl.test.js,pi/pi-extension-adapter.test.js,plugin-manifest.test.js,qoder-plugin.test.js,scripts/install-apply.test.js,scripts/plugin-install-without-node-modules.test.js,scripts/repair.test.js,scripts/harness-audit.test.js,codex-native-hooks.test.js,scripts/codex-hooks.test.js,ci/validators.test.js"
+  files="hooks/cursor-hook-dispatchers.test.js,hooks/hooks.test.js,hooks/stop-hooks-stdout.test.js,hooks/ecc-metrics-bridge.test.js,integration/hooks.test.js,lib/dry-run.test.js,lib/hook-consent.test.js,lib/serialized-hook-wsl.test.js,pi/pi-extension-adapter.test.js,plugin-manifest.test.js,qoder-plugin.test.js,scripts/install-apply.test.js,scripts/plugin-install-without-node-modules.test.js,scripts/repair.test.js,scripts/harness-audit.test.js,codex-native-hooks.test.js,scripts/codex-hooks.test.js,ci/validators.test.js"
+  files=$(printf '%s\n' "$files" | tr ',' '\n' | while read -r f; do [ -f "tests/$f" ] && echo "$f"; done | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report f_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"
   else

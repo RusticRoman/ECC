@@ -303,7 +303,7 @@ test('plans hook-bridge and runtime helpers when hooks-runtime is selected', () 
   const operations = planFor([
     {
       id: 'hooks-runtime',
-      paths: ['hooks', 'scripts/hooks', 'scripts/lib'],
+      paths: ['hooks', 'scripts/tools', 'scripts/lib'],
     },
   ]);
   assert.strictEqual(operations.length, 6);
@@ -314,7 +314,7 @@ test('plans hook-bridge and runtime helpers when hooks-runtime is selected', () 
   assert.ok(operations.some(op => op.destinationPath === path.join('/project', '.agents', 'ecc', 'setup.json')));
   assert.ok(destPaths.includes(path.join('/project', '.agents', 'hooks.json')));
   assert.ok(destPaths.includes(path.join('/project', '.agents', 'scripts', 'antigravity', 'hook-bridge.js')));
-  assert.ok(destPaths.includes(path.join('/project', '.agents', 'scripts', 'hooks')));
+  assert.ok(destPaths.includes(path.join('/project', '.agents', 'scripts', 'tools')));
   assert.ok(destPaths.includes(path.join('/project', '.agents', 'scripts', 'lib')));
 });
 

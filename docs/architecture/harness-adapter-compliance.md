@@ -11,7 +11,7 @@ ECC's durable units stay in shared sources:
 - `rules/`
 - `commands/`
 - `hooks/hooks.json`
-- `scripts/hooks/`
+- `crates/ecc-hook/` (hook handlers, run by `bin/ecc-hook <id>`)
 - MCP reference configs
 - session and observability contracts
 

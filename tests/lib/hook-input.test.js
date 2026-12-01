@@ -12,7 +12,7 @@ const {
   getToolResultText,
   readStdinRaw,
   resolveStdinIdleTimeout
-} = require('../../scripts/hooks/hook-input');
+} = require('../../scripts/lib/hook-input');
 
 const TEST_STDIN_LIMIT = 1024;
 const STREAM_SETTLEMENT_TIMEOUT_MS = 500;

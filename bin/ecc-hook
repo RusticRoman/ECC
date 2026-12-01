@@ -19,5 +19,5 @@ esac
 if [ -x "$ROOT/target/release/ecc-hook" ]; then
   exec "$ROOT/target/release/ecc-hook" "$@"
 fi
-command -v node >/dev/null 2>&1 || exit 0
-exec node "$ROOT/scripts/hooks/legacy-route.js" "$@"
+echo "[ecc-hook] native binary missing; run: cargo build --release -p ecc-hook" >&2
+exit 0

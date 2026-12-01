@@ -234,11 +234,7 @@ async function runTests() {
   let passed = 0;
   let failed = 0;
 
-  const scriptsDir = path.join(__dirname, '..', '..', 'scripts', 'hooks');
-
   console.log('\nhooks.json Validation:');
-  const { ROUTES: LEGACY_ROUTES } = require('../../scripts/hooks/legacy-route');
-    const routeOf = command => LEGACY_ROUTES[(String(command).match(LAUNCHER_COMMAND) || [])[1]] || {};
   const ECC_HOOK_REGISTRY = fs.readFileSync(path.join(__dirname, '..', '..', 'crates', 'ecc-hook', 'src', 'registry.rs'), 'utf8');
   const isNativeCommand = command => {
     const id = (String(command).match(LAUNCHER_COMMAND) || [])[1];
@@ -346,7 +342,7 @@ async function runTests() {
         'Configured command should preserve the PowerShell GateGuard hook ID'
       );
       assert.ok(
-        routeOf(powerShellRoutes[0].hooks[0].command).script === 'scripts/hooks/gateguard-fact-force.js',
+        isNativeCommand(powerShellRoutes[0].hooks[0].command),
         'PowerShell route should invoke GateGuard without Bash-only preflight hooks'
       );
       assert.ok(governanceRoute, 'PreToolUse governance route should exist');
@@ -557,7 +553,7 @@ async function runTests() {
     passed++;
   else failed++;
   if (
-    test('Stop and SessionEnd hooks route through the lifecycle bootstrap', () => {
+    test('Stop and SessionEnd hooks run natively through the launcher', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
       const stopHooks = (hooks.hooks.Stop || []).flatMap(entry => entry.hooks || []);
@@ -565,21 +561,14 @@ async function runTests() {
 
       for (const hook of [...stopHooks, ...sessionEndHooks]) {
         assert.match(hook.command, LAUNCHER_COMMAND, 'Lifecycle hook should use the launcher');
-        if (isNativeCommand(hook.command)) {
-          assert.deepStrictEqual(routeOf(hook.command), {}, 'Native lifecycle hook should have no legacy route');
-          continue;
-        }
-        const route = routeOf(hook.command);
-        assert.strictEqual(route.kind, 'lifecycle', 'Lifecycle hook should resolve the shared lifecycle bootstrap');
-        assert.ok(fs.existsSync(path.join(__dirname, '..', '..', route.script)), `Lifecycle script should exist: ${route.script}`);
-        assert.ok(Number.isSafeInteger(Number(route.budget)) && Number(route.budget) > 0, 'Lifecycle hook should carry a positive budget');
+        assert.ok(isNativeCommand(hook.command), `Lifecycle hook should be native: ${hook.command}`);
       }
     })
   )
     passed++;
   else failed++;
   if (
-    test('every hook command maps to a launcher route with an existing script', () => {
+    test('every hook command maps to a native launcher id', () => {
       const hooksPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
       const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
 
@@ -587,12 +576,7 @@ async function runTests() {
         for (const entry of hookArray) {
           for (const hook of entry.hooks) {
             assert.match(hook.command, LAUNCHER_COMMAND, `Hook command should use the launcher: ${hook.command}`);
-            if (isNativeCommand(hook.command)) {
-              continue;
-            }
-            const route = routeOf(hook.command);
-            assert.ok(route.kind, `Launcher id should have a legacy route: ${hook.command}`);
-            assert.ok(fs.existsSync(path.join(__dirname, '..', '..', route.script)), `Route script should exist: ${route.script}`);
+            assert.ok(isNativeCommand(hook.command), `Launcher id should be native: ${hook.command}`);
           }
         }
       };
@@ -623,15 +607,6 @@ async function runTests() {
   else failed++;
 
   console.log('\nShell wrapper portability:');
-
-  if (
-    test('run-with-flags-shell resolves plugin root when CLAUDE_PLUGIN_ROOT is unset', () => {
-      const wrapperSource = fs.readFileSync(path.join(scriptsDir, 'run-with-flags-shell.sh'), 'utf8');
-      assert.ok(wrapperSource.includes('PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-'), 'Shell wrapper should derive PLUGIN_ROOT from its own script path');
-    })
-  )
-    passed++;
-  else failed++;
 
   if (
     test('continuous-learning shell scripts use resolved Python command instead of hardcoded python3 invocations', () => {

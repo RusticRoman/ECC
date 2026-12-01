@@ -16,15 +16,9 @@ else
   report a_native_route bad "$id is not Route::Native"
 fi
 
-if grep -q "'$id':" scripts/hooks/legacy-route.js; then
-  report b_legacy_route_removed bad "$id still in legacy-route.js ROUTES"
-else
-  report b_legacy_route_removed ok "$id not in legacy-route.js ROUTES"
-fi
-
 f=stop-format-typecheck.js
 if [ -e "scripts/hooks/$f" ]; then
-  refs=$(git grep -l "$f" -- . ':!scripts/hooks/legacy-route.js' ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' ':!docs/rust-hooks' ':!.pr' | paste -sd, -)
+  refs=$(git grep -l "$f" -- . ':!tools/gates' ':!crates' ":!scripts/hooks/$f" ':!tests' ':!docs/rust-hooks' ':!.pr' | paste -sd, -)
   if [ -n "$refs" ]; then
     report c_js_entry ok "kept, referenced by [$refs]"
   else
@@ -69,7 +63,7 @@ else
 fi
 
 if cargo build --release -p ecc-hook >"$out/build.log" 2>&1; then
-  pattern='hooks\.json|stop-format-typecheck|format-typecheck|post-edit-accumulator|legacy-route|ecc-hook-command'
+  pattern='hooks\.json|stop-format-typecheck|format-typecheck|post-edit-accumulator|ecc-hook-command'
   files=$(grep -rlE "$pattern" tests --include='*.test.js' | sed 's#^tests/##' | paste -sd, -)
   if ECC_TEST_ONLY="$files" node tests/run-all.js >"$out/tests.log" 2>&1; then
     report i_node_tests ok "$(grep -E 'Passed|Failed' "$out/tests.log" | tail -n 2 | tr '\n' ' ')"

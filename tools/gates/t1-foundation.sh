@@ -37,30 +37,6 @@ fi
 
 sample='{"session_id":"t1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls -la"}}'
 root=$(pwd)
-old_cmd=$(git show main:hooks/hooks.json | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{console.log(JSON.parse(d).hooks.PreToolUse.find(e=>e.matcher==='Bash').hooks[0].command)})")
-printf '%s' "$sample" | CLAUDE_PLUGIN_ROOT="$root" sh -c "$old_cmd" >"$out/old.out" 2>/dev/null
-old_exit=$?
-release=target/release/ecc-hook
-stash=""
-if [ -f "$release" ]; then stash="$out/ecc-hook.release"; mv "$release" "$stash"; fi
-printf '%s' "$sample" | CLAUDE_PLUGIN_ROOT="$root" bin/ecc-hook pre:bash:dispatcher >"$out/node.out" 2>/dev/null
-node_exit=$?
-mkdir -p target/release
-if [ -n "$stash" ]; then mv "$stash" "$release"; else cp target/debug/ecc-hook "$release" 2>/dev/null && built_tmp=1; fi
-printf '%s' "$sample" | CLAUDE_PLUGIN_ROOT="$root" bin/ecc-hook pre:bash:dispatcher >"$out/bin.out" 2>/dev/null
-bin_exit=$?
-[ "${built_tmp:-0}" = 1 ] && rm -f "$release"
-if cmp -s "$out/old.out" "$out/node.out" && [ "$old_exit" = "$node_exit" ]; then
-  report d_fallback_parity ok "old exit=$old_exit, launcher without binary exit=$node_exit, stdout identical ($(wc -c <"$out/old.out" | tr -d ' ') bytes)"
-else
-  report d_fallback_parity bad "old exit=$old_exit, launcher without binary exit=$node_exit, stdout cmp=$(cmp -s "$out/old.out" "$out/node.out" && echo same || echo differs)"
-fi
-if cmp -s "$out/old.out" "$out/bin.out" && [ "$old_exit" = "$bin_exit" ]; then
-  report d_binary_parity ok "old exit=$old_exit, launcher with binary exit=$bin_exit, stdout identical"
-else
-  report d_binary_parity bad "old exit=$old_exit, launcher with binary exit=$bin_exit, stdout cmp=$(cmp -s "$out/old.out" "$out/bin.out" && echo same || echo differs)"
-fi
-
 printf '%s' "$sample" | ECC_DISABLED_HOOKS=pre:bash:dispatcher CLAUDE_PLUGIN_ROOT="$root" target/debug/ecc-hook pre:bash:dispatcher >"$out/dis.out" 2>/dev/null
 dis_exit=$?
 dis_bytes=$(wc -c <"$out/dis.out" | tr -d ' ')

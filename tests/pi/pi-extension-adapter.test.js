@@ -106,8 +106,8 @@ function runHookLauncher(eccRoot, hookId, payload, extraEnv, cwd) {
     env: { ...process.env, ...ISOLATED_HOME_ENV, CLAUDE_PLUGIN_ROOT: eccRoot, ECC_PLUGIN_ROOT: eccRoot, ...extraEnv },
   })
   assert.ok(
-    !String(result.stderr || "").includes("unknown hook id"),
-    `${hookId} fell back to the Node router instead of running natively; build target/release/ecc-hook first (stderr: ${result.stderr})`
+    !String(result.stderr || "").includes("native binary missing"),
+    `${hookId} did not run natively; build target/release/ecc-hook first (stderr: ${result.stderr})`
   )
   return result
 }
@@ -115,17 +115,12 @@ function runHookLauncher(eccRoot, hookId, payload, extraEnv, cwd) {
 /**
  * Builds a minimal, standalone ECC package skeleton under a fresh temp
  * directory so tests 8/9 can simulate a global install without touching the
- * real repo: the launcher, its Node fallback, and the release binary when built.
+ * real repo: the launcher and the release binary when built.
  */
 function buildEccSkeleton(repoRoot) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ecc pi test-"))
   fs.mkdirSync(path.join(root, "bin"), { recursive: true })
-  fs.mkdirSync(path.join(root, "scripts", "hooks"), { recursive: true })
   fs.cpSync(path.join(repoRoot, "bin", "ecc-hook"), path.join(root, "bin", "ecc-hook"))
-  fs.cpSync(
-    path.join(repoRoot, "scripts", "hooks", "legacy-route.js"),
-    path.join(root, "scripts", "hooks", "legacy-route.js")
-  )
   const binary = path.join(repoRoot, "target", "release", "ecc-hook")
   if (fs.existsSync(binary)) {
     fs.mkdirSync(path.join(root, "target", "release"), { recursive: true })

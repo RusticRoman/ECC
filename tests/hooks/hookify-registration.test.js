@@ -13,10 +13,7 @@ const { spawnSync } = require('child_process');
 const repoRoot = path.join(__dirname, '..', '..');
 const hooksPath = path.join(repoRoot, 'hooks', 'hooks.json');
 const { readHooksConfig } = require('../../scripts/lib/hooks-config');
-const {
-  REGISTERED_HOOK_MAX_STDIN_BYTES,
-  createHookContextScanner,
-} = require('../../scripts/hooks/hook-input-limits');
+const REGISTERED_HOOK_MAX_STDIN_BYTES = 1024 * 1024;
 
 function readRegisteredHooks() {
   return readHooksConfig(hooksPath).hooks;
@@ -68,19 +65,6 @@ console.log('\u2500'.repeat(50));
 
 let passed = 0;
 let failed = 0;
-
-if (test('streaming context scanner keeps only root hook fields across chunks', () => {
-  const scanner = createHookContextScanner();
-  scanner.push('{"tool_input":{"tool_name":"Bash","content":"');
-  scanner.push('x'.repeat(REGISTERED_HOOK_MAX_STDIN_BYTES + 1));
-  scanner.push('"},"hook_event_name":"PostToolUse","tool_name":"Write",');
-  scanner.push('"stop_hook_active":true}');
-  assert.deepStrictEqual(scanner.context, {
-    hookEventName: 'PostToolUse',
-    toolName: 'Write',
-    stopHookActive: true,
-  });
-})) passed++; else failed++;
 
 if (test('registers all four events and keeps PostToolUse consolidated', () => {
   const hooks = readRegisteredHooks();

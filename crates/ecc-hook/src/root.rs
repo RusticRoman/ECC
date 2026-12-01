@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use crate::Env;
 
+pub(crate) const LAUNCHER: &str = "bin/ecc-hook";
+
 const PLUGIN_ROOT_SEGMENTS: [&[&str]; 6] = [
     &["ecc"],
     &["ecc@ecc"],
@@ -225,7 +227,7 @@ pub fn inline_resolve(env: &Env) -> PathBuf {
 pub fn exe_root() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let root = exe.parent()?.parent()?.parent()?.to_path_buf();
-    root.join("scripts/hooks").is_dir().then_some(root)
+    root.join(LAUNCHER).is_file().then_some(root)
 }
 
 pub fn plugin_root(env: &Env) -> PathBuf {

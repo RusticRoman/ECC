@@ -2,7 +2,7 @@
 /**
  * Cursor-to-Claude Code Hook Adapter
  * Transforms Cursor stdin JSON to Claude Code hook format,
- * then delegates to bin/ecc-hook or existing scripts/hooks/*.js
+ * then delegates to bin/ecc-hook or scripts/tools/*.js
  */
 
 const { spawnSync } = require('child_process');
@@ -63,7 +63,7 @@ function getPluginRoot() {
   ];
 
   return candidates.find(candidate => (
-    fs.existsSync(path.join(candidate, 'scripts', 'hooks'))
+    fs.existsSync(path.join(candidate, 'scripts', 'tools'))
     && fs.existsSync(path.join(candidate, 'scripts', 'lib'))
   )) || candidates[0];
 }
@@ -174,7 +174,7 @@ function createStopFormatTypecheckOptions(sessionEnv = {}) {
 }
 
 function runExistingHook(scriptName, stdinData, options = {}) {
-  return runHookProcess(scriptName, () => [process.execPath, [resolveRuntimePath('scripts', 'hooks', scriptName)]], stdinData, options);
+  return runHookProcess(scriptName, () => [process.execPath, [resolveRuntimePath('scripts', 'tools', scriptName)]], stdinData, options);
 }
 
 function runNativeHook(hookId, stdinData, options = {}) {

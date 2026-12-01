@@ -9,6 +9,6 @@ This document captures the v2 continuous-learning architecture:
 
 Primary implementation lives in:
 - `skills/continuous-learning-v2/`
-- `scripts/hooks/`
+- `crates/ecc-hook/`
 
 Use this file as the stable reference path for docs and translations.

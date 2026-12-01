@@ -18,11 +18,9 @@ function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-registered-profile-'));
   const home = path.join(root, 'home');
   const selected = path.join(root, 'selected');
-  const decoy = path.join(home, '.claude', 'scripts', 'hooks');
+  const decoy = path.join(home, '.claude', 'bin');
   fs.mkdirSync(decoy, { recursive: true });
-  for (const file of ['plugin-hook-bootstrap.js', 'lifecycle-hook-bootstrap.js']) {
-    fs.writeFileSync(path.join(decoy, file), "process.stderr.write('DEFAULT_PROFILE_LOADED');process.exit(9);");
-  }
+  fs.writeFileSync(path.join(decoy, 'ecc-hook'), "#!/bin/sh\necho DEFAULT_PROFILE_LOADED >&2\nexit 9\n", { mode: 0o755 });
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: selected,
     CLAUDE_PLUGIN_ROOT: '', ECC_PLUGIN_ROOT: '', ECC_HOOK_PROFILE: 'standard',
@@ -34,12 +32,12 @@ function fixture() {
 
 function installLauncher(selected) {
   fs.cpSync(path.join(repoRoot, 'bin'), path.join(selected, 'bin'), { recursive: true });
-  fs.mkdirSync(path.join(selected, 'scripts', 'hooks'), { recursive: true });
-  fs.copyFileSync(path.join(repoRoot, 'scripts', 'hooks', 'legacy-route.js'), path.join(selected, 'scripts', 'hooks', 'legacy-route.js'));
 }
 
 function installRuntime(selected) {
-  fs.cpSync(path.join(repoRoot, 'bin'), path.join(selected, 'bin'), { recursive: true });
+  installLauncher(selected);
+  fs.mkdirSync(path.join(selected, 'target', 'release'), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, 'target', 'release', 'ecc-hook'), path.join(selected, 'target', 'release', 'ecc-hook'));
   fs.cpSync(path.join(repoRoot, 'scripts'), path.join(selected, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(selected, 'skills', 'continuous-learning-v2'), { recursive: true });
 }
@@ -82,14 +80,14 @@ test('native plugin off option suppresses the actual selected-profile hook', () 
   }
 });
 
-test('missing selected runtime never borrows the default profile bootstrap', () => {
+test('missing selected binary never borrows the default profile launcher', () => {
   const item = fixture();
   try {
     installLauncher(item.selected);
     const result = run(stopCommand, item);
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stderr, /DEFAULT_PROFILE_LOADED/);
-    assert.match(result.stderr, /bootstrap unavailable/);
+    assert.match(result.stderr, /native binary missing/);
   } finally {
     fs.rmSync(item.root, { recursive: true, force: true });
   }
