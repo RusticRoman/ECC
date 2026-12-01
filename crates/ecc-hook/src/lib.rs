@@ -1,6 +1,7 @@
 pub mod common;
 pub mod dispatch;
 pub mod flags;
+pub mod gateguard;
 pub mod hooks;
 pub mod input;
 pub mod node_fallback;
