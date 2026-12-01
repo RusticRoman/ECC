@@ -17,8 +17,6 @@ const path = require('path');
 
 const { createSessionStore, sanitizeUiOptions } = require('../../scripts/lib/plan-canvas/sessions');
 const { createPlanCanvasServer } = require('../../scripts/lib/plan-canvas/server');
-const pendingHook = require('../../scripts/hooks/plan-canvas-pending');
-const sessionsHook = require('../../scripts/hooks/plan-canvas-sessions');
 
 const results = [];
 async function test(name, fn) {
@@ -277,34 +275,6 @@ async function main() {
       assert.deepStrictEqual(sanitizeUiOptions({ viewport: '800x600' }), { viewport: '800x600', title: '' });
       assert.deepStrictEqual(sanitizeUiOptions({ viewport: 'javascript:alert(1)' }, { viewport: 'custom', title: 'old' }), { viewport: 'custom', title: 'old' });
       assert.deepStrictEqual(sanitizeUiOptions(null), { viewport: 'desktop', title: '' });
-    });
-
-    await test('Stop hook describes ui batches and points at the ui-canvas bin', () => {
-      assert.strictEqual(
-        pendingHook.describeItem({ kind: 'finish', editCount: 2, exportPath: '/p/card.edited.html', editsPath: '/p/card.edits.json' }),
-        'SAVED AND FINISHED (2 edits) - final markup: /p/card.edited.html, edit log: /p/card.edits.json'
-      );
-      assert.strictEqual(pendingHook.describeItem({ kind: 'edits', edits: [{}], text: 'note' }), 'APPLIED EDITS TO THE PREVIEW (1 edit): note');
-      assert.strictEqual(pendingHook.describeItem({ kind: 'chat', text: 'gray', anchor: { snippet: 'Card' } }), 'on "Card": gray');
-      const reason = pendingHook.buildReason([{ key: 'aaaaaaaaaaaa', file: '/p/card.html', mode: 'ui', messages: ['x'], sessionEnded: false }]);
-      assert.match(reason, /^UI Canvas:/);
-      assert.match(reason, /ecc-ui-canvas await --session-key aaaaaaaaaaaa --reply/);
-      const finished = pendingHook.buildReason([{ file: '/p/card.html', mode: 'ui', messages: ['x'], sessionEnded: true }]);
-      assert.match(finished, /reproduce that exact design/);
-      const mixed = pendingHook.buildReason([{ key: 'bbbbbbbbbbbb', file: '/p/a.md', mode: 'plan', messages: ['x'], sessionEnded: false }, { key: 'aaaaaaaaaaaa', file: '/p/card.html', mode: 'ui', messages: ['y'], sessionEnded: false }]);
-      assert.match(mixed, /^Plan Canvas:/);
-      assert.match(mixed, /ecc-plan-canvas await --session-key bbbbbbbbbbbb/);
-    });
-
-    await test('SessionStart hook tags ui sessions and names the ui-canvas resume command', () => {
-      const context = sessionsHook.buildContext([
-        { file: '/p/plan.md', pendingFeedback: [] },
-        { file: '/p/card.html', mode: 'ui', pendingFeedback: [{}, {}] }
-      ]);
-      assert.match(context, /\/p\/card\.html \[ui canvas\] \(2 undelivered feedback items\)/);
-      assert.match(context, /node scripts\/ui-canvas\.js await <file>/);
-      const planOnly = sessionsHook.buildContext([{ file: '/p/plan.md', pendingFeedback: [] }]);
-      assert.ok(!planOnly.includes('ui-canvas'));
     });
   } finally {
     await canvas.close().catch(() => {});

@@ -46,7 +46,7 @@ A loopback-only web editor for plan artifacts (and any local HTML artifact):
 | Skill | `skills/plan-canvas/SKILL.md` | skills-first surface; teaches the open → await → reply loop; defers visual guidance to `frontend-design-direction`, `artifact-design`, `dataviz` |
 | Command shim | `commands/plan-canvas.md` | legacy parity surface, points at the skill |
 | `/plan` pointer | `commands/plan.md` | after writing the artifact, offer canvas review |
-| Hook (optional) | `scripts/hooks/plan-canvas-sessions.js`, `SessionStart` | surfaces open canvas sessions so a fresh session can resume a review |
+| Hook (optional) | `session-start:plan-canvas-sessions` (native, `crates/ecc-hook/src/hooks/plan_canvas_sessions.rs`), `SessionStart` | surfaces open canvas sessions so a fresh session can resume a review |
 | Tests | `tests/lib/plan-canvas/*`, `tests/integration/plan-canvas-e2e.test.js` | node:test-style plain assert, run by `tests/run-all.js` |
 
 Registration: `package.json` (`bin`, `files[]`), `manifests/install-components.json`

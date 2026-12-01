@@ -120,12 +120,12 @@ function runTests() {
   if (test('observe hooks use node-mode runner instead of shell-mode dispatch', () => {
     const preCommand = loadHook('pre:observe:continuous-learning');
     assert.strictEqual(preCommand, launcherCommand('pre:observe:continuous-learning'));
-    assert.deepStrictEqual(require('../../scripts/hooks/legacy-route').ROUTES['pre:observe:continuous-learning'], {
-      kind: 'flags',
-      id: 'pre:observe',
-      script: 'scripts/hooks/observe-runner.js',
-      profiles: 'standard,strict'
-    });
+    assert.strictEqual(require('../../scripts/hooks/legacy-route').ROUTES['pre:observe:continuous-learning'], undefined);
+    assert.ok(
+      fs.readFileSync(path.join(__dirname, '..', '..', 'crates', 'ecc-hook', 'src', 'registry.rs'), 'utf8')
+        .includes('Route::Native(crate::hooks::observe_runner::run)'),
+      'PreToolUse observe hook should run the native observe runner'
+    );
 
     const postHook = postToolUseDispatcher.ASYNC_HOOKS.find(hook => hook.id === 'post:observe:continuous-learning');
     assert.ok(postHook, 'PostToolUse dispatcher should retain the observe hook ID');

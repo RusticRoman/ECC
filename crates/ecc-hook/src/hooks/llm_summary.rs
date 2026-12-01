@@ -1,5 +1,3 @@
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -12,6 +10,9 @@ use crate::common::fs::read_file;
 use crate::common::js::{
     js_parse_int, js_trim, string_to_number, utf16_len, utf16_prefix, utf16_suffix,
 };
+use crate::common::transcript::{
+    positive_safe_int, read_latest_context_tokens, resolve_context_window,
+};
 use crate::hooks::session_common::is_safe_integer;
 use crate::node_fallback::run_command;
 use crate::watchdog;
@@ -21,11 +22,6 @@ const MAX_TRANSCRIPT_CHARS: usize = 7000;
 const MAX_TURNS: usize = 25;
 const LLM_TIMEOUT_MS: i64 = 90_000;
 const HOOK_FINISH_RESERVE_MS: i64 = 1000;
-const TAIL_BYTES: u64 = 256 * 1024;
-const STANDARD_CONTEXT_WINDOW_TOKENS: f64 = 200_000.0;
-const LARGE_CONTEXT_WINDOW_TOKENS: f64 = 1_000_000.0;
-const KNOWN_LARGE_MODEL_FAMILIES: [&str; 3] =
-    ["claude-opus-5", "claude-fable-5", "claude-mythos-5"];
 
 static CLASSIFIER_NOTICE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^Your response above was stopped by a safety classifier\s*[\x{2014}\x{2013}-]\s*this is not a tool or API error\.?(?:\s+The rest of it was withheld, and tool calls in it that had not finished did not run\.\s+Do not produce that content again, even reworded\.)?$").unwrap()
@@ -125,98 +121,6 @@ pub fn extract_conversation_text(transcript: &Path) -> Option<String> {
         ));
     }
     Some(formatted)
-}
-
-fn usage_tokens(record: &Value) -> f64 {
-    let Some(usage @ Value::Object(_)) = record.get("message").and_then(|m| m.get("usage")) else {
-        return 0.0;
-    };
-    let total: f64 = [
-        "input_tokens",
-        "cache_read_input_tokens",
-        "cache_creation_input_tokens",
-    ]
-    .iter()
-    .filter_map(|k| usage.get(*k).and_then(Value::as_f64))
-    .filter(|v| v.is_finite())
-    .sum();
-    if total > 0.0 {
-        total
-    } else {
-        0.0
-    }
-}
-
-pub fn read_latest_context_tokens(transcript: &Path) -> Option<(f64, String)> {
-    let mut file = File::open(transcript).ok()?;
-    let size = file.metadata().ok()?.len();
-    let read_len = size.min(TAIL_BYTES + 1);
-    file.seek(SeekFrom::Start(size - read_len)).ok()?;
-    let mut buffer = Vec::with_capacity(read_len as usize);
-    file.take(read_len).read_to_end(&mut buffer).ok()?;
-    let text = String::from_utf8_lossy(&buffer);
-    let lines: Vec<&str> = text.split('\n').collect();
-    let first = usize::from(size > TAIL_BYTES || buffer.len() as u64 > TAIL_BYTES);
-    for line in lines.iter().skip(first).rev() {
-        let line = js_trim(line);
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let tokens = usage_tokens(&record);
-        if tokens > 0.0 {
-            let model = record
-                .get("message")
-                .and_then(|m| m.get("model"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            return Some((tokens, model));
-        }
-    }
-    None
-}
-
-fn known_family_match(model: &str, family: &str) -> bool {
-    let Some(start) = model.find(family) else {
-        return false;
-    };
-    let rest = &model[start + family.len()..];
-    let mut chars = rest.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphanumeric() => false,
-        Some('-') => !chars.next().is_some_and(|c| c.is_ascii_alphabetic()),
-        _ => true,
-    }
-}
-
-fn positive_safe_int(env: &Env, key: &str) -> Option<f64> {
-    let value = string_to_number(env.get(key).map_or("", String::as_str));
-    (is_safe_integer(value) && value > 0.0).then_some(value)
-}
-
-pub fn resolve_context_window(tokens: f64, model: &str, env: &Env) -> (f64, bool) {
-    if let Some(window) = positive_safe_int(env, "ECC_CONTEXT_WINDOW_TOKENS") {
-        return (window, false);
-    }
-    if model.contains("[1m]") {
-        return (LARGE_CONTEXT_WINDOW_TOKENS, false);
-    }
-    if KNOWN_LARGE_MODEL_FAMILIES
-        .iter()
-        .any(|family| known_family_match(model, family))
-    {
-        return (LARGE_CONTEXT_WINDOW_TOKENS, false);
-    }
-    if tokens.is_finite() && tokens > STANDARD_CONTEXT_WINDOW_TOKENS {
-        return (LARGE_CONTEXT_WINDOW_TOKENS, true);
-    }
-    if let Some(window) = positive_safe_int(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") {
-        return (window, false);
-    }
-    (STANDARD_CONTEXT_WINDOW_TOKENS, true)
 }
 
 pub fn context_remaining_pct(transcript: &Path, env: &Env) -> Option<i64> {

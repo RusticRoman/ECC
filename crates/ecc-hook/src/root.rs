@@ -293,7 +293,7 @@ fn cursor_default(env: &Env) -> PathBuf {
     home_dir(env).join(".cursor").join("ecc")
 }
 
-fn claude_default(env: &Env) -> PathBuf {
+pub fn claude_default(env: &Env) -> PathBuf {
     expand_home_path(env.get("CLAUDE_CONFIG_DIR").map(String::as_str), None, env)
         .unwrap_or_else(|| home_dir(env).join(".claude"))
 }
