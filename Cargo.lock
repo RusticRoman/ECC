@@ -598,6 +598,7 @@ name = "ecc-hook"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "fancy-regex",
  "libc",
  "regex",
  "serde",

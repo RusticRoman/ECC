@@ -99,6 +99,16 @@ Antigravity, so its pre sub-hooks and libs stay too; `block-no-verify.js` and
 Truncated input now gets the shared `BLOCKED: Hook input exceeded N bytes` message instead of the
 JS dispatcher's own wording.
 
+Task 5 progress: `pre:hookify-runtime`, `prompt:hookify-runtime` and `stop:hookify-runtime` are
+native (`hooks/hookify.rs`, `hooks/hookify/frontmatter.rs`, `common/js_regex.rs`,
+`common/locale.rs`). Rules may use lookaround and backreferences, so `common/js_regex` uses
+`regex` and switches to `fancy-regex` with a backtrack limit for those. `hookify-runtime.js` and
+`hookify-frontmatter.js` stay for `post:hookify-runtime` in `posttooluse-dispatcher.js` (task 6),
+`hookify-file-race.test.js` and `install-apply.test.js`. Known gaps against the JS: the linear
+`regex` engine never times out, so JS ReDoS timeouts become plain matches or misses; astral
+characters are one code point; case-insensitive backreferences differ; `localeCompare` is
+approximated; input JSON with lone surrogates or nesting past 128 levels fails to parse.
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_sub_hooks` (dispatcher sub-hooks still on `Runner::Js`), `js_hook_lines`. It reads

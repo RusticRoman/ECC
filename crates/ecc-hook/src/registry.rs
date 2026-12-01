@@ -113,13 +113,13 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "pre:hookify-runtime",
-        Route::Node("scripts/hooks/hookify-runtime.js"),
+        Route::Native(crate::hooks::hookify::run),
         ALL,
         false,
     ),
     flags(
         "prompt:hookify-runtime",
-        Route::Node("scripts/hooks/hookify-runtime.js"),
+        Route::Native(crate::hooks::hookify::run),
         ALL,
         false,
     ),
@@ -182,7 +182,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:hookify-runtime",
-        Route::Node("scripts/hooks/hookify-runtime.js"),
+        Route::Native(crate::hooks::hookify::run),
         ALL,
         10_000,
     ),

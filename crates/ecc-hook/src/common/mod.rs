@@ -6,6 +6,8 @@ pub mod fs;
 pub mod git;
 pub mod js;
 pub mod js_hooks;
+pub mod js_regex;
+pub mod locale;
 pub mod lock;
 pub mod package_manager;
 pub mod project;

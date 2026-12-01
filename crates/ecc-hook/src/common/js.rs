@@ -85,7 +85,7 @@ impl<'de> Deserialize<'de> for Json {
     }
 }
 
-fn array_index(key: &str) -> Option<u32> {
+pub fn array_index(key: &str) -> Option<u32> {
     if key.is_empty() || (key.len() > 1 && key.starts_with('0')) {
         return None;
     }
