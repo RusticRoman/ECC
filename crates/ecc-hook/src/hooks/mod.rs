@@ -30,6 +30,10 @@ pub mod stop_format_typecheck;
 pub mod suggest_compact;
 
 pub mod block_no_verify;
+pub mod command_log;
 pub mod dev_command;
+pub mod ecc_context_monitor;
+pub mod ecc_metrics_bridge;
 pub mod pre_bash;
 pub mod pre_bash_commit_quality;
+pub mod session_activity_tracker;

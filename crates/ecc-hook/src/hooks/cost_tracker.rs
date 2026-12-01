@@ -3,8 +3,9 @@ use std::path::Path;
 
 use crate::common::fs::{node_tmpdir, read_text_lossy};
 use crate::common::js::{js_trim, Json};
+use crate::common::session_bridge::sanitize_bridge_session_id;
 use crate::common::time::{iso_now, now_ms};
-use crate::hooks::cost_snapshot::{append_row, bridge_sanitize, warn_failure};
+use crate::hooks::cost_snapshot::{append_row, warn_failure};
 use crate::output::write_stderr;
 use crate::root;
 use crate::{HookCtx, HookResult};
@@ -252,7 +253,7 @@ fn round6(n: f64) -> f64 {
 }
 
 fn env_session(ctx: &HookCtx, key: &str) -> Option<String> {
-    ctx.env.get(key).and_then(|v| bridge_sanitize(v))
+    ctx.env.get(key).and_then(|v| sanitize_bridge_session_id(v))
 }
 
 fn track(ctx: &HookCtx) {
@@ -275,7 +276,7 @@ fn track(ctx: &HookCtx) {
     let session_id = input
         .get("session_id")
         .and_then(Json::as_str)
-        .and_then(bridge_sanitize)
+        .and_then(sanitize_bridge_session_id)
         .or_else(|| env_session(ctx, "ECC_SESSION_ID"))
         .or_else(|| env_session(ctx, "CLAUDE_SESSION_ID"))
         .unwrap_or_else(|| "default".to_string());

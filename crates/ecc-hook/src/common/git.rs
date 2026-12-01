@@ -7,6 +7,15 @@ use crate::node_fallback::run_command;
 use crate::{root, Env};
 
 pub fn git(args: &[&str], cwd: Option<&Path>, env: &Env) -> Option<String> {
+    git_timeout(args, cwd, env, None)
+}
+
+pub fn git_timeout(
+    args: &[&str],
+    cwd: Option<&Path>,
+    env: &Env,
+    timeout: Option<std::time::Duration>,
+) -> Option<String> {
     let mut command = Command::new("git");
     command
         .args(args)
@@ -18,8 +27,11 @@ pub fn git(args: &[&str], cwd: Option<&Path>, env: &Env) -> Option<String> {
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }
-    let outcome = run_command(command, "git", b"", None);
+    let outcome = run_command(command, "git", b"", timeout);
     if outcome.error.is_some() || outcome.status != Some(0) {
+        return None;
+    }
+    if timeout.is_some() && outcome.stdout.len().max(outcome.stderr.len()) > 1024 * 1024 {
         return None;
     }
     Some(js_trim(&String::from_utf8_lossy(&outcome.stdout)).to_string())

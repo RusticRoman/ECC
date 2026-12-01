@@ -59,7 +59,10 @@ fn create(lock_path: &Path, label: &str) -> io::Result<SettingsLock> {
 }
 
 fn process_alive(pid: f64) -> bool {
-    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    let Ok(pid) = libc::pid_t::try_from(pid as i64) else {
+        return true;
+    };
+    let rc = unsafe { libc::kill(pid, 0) };
     rc == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
@@ -181,5 +184,138 @@ impl SettingsLock {
         }
         let _ = fs::remove_file(&quarantine);
         Ok(())
+    }
+}
+
+const LOG_LOCK_WAIT_MS: u64 = 500;
+
+pub struct LogLock {
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+fn publish_log_lock(lock_path: &Path) -> io::Result<LogLock> {
+    let temp = with_suffix(
+        lock_path,
+        &format!(".create-{}-{}", std::process::id(), random_hex(8)),
+    );
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)?;
+        file.write_all(format!("{{\"pid\":{}}}", std::process::id()).as_bytes())?;
+        file.sync_all()?;
+        let owned = identity(&file.metadata()?);
+        drop(file);
+        fs::hard_link(&temp, lock_path)?;
+        Ok(owned)
+    })();
+    let _ = fs::remove_file(&temp);
+    result.map(|owned| LogLock {
+        path: lock_path.to_path_buf(),
+        identity: owned,
+    })
+}
+
+fn reserve_quarantine(lock_path: &Path, phase: &str) -> io::Result<PathBuf> {
+    let quarantine = with_suffix(
+        lock_path,
+        &format!(".{phase}-{}-{}", std::process::id(), random_hex(8)),
+    );
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&quarantine)?;
+    Ok(quarantine)
+}
+
+fn take_if_same(lock_path: &Path, phase: &str, owned: (u64, u64)) -> io::Result<bool> {
+    let quarantine = reserve_quarantine(lock_path, phase)?;
+    fs::rename(lock_path, &quarantine)?;
+    if identity(&fs::symlink_metadata(&quarantine)?) != owned {
+        fs::hard_link(&quarantine, lock_path)?;
+        fs::remove_file(&quarantine)?;
+        return Ok(false);
+    }
+    fs::remove_file(&quarantine)?;
+    Ok(true)
+}
+
+fn inspect_log_lock(lock_path: &Path) -> Option<(u64, u64)> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(lock_path)
+        .ok()?;
+    let stats = file.metadata().ok()?;
+    let named = fs::symlink_metadata(lock_path).ok()?;
+    if !stats.is_file()
+        || named.file_type().is_symlink()
+        || identity(&stats) != identity(&named)
+        || stats.len() > 4096
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    Read::by_ref(&mut file)
+        .take(4097)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > 4096 {
+        return None;
+    }
+    let owner = Json::parse(std::str::from_utf8(&bytes).ok()?)?;
+    let pid = owner
+        .get("pid")
+        .and_then(Json::as_num)
+        .filter(|n| is_safe_integer(*n) && *n > 0.0)?;
+    (!process_alive(pid)).then(|| identity(&stats))
+}
+
+fn recover_log_lock(lock_path: &Path) -> Option<LogLock> {
+    let guard = publish_log_lock(&with_suffix(lock_path, ".recover")).ok()?;
+    let result = (|| {
+        let stale = inspect_log_lock(lock_path)?;
+        if !take_if_same(lock_path, "stale", stale).ok()? {
+            return None;
+        }
+        publish_log_lock(lock_path).ok()
+    })();
+    let _ = guard.release();
+    result
+}
+
+pub fn acquire_log_lock(file_path: &Path) -> Option<LogLock> {
+    let lock_path = with_suffix(file_path, ".lock");
+    let deadline = Instant::now() + Duration::from_millis(LOG_LOCK_WAIT_MS);
+    loop {
+        match publish_log_lock(&lock_path) {
+            Ok(lock) => return Some(lock),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
+        }
+        if let Some(lock) = recover_log_lock(&lock_path) {
+            return Some(lock);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return None;
+        }
+        std::thread::sleep((deadline - now).min(Duration::from_millis(10)));
+    }
+}
+
+impl LogLock {
+    pub fn release(self) -> io::Result<()> {
+        if take_if_same(&self.path, "release", self.identity)? {
+            Ok(())
+        } else {
+            Err(io::Error::other(
+                "Command log lock changed owner before release",
+            ))
+        }
     }
 }
