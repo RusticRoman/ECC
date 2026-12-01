@@ -1,11 +1,11 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
-use support::{run_hook, stderr, stdout, temp_dir};
+use support::{temp_dir, Run};
 
 const PRE: &str = "pre:mcp-health-check";
 const POST: &str = "post:mcp-health-check";
@@ -54,7 +54,11 @@ fn now_ms() -> i64 {
         .as_millis() as i64
 }
 
-fn run(id: &str, input: &Value, cwd: &Path, env: &[(&str, &str)]) -> Output {
+fn run_hook(id: &str, raw: &str, cwd: &Path, env: &[(&str, &str)]) -> Run {
+    support::run_hook(id, raw.as_bytes(), cwd, &cwd.join("home"), env)
+}
+
+fn run(id: &str, input: &Value, cwd: &Path, env: &[(&str, &str)]) -> Run {
     run_hook(id, &input.to_string(), cwd, env)
 }
 
@@ -89,7 +93,7 @@ impl Fixture {
         }
     }
 
-    fn run_in(&self, cwd: &Path, env: &[(&str, &str)]) -> Output {
+    fn run_in(&self, cwd: &Path, env: &[(&str, &str)]) -> Run {
         let config = self.config.display().to_string();
         let state = self.state.display().to_string();
         let mut merged = vec![
@@ -108,7 +112,7 @@ impl Fixture {
         run(id, &input, cwd, &merged)
     }
 
-    fn run(&self, env: &[(&str, &str)]) -> Output {
+    fn run(&self, env: &[(&str, &str)]) -> Run {
         self.run_in(&self.dir, env)
     }
 
@@ -149,7 +153,7 @@ impl Simple {
         path
     }
 
-    fn pre(&self, tool: &str, extra: &[(&str, &str)]) -> Output {
+    fn pre(&self, tool: &str, extra: &[(&str, &str)]) -> Run {
         let mut env = vec![
             ("CLAUDE_HOOK_EVENT_NAME", "PreToolUse"),
             ("ECC_MCP_CONFIG_PATH", self.config.as_str()),
@@ -165,7 +169,7 @@ impl Simple {
         )
     }
 
-    fn post(&self, input: &Value, extra: &[(&str, &str)]) -> Output {
+    fn post(&self, input: &Value, extra: &[(&str, &str)]) -> Run {
         let mut env = vec![
             ("CLAUDE_HOOK_EVENT_NAME", "PostToolUseFailure"),
             ("ECC_MCP_HEALTH_STATE_PATH", self.state_text.as_str()),
@@ -235,12 +239,8 @@ fn passes_through_non_mcp_tools() {
         &dir,
         &[("CLAUDE_HOOK_EVENT_NAME", "PreToolUse")],
     );
-    assert_eq!(out.status.code(), Some(0));
-    assert!(
-        !stderr(&out).contains("[MCPHealthCheck]"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 0);
+    assert!(!out.stderr.contains("[MCPHealthCheck]"), "{}", out.stderr);
 }
 
 #[test]
@@ -262,13 +262,13 @@ fn namespace_wins_over_tool_input_server_fields() {
         ]
     };
     let failure = run(POST, &payload, &dir, &env("PostToolUseFailure"));
-    assert_eq!(failure.status.code(), Some(0), "{}", stderr(&failure));
+    assert_eq!(failure.status, 0, "{}", failure.stderr);
     let servers = read_state(Path::new(&state))["servers"].clone();
     let keys: Vec<&String> = servers.as_object().unwrap().keys().collect();
     assert_eq!(keys, vec!["deployment"]);
     let retry = run(PRE, &payload, &dir, &env("PreToolUse"));
-    assert_eq!(retry.status.code(), Some(2), "{}", stderr(&retry));
-    let text = stderr(&retry);
+    assert_eq!(retry.status, 2, "{}", retry.stderr);
+    let text = retry.stderr;
     let marked = text.find("deployment is marked unhealthy").expect(&text);
     assert!(text[marked..].contains("skipping lookup__status"), "{text}");
 }
@@ -289,12 +289,12 @@ fn truncated_input_blocks_by_default() {
             ("ECC_HOOK_INPUT_MAX_BYTES", "64"),
         ],
     );
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "");
+    assert_eq!(out.status, 2, "{}", out.stderr);
+    assert_eq!(out.stdout, "");
     assert!(
-        stderr(&out).contains("Hook input exceeded 64 bytes"),
+        out.stderr.contains("Hook input exceeded 64 bytes"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
 }
 
@@ -315,9 +315,9 @@ fn truncated_input_allowed_in_fail_open_mode() {
             ("ECC_MCP_HEALTH_FAIL_OPEN", "yes"),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "");
-    let text = stderr(&out);
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "");
+    let text = out.stderr;
     assert!(text.contains("Hook input exceeded 256 bytes"), "{text}");
     assert!(
         text.contains("allowing search because fail-open mode is enabled"),
@@ -343,8 +343,8 @@ fn uses_default_cwd_config_and_home_state() {
             ("ECC_MCP_ALLOW_WORKSPACE_PROBE", "1"),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "");
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "");
     let state = read_state(
         &dir.join("home")
             .join(".claude")
@@ -382,11 +382,12 @@ fn workspace_config_is_not_probed_without_opt_in() {
         &dir,
         &[("ECC_MCP_HEALTH_TIMEOUT_MS", "200")],
     );
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
     assert!(
-        stderr(&out).contains("untrusted workspace MCP config skipped"),
+        out.stderr
+            .contains("untrusted workspace MCP config skipped"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
     assert!(!marker.exists());
 }
@@ -425,25 +426,20 @@ fn reuses_matching_cache_entries() {
         let before = std::fs::read_to_string(&f.state).unwrap();
         let second = f.run(&[]);
         assert_eq!(
-            first.status.code(),
-            Some(if healthy { 0 } else { 2 }),
+            first.status,
+            if healthy { 0 } else { 2 },
             "{}",
-            stderr(&first)
+            first.stderr
         );
-        assert_eq!(
-            second.status.code(),
-            first.status.code(),
-            "{}",
-            stderr(&second)
-        );
+        assert_eq!(second.status, first.status, "{}", second.stderr);
         assert_eq!(std::fs::read_to_string(&f.state).unwrap(), before);
         if healthy {
             assert_eq!(std::fs::read_to_string(&f.marker).unwrap(), "probe\n");
         } else {
             assert!(
-                stderr(&second).contains("marked unhealthy until"),
+                second.stderr.contains("marked unhealthy until"),
                 "{}",
-                stderr(&second)
+                second.stderr
             );
         }
     }
@@ -462,10 +458,7 @@ fn does_not_reuse_state_from_another_config_source() {
                 &f.failing
             },
         );
-        assert_eq!(
-            f.run(&[]).status.code(),
-            Some(if healthy_first { 0 } else { 2 })
-        );
+        assert_eq!(f.run(&[]).status, if healthy_first { 0 } else { 2 });
         let other = f.other(
             "other-config.json",
             if healthy_first {
@@ -476,10 +469,10 @@ fn does_not_reuse_state_from_another_config_source() {
         );
         let out = f.run(&[("ECC_MCP_CONFIG_PATH", other.as_str())]);
         assert_eq!(
-            out.status.code(),
-            Some(if healthy_first { 2 } else { 0 }),
+            out.status,
+            if healthy_first { 2 } else { 0 },
             "{}",
-            stderr(&out)
+            out.stderr
         );
         assert_eq!(
             f.entry()["status"],
@@ -489,7 +482,7 @@ fn does_not_reuse_state_from_another_config_source() {
                 "healthy"
             }
         );
-        let text = stderr(&out);
+        let text = out.stderr;
         assert!(
             !text.contains("marked unhealthy until") && !text.contains("connection restored"),
             "{text}"
@@ -502,11 +495,11 @@ fn reprobes_identical_configs_from_different_files() {
     //! The same server config in a different file gets a new identity and a fresh probe.
     let f = Fixture::new();
     write_json(&f.config, &f.healthy);
-    assert_eq!(f.run(&[]).status.code(), Some(0));
+    assert_eq!(f.run(&[]).status, 0);
     let first = f.entry()["cacheIdentity"].clone();
     let second = f.other("second-config.json", &f.healthy);
     let out = f.run(&[("ECC_MCP_CONFIG_PATH", second.as_str())]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert_ne!(f.entry()["cacheIdentity"], first);
     assert_eq!(
         std::fs::read_to_string(&f.marker).unwrap(),
@@ -525,16 +518,16 @@ fn hashes_credentials_without_storing_them() {
     };
     let (one, two) = ("fixture-only-credential-one", "fixture-only-credential-two");
     configure(one);
-    assert_eq!(f.run(&[]).status.code(), Some(0));
+    assert_eq!(f.run(&[]).status, 0);
     let first = f.entry()["cacheIdentity"].clone();
     configure(two);
     let out = f.run(&[]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert_ne!(f.entry()["cacheIdentity"], first);
     for text in [
         std::fs::read_to_string(&f.state).unwrap(),
-        stdout(&out),
-        stderr(&out),
+        out.stdout,
+        out.stderr,
     ] {
         assert!(!text.contains(one) && !text.contains(two), "{text}");
     }
@@ -549,10 +542,10 @@ fn config_change_at_same_source_invalidates_cache() {
     //! Editing the server config in place forces a new probe.
     let f = Fixture::new();
     write_json(&f.config, &f.healthy);
-    assert_eq!(f.run(&[]).status.code(), Some(0));
+    assert_eq!(f.run(&[]).status, 0);
     write_json(&f.config, &f.failing);
     let out = f.run(&[]);
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
     assert_eq!(f.entry()["failureCount"], 1);
 }
 
@@ -577,9 +570,9 @@ fn relative_args_in_another_cwd_invalidate_cache() {
             json!({ "command": node(), "args": ["server.js"] }),
         ),
     );
-    assert_eq!(f.run_in(&first, &[]).status.code(), Some(0));
+    assert_eq!(f.run_in(&first, &[]).status, 0);
     let out = f.run_in(&second, &[]);
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
 }
 
 #[test]
@@ -587,15 +580,11 @@ fn configless_server_does_not_inherit_backoff() {
     //! A server with no current config ignores backoff recorded for an old config.
     let f = Fixture::new();
     write_json(&f.config, &f.failing);
-    assert_eq!(f.run(&[]).status.code(), Some(2));
+    assert_eq!(f.run(&[]).status, 2);
     let missing = f.dir.join("missing.json").display().to_string();
     let out = f.run(&[("ECC_MCP_CONFIG_PATH", missing.as_str())]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert!(
-        stderr(&out).contains("No MCP config found"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert!(out.stderr.contains("No MCP config found"), "{}", out.stderr);
 }
 
 #[test]
@@ -603,25 +592,21 @@ fn post_failure_backoff_without_config_holds_only_in_same_cwd() {
     //! Post-failure backoff for a configless server blocks in its own cwd and nowhere else.
     let f = Fixture::new();
     let failure = f.run(&[("CLAUDE_HOOK_EVENT_NAME", "PostToolUseFailure")]);
-    assert_eq!(failure.status.code(), Some(0), "{}", stderr(&failure));
+    assert_eq!(failure.status, 0, "{}", failure.stderr);
     assert!(!f.config.exists());
     assert_eq!(f.entry()["status"], "unhealthy");
     let same = f.run(&[]);
-    assert_eq!(same.status.code(), Some(2), "{}", stderr(&same));
+    assert_eq!(same.status, 2, "{}", same.stderr);
     assert!(
-        stderr(&same).contains("marked unhealthy until"),
+        same.stderr.contains("marked unhealthy until"),
         "{}",
-        stderr(&same)
+        same.stderr
     );
     let other = f.dir.join("other-project");
     std::fs::create_dir_all(&other).unwrap();
     let out = f.run_in(&other, &[]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert!(
-        stderr(&out).contains("No MCP config found"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert!(out.stderr.contains("No MCP config found"), "{}", out.stderr);
 }
 
 #[test]
@@ -647,10 +632,10 @@ fn legacy_entries_without_identity_are_rechecked() {
         );
         let out = f.run(&[]);
         assert_eq!(
-            out.status.code(),
-            Some(if healthy_cache { 2 } else { 0 }),
+            out.status,
+            if healthy_cache { 2 } else { 0 },
             "{}",
-            stderr(&out)
+            out.stderr
         );
         let entry = f.entry();
         let identity = entry["cacheIdentity"].as_str().unwrap();
@@ -672,30 +657,30 @@ fn post_failure_backoff_belongs_to_failing_config() {
     //! Failure history is tracked per config identity.
     let f = Fixture::new();
     write_json(&f.config, &f.failing);
-    assert_eq!(f.run(&[]).status.code(), Some(2));
+    assert_eq!(f.run(&[]).status, 2);
     let failed = f.run(&[("CLAUDE_HOOK_EVENT_NAME", "PostToolUseFailure")]);
-    assert_eq!(failed.status.code(), Some(0), "{}", stderr(&failed));
+    assert_eq!(failed.status, 0, "{}", failed.stderr);
     assert_eq!(f.entry()["failureCount"], 2);
     let other = f.other("other.json", &f.healthy);
     let second = f.run(&[
         ("CLAUDE_HOOK_EVENT_NAME", "PostToolUseFailure"),
         ("ECC_MCP_CONFIG_PATH", other.as_str()),
     ]);
-    assert_eq!(second.status.code(), Some(0), "{}", stderr(&second));
+    assert_eq!(second.status, 0, "{}", second.stderr);
     assert_eq!(f.entry()["failureCount"], 1);
     let same = f.run(&[("ECC_MCP_CONFIG_PATH", other.as_str())]);
-    assert_eq!(same.status.code(), Some(2), "{}", stderr(&same));
+    assert_eq!(same.status, 2, "{}", same.stderr);
     assert!(
-        stderr(&same).contains("marked unhealthy until"),
+        same.stderr.contains("marked unhealthy until"),
         "{}",
-        stderr(&same)
+        same.stderr
     );
     let out = f.run(&[]);
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
     assert!(
-        !stderr(&out).contains("marked unhealthy until"),
+        !out.stderr.contains("marked unhealthy until"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
     assert_eq!(f.entry()["failureCount"], 1);
 }
@@ -717,11 +702,11 @@ fn malformed_state_and_missing_config_are_allowed() {
             ("ECC_MCP_HEALTH_STATE_PATH", state_text.as_str()),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert!(
-        stderr(&out).contains("No MCP config found for ghost"),
+        out.stderr.contains("No MCP config found for ghost"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
 }
 
@@ -744,7 +729,7 @@ fn explicit_connector_target_and_mcp_servers_alias() {
             ("ECC_MCP_HEALTH_TIMEOUT_MS", "100"),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert_eq!(s.server("alias")["status"], "healthy");
 }
 
@@ -761,8 +746,8 @@ fn healthy_command_server_is_allowed() {
         "mcp__mock__list_items",
         &[("ECC_MCP_HEALTH_TIMEOUT_MS", "100")],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "");
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "");
     assert_eq!(s.server("mock")["status"], "healthy");
 }
 
@@ -776,8 +761,8 @@ fn unhealthy_command_server_blocks_with_backoff() {
         &config_with("flaky", command_config(&script)),
     );
     let out = s.pre("mcp__flaky__search", &[]);
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
-    assert!(stderr(&out).contains("Blocking search"), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
+    assert!(out.stderr.contains("Blocking search"), "{}", out.stderr);
     let entry = s.server("flaky");
     assert_eq!(entry["status"], "unhealthy");
     assert!(entry["nextRetryAt"].as_f64() > entry["checkedAt"].as_f64());
@@ -793,8 +778,8 @@ fn fail_open_warns_without_blocking() {
         &config_with("relaxed", command_config(&script)),
     );
     let out = s.pre("mcp__relaxed__list", &[("ECC_MCP_HEALTH_FAIL_OPEN", "1")]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert!(stderr(&out).contains("Blocking list") || stderr(&out).contains("fall back"));
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert!(out.stderr.contains("Blocking list") || out.stderr.contains("fall back"));
 }
 
 #[test]
@@ -808,14 +793,14 @@ fn unsupported_config_and_spawn_failure_block() {
     );
     let unsupported = s.pre("mcp__unsupported__search", &[]);
     let missing_cmd = s.pre("mcp__missingcmd__search", &[]);
-    assert_eq!(unsupported.status.code(), Some(2));
+    assert_eq!(unsupported.status, 2);
     assert!(
-        stderr(&unsupported).contains("unsupported MCP server config"),
+        unsupported.stderr.contains("unsupported MCP server config"),
         "{}",
-        stderr(&unsupported)
+        unsupported.stderr
     );
-    assert_eq!(missing_cmd.status.code(), Some(2));
-    let text = stderr(&missing_cmd);
+    assert_eq!(missing_cmd.status, 2);
+    let text = missing_cmd.stderr;
     assert!(
         text.contains("ENOENT") || text.to_lowercase().contains("spawn"),
         "{text}"
@@ -836,12 +821,8 @@ fn command_stderr_and_config_env_reach_the_reason() {
     config["env"] = json!({ "ECC_MCP_TEST_MARKER": "marker-from-config" });
     write_json(Path::new(&s.config), &config_with("stderrprobe", config));
     let out = s.pre("mcp__stderrprobe__search", &[]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(
-        stderr(&out).contains("marker-from-config"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 2);
+    assert!(out.stderr.contains("marker-from-config"), "{}", out.stderr);
     assert!(s.server("stderrprobe")["lastError"]
         .as_str()
         .unwrap()
@@ -880,16 +861,16 @@ fn reconnect_reprobe_failure_is_recorded() {
             ("ECC_MCP_HEALTH_BACKOFF_MS", "10"),
         ],
     );
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
     assert!(
-        stderr(&out).contains("reconnect reprobe failed"),
+        out.stderr.contains("reconnect reprobe failed"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
     assert!(
-        stderr(&out).contains("Reconnect attempt: ok"),
+        out.stderr.contains("Reconnect attempt: ok"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
     let entry = s.server("sticky");
     assert_eq!(entry["failureCount"], 3);
@@ -932,13 +913,9 @@ fn post_failure_reconnect_restores_health() {
             ("ECC_MCP_HEALTH_TIMEOUT_MS", "1000"),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert!(stderr(&out).contains("reported 401"), "{}", stderr(&out));
-    assert!(
-        stderr(&out).contains("connection restored"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 0, "{}", out.stderr);
+    assert!(out.stderr.contains("reported 401"), "{}", out.stderr);
+    assert!(out.stderr.contains("connection restored"), "{}", out.stderr);
     assert!(reconnected.exists());
     assert_eq!(s.server("authy")["status"], "healthy");
 }
@@ -951,12 +928,8 @@ fn post_failure_without_failure_code_is_ignored() {
         &json!({ "tool_name": "mcp__quiet__messages", "tool_input": {}, "error": "tool returned an application-level validation error" }),
         &[],
     );
-    assert_eq!(out.status.code(), Some(0));
-    assert!(
-        !stderr(&out).contains("[MCPHealthCheck]"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 0);
+    assert!(!out.stderr.contains("[MCPHealthCheck]"), "{}", out.stderr);
     assert!(!s.state.exists());
 }
 
@@ -968,13 +941,9 @@ fn post_failure_without_reconnect_command_marks_unhealthy() {
         &json!({ "tool_name": "mcp__noplan__messages", "tool_input": {}, "tool_output": { "stderr": "403 Forbidden from upstream MCP" } }),
         &[],
     );
-    assert_eq!(out.status.code(), Some(0));
-    assert!(stderr(&out).contains("reported 403"), "{}", stderr(&out));
-    assert!(
-        stderr(&out).contains("reconnect skipped"),
-        "{}",
-        stderr(&out)
-    );
+    assert_eq!(out.status, 0);
+    assert!(out.stderr.contains("reported 403"), "{}", out.stderr);
+    assert!(out.stderr.contains("reconnect skipped"), "{}", out.stderr);
     let entry = s.server("noplan");
     assert_eq!(entry["status"], "unhealthy");
     assert_eq!(entry["lastFailureCode"], 403);
@@ -993,12 +962,12 @@ fn post_failure_reports_failed_reconnect() {
         &json!({ "tool_name": "mcp__badreconnect__messages", "tool_input": {}, "tool_response": "service unavailable 503" }),
         &[("ECC_MCP_RECONNECT_ALLOW", "1"), ("ECC_MCP_RECONNECT_COMMAND", command.as_str())],
     );
-    assert_eq!(out.status.code(), Some(0));
-    assert!(stderr(&out).contains("reported 503"), "{}", stderr(&out));
+    assert_eq!(out.status, 0);
+    assert!(out.stderr.contains("reported 503"), "{}", out.stderr);
     assert!(
-        stderr(&out).contains("reconnect failed: cannot reconnect"),
+        out.stderr.contains("reconnect failed: cannot reconnect"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
 }
 
@@ -1028,17 +997,13 @@ fn post_failure_expands_per_server_reconnect_command() {
             ("ECC_MCP_RECONNECT_FOO_BAR", command.as_str()),
         ],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "foo-bar");
+    assert!(out.stderr.contains("reported transport"), "{}", out.stderr);
     assert!(
-        stderr(&out).contains("reported transport"),
+        out.stderr.contains("no config was available"),
         "{}",
-        stderr(&out)
-    );
-    assert!(
-        stderr(&out).contains("no config was available"),
-        "{}",
-        stderr(&out)
+        out.stderr
     );
 }
 
@@ -1060,11 +1025,12 @@ fn reconnect_requires_explicit_allow() {
         &json!({ "tool_name": "mcp__gated__messages", "tool_input": {}, "error": "503 Service Unavailable" }),
         &[("ECC_MCP_RECONNECT_COMMAND", command.as_str())],
     );
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status, 0);
     assert!(
-        stderr(&out).contains("reconnect skipped: no reconnect command configured"),
+        out.stderr
+            .contains("reconnect skipped: no reconnect command configured"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
     assert!(!marker.exists());
 }
@@ -1083,13 +1049,8 @@ fn reachable_http_status_codes_are_healthy() {
             "mcp__httpsrv__search",
             &[("ECC_MCP_HEALTH_TIMEOUT_MS", "2000")],
         );
-        assert_eq!(
-            out.status.code(),
-            Some(0),
-            "HTTP {status}: {}",
-            stderr(&out)
-        );
-        assert_eq!(stdout(&out), "");
+        assert_eq!(out.status, 0, "HTTP {status}: {}", out.stderr);
+        assert_eq!(out.stdout, "");
         assert_eq!(s.server("httpsrv")["status"], "healthy", "HTTP {status}");
     }
 }
@@ -1107,11 +1068,11 @@ fn unhealthy_http_status_blocks() {
         "mcp__down__search",
         &[("ECC_MCP_HEALTH_TIMEOUT_MS", "2000")],
     );
-    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert_eq!(out.status, 2, "{}", out.stderr);
     assert!(
-        stderr(&out).contains("is unavailable (HTTP 503)"),
+        out.stderr.contains("is unavailable (HTTP 503)"),
         "{}",
-        stderr(&out)
+        out.stderr
     );
     assert_eq!(s.server("down")["lastFailureCode"], 503);
 }
@@ -1132,6 +1093,6 @@ fn non_absolute_command_resolves_via_path() {
         "mcp__shelltest__ping",
         &[("ECC_MCP_HEALTH_TIMEOUT_MS", "100")],
     );
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(out.status, 0, "{}", out.stderr);
     assert_eq!(s.server("shelltest")["status"], "healthy");
 }
