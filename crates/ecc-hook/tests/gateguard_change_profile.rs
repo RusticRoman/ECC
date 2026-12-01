@@ -4,6 +4,8 @@ use ecc_hook::gateguard::change_profile::{
 use serde_json::json;
 use std::time::Instant;
 
+const BUILD_SLOWDOWN: f64 = if cfg!(debug_assertions) { 10.0 } else { 1.0 };
+
 /// Supported extensions map to a language; others do not.
 #[test]
 fn supported_extensions_map_to_a_language_others_do_not() {
@@ -2763,7 +2765,10 @@ fn file_context_work_stays_linear_on_hostile_files() {
                 true,
             );
             let ms = start.elapsed().as_secs_f64() * 1e3;
-            assert!(ms < 500.0, "text {index} in {file} took {ms:.1} ms");
+            assert!(
+                ms < 500.0 * BUILD_SLOWDOWN,
+                "text {index} in {file} took {ms:.1} ms"
+            );
         }
     }
 }
@@ -2800,7 +2805,10 @@ fn adversarial_inputs_profile_in_linear_time() {
             edit(file, input, &format!("{input} "));
             write(file, input);
             let ms = start.elapsed().as_secs_f64() * 1e3;
-            assert!(ms < 250.0, "input {index} in {file} took {ms:.1} ms");
+            assert!(
+                ms < 250.0 * BUILD_SLOWDOWN,
+                "input {index} in {file} took {ms:.1} ms"
+            );
         }
     }
 }
