@@ -9,12 +9,9 @@
  * runtime (exit-code/stderr based).
  */
 
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { runPreBash } = require('./bash-hook-dispatcher');
-const { run: runGateGuard } = require('./gateguard-fact-force');
-const { run: runDocFileWarning } = require('./doc-file-warning');
-const { run: runPostEditAccumulator } = require('./post-edit-accumulator');
 const { readStdinRaw, resolveMaxStdin } = require('./hook-input');
 const { isHookEnabled, isDryRun } = require('../lib/hook-flags');
 
@@ -63,6 +60,31 @@ function adaptAntigravityInputToEcc(antigravityData) {
   };
 }
 
+const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
+const PRE_TOOL_HOOKS = new Set([
+  'pre:bash:dispatcher',
+  'pre:edit-write:gateguard-fact-force',
+  'pre:config-protection',
+  'pre:write:doc-file-warning',
+]);
+
+function runNativeHook(hookId, input, options = {}) {
+  const launcher = path.join(PLUGIN_ROOT, 'bin', 'ecc-hook');
+  if (!fs.existsSync(launcher)) return { exitCode: 0, stderr: '', stdout: '' };
+  const child = spawnSync('sh', [launcher, hookId], {
+    input,
+    cwd: options.cwd || undefined,
+    encoding: 'utf8',
+    timeout: options.timeout,
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT },
+  });
+  return {
+    exitCode: child.error || child.status === null ? 2 : child.status,
+    stderr: child.stderr || (child.error ? 'ECC hook failed: ' + child.error.message : ''),
+    stdout: typeof child.stdout === 'string' ? child.stdout : '',
+  };
+}
+
 function writeFailure(mode, reason) {
   process.stdout.write(JSON.stringify({
     decision: mode === 'pre-tool-use' ? 'deny' : 'allow',
@@ -105,26 +127,11 @@ async function main() {
   const eccJsonString = JSON.stringify(eccPayload);
 
   if (options.mode === 'pre-tool-use') {
-    let result = { exitCode: 0, stderr: '' };
-
-    if (options.hook === 'pre:bash:dispatcher') {
-      result = runPreBash(eccJsonString);
-    } else if (options.hook === 'pre:edit-write:gateguard-fact-force') {
-      result = runGateGuard(eccJsonString);
-    } else if (options.hook === 'pre:config-protection') {
-      const child = spawnSync(process.execPath, [path.join(__dirname, 'config-protection.js')], {
-        input: eccJsonString,
-        encoding: 'utf8',
-        timeout: 4000,
-      });
-      result = {
-        exitCode: child.error || child.status === null ? 2 : child.status,
-        stderr: child.stderr || '',
-        stdout: typeof child.stdout === 'string' ? child.stdout : '',
-      };
-    } else if (options.hook === 'pre:write:doc-file-warning') {
-      result = runDocFileWarning(eccJsonString);
-    }
+    const result = PRE_TOOL_HOOKS.has(options.hook)
+      ? runNativeHook(options.hook, eccJsonString, {
+        timeout: options.hook === 'pre:config-protection' ? 4000 : 30000,
+      })
+      : { exitCode: 0, stderr: '' };
 
     const output = typeof result?.stdout === 'string'
       ? result.stdout
@@ -158,7 +165,7 @@ async function main() {
 
   if (options.mode === 'post-tool-use') {
     if (options.hook === 'post:edit:accumulator' && !antigravityPayload.error) {
-      runPostEditAccumulator(eccJsonString);
+      runNativeHook('post:edit:accumulator', eccJsonString, { timeout: 15000 });
     }
     process.stdout.write(JSON.stringify({}));
     return;
@@ -169,23 +176,12 @@ async function main() {
       process.stdout.write(JSON.stringify({ decision: 'allow' }));
       return;
     }
-    let stopResult = { exitCode: 0, stderr: '' };
-
-    const stopScript = {
-      'stop:format-typecheck': 'stop-format-typecheck.js',
-      'stop:check-console-log': 'check-console-log.js',
-    }[options.hook];
-    if (stopScript) {
-      const child = spawnSync(process.execPath, [path.join(__dirname, stopScript)], {
-        input: eccJsonString,
-        cwd: eccPayload.cwd || undefined,
-        encoding: 'utf8',
+    const stopResult = ['stop:format-typecheck', 'stop:check-console-log'].includes(options.hook)
+      ? runNativeHook(options.hook, eccJsonString, {
+        cwd: eccPayload.cwd,
         timeout: options.hook === 'stop:format-typecheck' ? 280000 : 25000,
-      });
-      stopResult = {
-        stderr: child.stderr || (child.error ? 'ECC stop hook failed: ' + child.error.message : ''),
-      };
-    }
+      })
+      : { exitCode: 0, stderr: '' };
 
     if (stopResult && stopResult.stderr) {
       process.stdout.write(JSON.stringify({

@@ -23,6 +23,12 @@ try {
     target: 'opencode', moduleIds: ['platform-configs', 'hooks-runtime'],
   }), 'enabled');
   applyInstallPlan(plan);
+  const nativeHook = path.join(repo, 'target/release/ecc-hook');
+  if (fs.existsSync(nativeHook)) {
+    fs.mkdirSync(path.join(plan.targetRoot, 'target/release'), { recursive: true });
+    fs.copyFileSync(nativeHook, path.join(plan.targetRoot, 'target/release/ecc-hook'));
+    fs.chmodSync(path.join(plan.targetRoot, 'target/release/ecc-hook'), 0o755);
+  }
   assert.ok(!fs.existsSync(path.join(plan.targetRoot, 'skills')), 'Optional skills must stay absent');
   const marker = path.join(plan.targetRoot, 'scripts/package.json');
   assert.strictEqual(JSON.parse(fs.readFileSync(marker, 'utf8')).type, 'commonjs');
@@ -67,8 +73,8 @@ try {
   });
   assert.strictEqual(result.status, 0, result.stderr || result.stdout);
   console.log(result.stdout.trim());
-  const standalone = spawnSync(process.execPath,
-    [path.join(plan.targetRoot, 'scripts/hooks/post-bash-command-log.js'), 'audit'], {
+  const standalone = spawnSync('sh',
+    [path.join(plan.targetRoot, 'bin/ecc-hook'), 'post:dispatcher:async'], {
       cwd: project, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo standalone-offline' } }),
       env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude') },
     });

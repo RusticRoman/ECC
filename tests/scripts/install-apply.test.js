@@ -257,7 +257,7 @@ function runTests() {
       assert.ok(fs.existsSync(path.join(claudeRoot, 'rules', 'ecc', 'typescript', 'testing.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'commands', 'plan.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'bin', 'ecc-hook')));
-      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'hooks', 'hookify-runtime.js')));
+      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'hooks', 'run-with-flags.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'lib', 'utils.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'skills', 'tdd-workflow', 'SKILL.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'skills', 'coding-standards', 'SKILL.md')));
@@ -1246,15 +1246,15 @@ function runTests() {
 
       const hookResult = spawnSync(
         process.execPath,
-        [path.join(claudeRoot, 'scripts', 'hooks', 'block-no-verify.js')],
+        [path.join(claudeRoot, 'scripts', 'hooks', 'check-hook-enabled.js')],
         {
-          input: JSON.stringify({ tool_input: { command: 'git commit --no-verify' } }),
+          input: '',
           encoding: 'utf8',
           cwd: projectDir,
         }
       );
-      assert.strictEqual(hookResult.status, 2, hookResult.stderr);
-      assert.match(hookResult.stderr, /no-verify/i);
+      assert.strictEqual(hookResult.status, 0, hookResult.stderr);
+      assert.strictEqual(hookResult.stdout, 'yes');
 
       const secondInstall = run(
         ['--target', 'claude-project', '--modules', 'hooks-runtime', '--enable-hooks'],

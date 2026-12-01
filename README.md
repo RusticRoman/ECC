@@ -1065,7 +1065,7 @@ ECC/
 |   |   |-- utils.js             # Cross-platform file/path/system utilities
 |   |   |-- package-manager.js   # Package manager detection and selection
 |   |-- hooks/                   # Hook implementations
-|   |   |-- suggest-compact.js   # Strategic compaction suggestions
+|   |   |-- run-with-flags.js    # Profile-gated runner for remaining JS hooks
 |   |-- setup-package-manager.js # Interactive PM setup
 |
 |-- tests/            # Test suite

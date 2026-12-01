@@ -18,21 +18,21 @@
     {
       "event": "PreToolUse",
       "id": "pre:observe:continuous-learning",
-      "script": "scripts/hooks/observe-runner.js",
+      "command": "bin/ecc-hook pre:observe:continuous-learning",
       "purpose": "Record tool intent for continuous learning signals.",
       "blocking": false
     },
     {
       "event": "PostToolUse",
       "id": "post:observe:continuous-learning",
-      "script": "scripts/hooks/observe-runner.js",
+      "command": "bin/ecc-hook post:dispatcher:async",
       "purpose": "Record tool results for continuous learning signals.",
       "blocking": false
     },
     {
       "event": "PostToolUse",
       "id": "post:session-activity-tracker",
-      "script": "scripts/hooks/session-activity-tracker.js",
+      "command": "bin/ecc-hook post:dispatcher:sync",
       "purpose": "Record per-session tool calls and file activity for ECC2 metrics.",
       "blocking": false
     },

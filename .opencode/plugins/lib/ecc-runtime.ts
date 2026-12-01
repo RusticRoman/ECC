@@ -1,7 +1,7 @@
 /** Shared hook state and behavior used by both OpenCode registration surfaces. */
 import * as fs from "fs"
 import * as path from "path"
-import { pathToFileURL } from "url"
+import { spawnSync } from "child_process"
 import {
   ECC_ROOT_PROBES, countConsoleLogs, findEccRootDir, getECCVersion, loadToolModule, run,
 } from "./ecc-runtime-support.ts"
@@ -104,50 +104,27 @@ export async function createEccRuntime(input: {
       .catch(() => {})
   }
 
-  // Claude Code routes post:skill:track through
-  // scripts/hooks/posttooluse-dispatcher.js, which OpenCode never invokes.
-  // Without a caller here, nothing ever writes skill-runs.jsonl and
-  // `skills-health.js --dashboard` has no data to report on any skill (#2463).
-  //
-  // The tracker module is reused rather than reimplemented so its identifier
-  // validation, length bounds and "never persist prompt text" guarantees stay
-  // the ones that were written and audited for the Claude Code path.
-  //
-  // Loaded lazily, for the same reason as the store above. A runtime file URL
-  // also keeps tsc from resolving a relative specifier that exists in no
-  // compiled layout.
   let recordSkillRun: ((payload: unknown) => void) | undefined
-  // Detection is scoped to the tracker itself, so a modular install that omits
-  // optional content still gets telemetry.
   const trackerRoot = findEccRootDir(pluginDir, ECC_ROOT_PROBES.skillTracker)
-  // The root advertised to commands is a different question: those commands
-  // require the resolver, so a root without it would break them again.
   const eccRoot =
     findEccRootDir(pluginDir, ECC_ROOT_PROBES.resolver) ?? findEccRootDir(pluginDir, ECC_ROOT_PROBES.root)
-  try {
-    const trackerPath = trackerRoot ? path.join(trackerRoot, "scripts", "hooks", "skill-run-tracker.js") : null
-    if (!trackerPath || !fs.existsSync(trackerPath)) {
-      throw new Error("skill-run-tracker.js not found")
+  if (trackerRoot) {
+    const launcher = path.join(trackerRoot, "bin", "ecc-hook")
+    recordSkillRun = (payload) => {
+      spawnSync("sh", [launcher, "post:skill:track"], {
+        input: JSON.stringify(payload),
+        stdio: ["pipe", "ignore", "ignore"],
+        timeout: 5000,
+        windowsHide: true,
+        env: { ...process.env, CLAUDE_PLUGIN_ROOT: trackerRoot },
+      })
     }
-    // CJS module loaded from ESM: run() is on the namespace in Node/Bun, but a
-    // transpiled default export must stay supported.
-    const loaded = (await import(pathToFileURL(trackerPath).href)) as {
-      run?: (payload: unknown) => void
-      default?: { run?: (payload: unknown) => void }
-    }
-    const entry = typeof loaded.run === "function" ? loaded : loaded.default
-    if (!entry || typeof entry.run !== "function") {
-      throw new Error("skill-run-tracker.js exposes no run()")
-    }
-    recordSkillRun = entry.run
-  } catch {
-    // Same deferred-log rationale as the store above: guarantee that a
-    // telemetry failure can never escape this catch and abort startup.
+  } else {
     Promise.resolve()
       .then(() =>
         log(
           "warn",
-          "[ECC] skill-run telemetry disabled: could not load scripts/hooks/skill-run-tracker.js. " +
+          "[ECC] skill-run telemetry disabled: could not find bin/ecc-hook. " +
             "Run `ecc repair --target opencode` to restore the missing files. Other ECC hooks are unaffected.",
         ),
       )

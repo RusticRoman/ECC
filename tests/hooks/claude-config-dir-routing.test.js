@@ -3,10 +3,7 @@
  *
  * Run with: node tests/hooks/claude-config-dir-routing.test.js
  *
- * These spawn the hooks rather than calling the shared resolver. The JS hooks
- * below cannot require scripts/lib/agent-data-home.js: managed installs ship a
- * top-level scripts/ without scripts/lib/ (#3259), so each carries its own copy
- * of the resolver. The plan-canvas hooks run through bin/ecc-hook.
+ * These spawn the hooks through bin/ecc-hook rather than calling the shared resolver.
  */
 
 const assert = require('assert');
@@ -16,7 +13,6 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 
 const repoRoot = path.join(__dirname, '..', '..');
-const hooksDir = path.join(repoRoot, 'scripts', 'hooks');
 const libSessions = path.join(__dirname, '..', '..', 'scripts', 'lib', 'plan-canvas', 'sessions.js');
 
 function test(name, fn) {
@@ -45,24 +41,6 @@ function makeProfile() {
     home: path.join(root, 'home'),
     profile: path.join(root, 'profile', '.claude-work'),
   };
-}
-
-// No ECC_* override is passed anywhere here: an override would route the hook
-// before it reached the CLAUDE_CONFIG_DIR fallback under test.
-function runHook(hookFile, { profile, home, stdin = '{}', args = [], env = {} }) {
-  fs.mkdirSync(home, { recursive: true });
-  return spawnSync('node', [path.join(hooksDir, hookFile), ...args], {
-    input: stdin,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      HOME: home,
-      USERPROFILE: home,
-      CLAUDE_CONFIG_DIR: profile,
-      ECC_PLAN_CANVAS_STATE_DIR: undefined,
-      ...env,
-    },
-  });
 }
 
 function runEccHook(hookId, { profile, home, stdin = '{}' }) {
@@ -100,44 +78,26 @@ function runTests() {
   let failed = 0;
   const record = ok => { if (ok) passed++; else failed++; };
 
-  console.log('post-bash-command-log.js');
+  console.log('post:dispatcher:async (Bash command log)');
 
-  record(test('writes the audit log under CLAUDE_CONFIG_DIR', () => {
+  const bashInput = command => JSON.stringify({ tool_name: 'Bash', tool_input: { command } });
+
+  record(test('writes the audit and cost logs under CLAUDE_CONFIG_DIR', () => {
     const { home, profile } = makeProfile();
-    runHook('post-bash-command-log.js', {
-      home,
-      profile,
-      args: ['audit'],
-      stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo routed' } }),
-    });
+    runEccHook('post:dispatcher:async', { home, profile, stdin: bashInput('echo routed') });
     const log = path.join(profile, 'bash-commands.log');
     assert.ok(fs.existsSync(log), `expected ${log} to exist`);
     assert.match(fs.readFileSync(log, 'utf8'), /echo routed/);
+    assert.match(fs.readFileSync(path.join(profile, 'cost-tracker.log'), 'utf8'), /echo routed/);
     assert.ok(
       !fs.existsSync(path.join(home, '.claude', 'bash-commands.log')),
       'the log must not also land in ~/.claude'
     );
   }));
 
-  record(test('writes the cost log under CLAUDE_CONFIG_DIR', () => {
-    const { home, profile } = makeProfile();
-    runHook('post-bash-command-log.js', {
-      home,
-      profile,
-      args: ['cost'],
-      stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo costed' } }),
-    });
-    assert.match(fs.readFileSync(path.join(profile, 'cost-tracker.log'), 'utf8'), /echo costed/);
-  }));
-
   record(test('falls back to ~/.claude when CLAUDE_CONFIG_DIR is unset', () => {
     const { home } = makeProfile();
-    fs.mkdirSync(home, { recursive: true });
-    spawnSync('node', [path.join(hooksDir, 'post-bash-command-log.js'), 'audit'], {
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo default' } }),
-      encoding: 'utf8',
-      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: undefined },
-    });
+    runEccHook('post:dispatcher:async', { home, profile: undefined, stdin: bashInput('echo default') });
     assert.match(
       fs.readFileSync(path.join(home, '.claude', 'bash-commands.log'), 'utf8'),
       /echo default/
@@ -145,15 +105,8 @@ function runTests() {
   }));
 
   record(test('expands a tilde profile instead of creating a "~" directory', () => {
-    // path.resolve('~/.claude-work') would make ./~/.claude-work under the cwd,
-    // splitting the hook off from scripts/lib/agent-data-home.js, which expands.
     const { home } = makeProfile();
-    runHook('post-bash-command-log.js', {
-      home,
-      profile: '~/.claude-work',
-      args: ['audit'],
-      stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo tilde' } }),
-    });
+    runEccHook('post:dispatcher:async', { home, profile: '~/.claude-work', stdin: bashInput('echo tilde') });
     assert.match(
       fs.readFileSync(path.join(home, '.claude-work', 'bash-commands.log'), 'utf8'),
       /echo tilde/

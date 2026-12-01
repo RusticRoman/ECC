@@ -9,20 +9,24 @@ const { spawnSync } = require('child_process');
 const { adaptAntigravityInputToEcc } = require('../../scripts/hooks/antigravity-hook-bridge');
 
 const bridgePath = path.resolve(__dirname, '../../scripts/hooks/antigravity-hook-bridge.js');
-async function invoke({ hook = 'pre:edit-write:gateguard-fact-force', mode = 'pre-tool-use', raw = '{}', truncated = false, result = {}, child, readError = false, hookError = false } = {}) {
+async function invoke({ hook = 'pre:edit-write:gateguard-fact-force', mode = 'pre-tool-use', raw = '{}', truncated = false, child = { status: 0, stdout: '', stderr: '' }, readError = false, hookError = false } = {}) {
   let output = '';
   let spawnOptions;
+  let spawnArgs;
   let hookCalls = 0;
   const module = { exports: {} };
-  const run = () => { hookCalls += 1; if (hookError) throw new Error('hook failed'); return result; };
   const imports = {
     path,
-    child_process: { spawnSync: (_file, _args, options) => { spawnOptions = options; return child; } },
-    './bash-hook-dispatcher': { runPreBash: run },
-    './gateguard-fact-force': { run },
-    './doc-file-warning': { run },
-    './post-edit-accumulator': { run },
-    './stop-format-typecheck': { run },
+    fs: { existsSync: () => true },
+    child_process: {
+      spawnSync: (file, args, options) => {
+        hookCalls += 1;
+        spawnArgs = [file, ...args];
+        spawnOptions = options;
+        if (hookError) throw new Error('hook failed');
+        return child;
+      },
+    },
     '../lib/hook-flags': { isHookEnabled: () => true, isDryRun: () => false },
     './hook-input': {
       resolveMaxStdin: () => 1024,
@@ -36,7 +40,7 @@ async function invoke({ hook = 'pre:edit-write:gateguard-fact-force', mode = 'pr
     process: { argv: ['node', bridgePath, '--mode', mode, '--hook', hook], env: {}, execPath: process.execPath, stdin: {}, stdout: { write: text => { output += text; } } },
   });
   await new Promise(resolve => setImmediate(resolve));
-  return { response: JSON.parse(output), spawnOptions, hookCalls };
+  return { response: JSON.parse(output), spawnOptions, spawnArgs, hookCalls };
 }
 
 async function main() {
@@ -50,9 +54,14 @@ async function main() {
   assert.strictEqual(session.session_id, 'session-a');
   assert.strictEqual(session.cwd, '/workspace/app');
   const denial = { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'Inspect first\nThen retry' } };
-  assert.deepStrictEqual((await invoke({ result: { exitCode: 0, stdout: JSON.stringify(denial) } })).response, { decision: 'deny', reason: 'Inspect first Then retry' });
-  assert.strictEqual((await invoke({ hook: 'pre:bash:dispatcher', result: { exitCode: 0, output: JSON.stringify(denial) } })).response.decision, 'deny');
-  assert.match((await invoke({ hook: 'pre:write:doc-file-warning', result: { exitCode: 0, additionalContext: ['warning one', 'warning two'] } })).response.reason, /warning one.*warning two/);
+  const denied = await invoke({ child: { status: 0, stdout: JSON.stringify(denial) } });
+  assert.deepStrictEqual(denied.response, { decision: 'deny', reason: 'Inspect first Then retry' });
+  assert.strictEqual(denied.spawnArgs[0], 'sh');
+  assert.ok(denied.spawnArgs[1].endsWith(path.join('bin', 'ecc-hook')));
+  assert.strictEqual(denied.spawnArgs[2], 'pre:edit-write:gateguard-fact-force');
+  assert.strictEqual((await invoke({ hook: 'pre:bash:dispatcher', child: { status: 0, stdout: JSON.stringify(denial) } })).response.decision, 'deny');
+  const context = { hookSpecificOutput: { additionalContext: ['warning one', 'warning two'] } };
+  assert.match((await invoke({ hook: 'pre:write:doc-file-warning', child: { status: 0, stdout: JSON.stringify(context) } })).response.reason, /warning one.*warning two/);
   for (const failure of [{ raw: '{' }, { raw: '' }, { raw: 'null' }, { raw: '[]' }, { truncated: true }, { readError: true }, { hookError: true }]) {
     assert.strictEqual((await invoke(failure)).response.decision, 'deny', JSON.stringify(failure));
   }
@@ -62,9 +71,9 @@ async function main() {
     assert.ok(result.spawnOptions.timeout > 0 && result.spawnOptions.timeout <= 10000);
   }
   assert.strictEqual((await invoke({ hook: 'pre:config-protection', child: { status: 0, stderr: '' } })).response.decision, 'allow');
-  assert.strictEqual((await invoke({ result: '{}' })).response.decision, 'allow');
-  assert.strictEqual((await invoke({ result: { exitCode: 0, stdout: 'warning: non-json line' } })).response.decision, 'allow');
-  assert.strictEqual((await invoke({ result: { exitCode: 0, output: ['ignored', 'output array'] } })).response.decision, 'allow');
+  assert.strictEqual((await invoke({ child: { status: 0, stdout: '{}' } })).response.decision, 'allow');
+  assert.strictEqual((await invoke({ child: { status: 0, stdout: 'warning: non-json line' } })).response.decision, 'allow');
+  assert.strictEqual((await invoke({ hook: 'pre:unknown' })).hookCalls, 0);
   assert.strictEqual((await invoke({ hook: 'pre:config-protection', child: { status: 0, stdout: 'non-json warning', stderr: '' } })).response.decision, 'allow');
   assert.strictEqual((await invoke({ mode: 'stop', raw: '{' })).response.decision, 'allow');
   assert.strictEqual((await invoke({ mode: 'post-tool-use', hook: 'post:edit:accumulator' })).hookCalls, 1);

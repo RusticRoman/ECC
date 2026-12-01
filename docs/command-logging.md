@@ -1,7 +1,8 @@
 # Command log retention
 
 The optional audit and development command hooks write private command logs
-using the standalone `scripts/hooks/post-bash-command-log.js` helper. Commands
+through the native `bin/ecc-hook post:dispatcher:async` Bash sub-hooks
+(`crates/ecc-hook/src/hooks/command_log.rs`). Commands
 pass through the existing secret redaction before being recorded.
 
 Rotation keeps the active log and one archive. Writers coordinate the size

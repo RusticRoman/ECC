@@ -19,6 +19,7 @@ const SUPPORTED_SOURCE_PREFIXES = [
   'agents',
   'skills',
   'hooks',
+  'bin',
   'scripts/hooks',
   'scripts/lib',
   'mcp-configs',
@@ -217,7 +218,7 @@ module.exports = createInstallTargetAdapter({
             return operations;
           }
 
-          if (normalizedSourcePath === 'scripts/hooks' || normalizedSourcePath === 'scripts/lib') {
+          if (['bin', 'scripts/hooks', 'scripts/lib'].includes(normalizedSourcePath)) {
             return [adapter.createScaffoldOperation(module.id, normalizedSourcePath, planningInput)];
           }
 

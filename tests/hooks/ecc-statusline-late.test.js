@@ -76,31 +76,17 @@ test('registered default display keeps its original exact output despite optiona
   assert.equal(registeredDisplay(t, payload, { ECC_STATUSLINE_USAGE: '0' }), expected);
 });
 
-test('statusline context reaches the monitor without republishing tool metrics', t => {
+test('statusline context does not republish tool metrics', t => {
   const session = 'statusline-context-isolation';
   const bridge = { tool_count: 12, files_modified_count: 3, last_timestamp: new Date().toISOString() };
   const contextPayload = { session_id: session, context_window: { remaining_percentage: 8 } };
-  registeredDisplay(t, contextPayload, {}, bridge, ({ bridgePath, env }) => {
+  registeredDisplay(t, contextPayload, {}, bridge, ({ bridgePath }) => {
     assert.equal(fs.readFileSync(bridgePath, 'utf8'), JSON.stringify(bridge),
       'statusline must not republish the tool metrics it read');
-    const input = JSON.stringify({ session_id: session, tool_name: 'Bash' });
-    const monitor = () => {
-      const output = spawnSync(process.execPath, [path.join(repoRoot, 'scripts/hooks/ecc-context-monitor.js')], {
-        input, env, encoding: 'utf8', timeout: 5000,
-      });
-      assert.equal(output.status, 0, output.stderr);
-      return output.stdout;
-    };
-    assert.match(JSON.parse(monitor()).hookSpecificOutput.additionalContext, /CONTEXT CRITICAL/);
-
     const observationPath = bridgePath.replace(/\.json$/, '.context.json');
     if (process.platform !== 'win32') {
       assert.equal(fs.statSync(observationPath).mode & 0o077, 0, 'observation is owner-only');
     }
-    // Use a different warning tier to avoid masking a stale-reading regression through dedupe.
-    fs.writeFileSync(observationPath, JSON.stringify({ remaining: 30, observedAt: Date.now() - 120000 }));
-    fs.writeFileSync(bridgePath, JSON.stringify({ ...bridge, tool_count: 13, last_timestamp: new Date().toISOString() }));
-    assert.equal(monitor(), input, 'a new tool call must not refresh an old context reading');
   });
 });
 

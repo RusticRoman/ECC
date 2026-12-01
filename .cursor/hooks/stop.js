@@ -3,7 +3,6 @@ const {
   createStopFormatTypecheckOptions,
   hookEnabled,
   readStdin,
-  runExistingHook,
   runNativeHook,
   transformToClaude,
 } = require('./adapter');
@@ -26,14 +25,14 @@ readStdin().then(raw => {
     runNativeHook('stop:cost-tracker', claudeInput, sharedOptions);
   }
   if (hookEnabled('stop:format-typecheck', ['standard', 'strict'])) {
-    runExistingHook(
-      'stop-format-typecheck.js',
+    runNativeHook(
+      'stop:format-typecheck',
       claudeInput,
       createStopFormatTypecheckOptions(sharedOptions.env)
     );
   }
   if (hookEnabled('stop:check-console-log', ['standard', 'strict'])) {
-    runExistingHook('check-console-log.js', claudeInput, {
+    runNativeHook('stop:check-console-log', claudeInput, {
       ...sharedOptions,
       forwardStderr: true,
     });

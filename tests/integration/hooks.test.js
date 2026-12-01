@@ -251,7 +251,7 @@ async function runTests() {
   let passed = 0;
   let failed = 0;
 
-  const scriptsDir = path.join(__dirname, '..', '..', 'scripts', 'hooks');
+  const eccHook = id => ['sh', path.join(REPO_ROOT, 'bin', 'ecc-hook'), id];
   const hooksJsonPath = path.join(__dirname, '..', '..', 'hooks', 'hooks.json');
   const hooks = readHooksConfig(hooksJsonPath);
 
@@ -261,13 +261,13 @@ async function runTests() {
   console.log('Hook Input Format Handling:');
 
   if (await asyncTest('hooks handle empty stdin gracefully', async () => {
-    const result = await runHookWithInput(path.join(scriptsDir, 'check-console-log.js'), {});
+    const result = await runHookCommand(eccHook('stop:check-console-log'), {});
     assert.strictEqual(result.code, 0, `Should exit 0, got ${result.code}`);
   })) passed++; else failed++;
 
   if (await asyncTest('hooks handle malformed JSON input', async () => {
-    const proc = spawn('node', [path.join(scriptsDir, 'check-console-log.js')], {
-      env: { ...process.env, ...ISOLATED_HOME_ENV },
+    const proc = spawn('sh', [path.join(REPO_ROOT, 'bin', 'ecc-hook'), 'stop:check-console-log'], {
+      env: { ...process.env, ...ISOLATED_HOME_ENV, CLAUDE_PLUGIN_ROOT: REPO_ROOT },
       stdio: ['pipe', 'pipe', 'pipe']
     });
 
@@ -335,7 +335,7 @@ async function runTests() {
   console.log('\nHook Exit Codes:');
 
   if (await asyncTest('non-blocking hooks exit with code 0', async () => {
-    const result = await runHookWithInput(path.join(scriptsDir, 'check-console-log.js'), {});
+    const result = await runHookCommand(eccHook('stop:check-console-log'), {});
     assert.strictEqual(result.code, 0, 'Non-blocking hook should exit 0');
   })) passed++; else failed++;
 
@@ -412,8 +412,8 @@ async function runTests() {
       // Set counter just below threshold
       fs.writeFileSync(counterFile, '49');
 
-      const result = await runHookWithInput(
-        path.join(scriptsDir, 'suggest-compact.js'),
+      const result = await runHookCommand(
+        eccHook('pre:edit-write:suggest-compact'),
         {},
         { CLAUDE_SESSION_ID: sessionId, COMPACT_THRESHOLD: '50' }
       );
@@ -453,8 +453,8 @@ async function runTests() {
   console.log('\nError Handling:');
 
   if (await asyncTest('hooks do not crash on unexpected input structure', async () => {
-    const result = await runHookWithInput(
-      path.join(scriptsDir, 'suggest-compact.js'),
+    const result = await runHookCommand(
+      eccHook('pre:edit-write:suggest-compact'),
       { unexpected: { nested: { deeply: 'value' } } }
     );
 
@@ -462,8 +462,8 @@ async function runTests() {
   })) passed++; else failed++;
 
   if (await asyncTest('hooks handle null and missing values in input', async () => {
-    const result = await runHookWithInput(
-      path.join(scriptsDir, 'check-console-log.js'),
+    const result = await runHookCommand(
+      eccHook('stop:check-console-log'),
       { tool_input: null }
     );
 
@@ -477,8 +477,8 @@ async function runTests() {
     };
 
     const startTime = Date.now();
-    const result = await runHookWithInput(
-      path.join(scriptsDir, 'check-console-log.js'),
+    const result = await runHookCommand(
+      eccHook('stop:check-console-log'),
       largeInput
     );
     const elapsed = Date.now() - startTime;
@@ -495,7 +495,8 @@ async function runTests() {
       tool_output: { output: 'x'.repeat(1200000) } // ~1.2MB
     });
 
-    const proc = spawn('node', [path.join(scriptsDir, 'post-edit-console-warn.js')], {
+    const proc = spawn('sh', [path.join(REPO_ROOT, 'bin', 'ecc-hook'), 'post:edit:console-warn'], {
+      env: { ...process.env, ...ISOLATED_HOME_ENV, CLAUDE_PLUGIN_ROOT: REPO_ROOT },
       stdio: ['pipe', 'pipe', 'pipe']
     });
 
@@ -517,8 +518,8 @@ async function runTests() {
   })) passed++; else failed++;
 
   if (await asyncTest('hooks handle truncated JSON from overflow gracefully', async () => {
-    const proc = spawn('node', [path.join(scriptsDir, 'check-console-log.js')], {
-      env: { ...process.env, ...ISOLATED_HOME_ENV },
+    const proc = spawn('sh', [path.join(REPO_ROOT, 'bin', 'ecc-hook'), 'stop:check-console-log'], {
+      env: { ...process.env, ...ISOLATED_HOME_ENV, CLAUDE_PLUGIN_ROOT: REPO_ROOT },
       stdio: ['pipe', 'pipe', 'pipe']
     });
 

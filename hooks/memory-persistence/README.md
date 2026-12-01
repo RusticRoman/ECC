@@ -8,10 +8,10 @@ Every hook runs through `bin/ecc-hook <id>`. The session hooks are native Rust i
 - `pre:compact` (`pre_compact.rs`) captures state before context compaction.
 - `stop:session-end` (`session_end.rs`) persists session-end summaries when transcript metadata is available.
 
-The observation hooks are still Node scripts in `scripts/hooks/`:
+The observation hooks are native too. PostToolUse observers run as sub-hooks of the consolidated dispatchers (`post:dispatcher:sync` and `post:dispatcher:async`):
 
-- `observe-runner.js` records tool-use observations for continuous learning.
-- `session-activity-tracker.js` records tool usage and file activity for ECC2 status and observability.
+- `pre:observe:continuous-learning` and `post:observe:continuous-learning` (`observe_runner.rs`) record tool-use observations for continuous learning.
+- `post:session-activity-tracker` (`session_activity_tracker.rs`) records tool usage and file activity for ECC2 status and observability.
 
 The installed hook graph is still `hooks/hooks.json`. This directory is the stable, human-readable lifecycle definition surface referenced by the harness audit and longform docs.
 
@@ -44,6 +44,7 @@ The installed hook graph is still `hooks/hooks.json`. This directory is the stab
 - `crates/ecc-hook/src/hooks/session_start.rs`
 - `crates/ecc-hook/src/hooks/pre_compact.rs`
 - `crates/ecc-hook/src/hooks/session_end.rs`
-- `scripts/hooks/observe-runner.js`
-- `scripts/hooks/session-activity-tracker.js`
+- `crates/ecc-hook/src/hooks/observe_runner.rs`
+- `crates/ecc-hook/src/hooks/session_activity_tracker.rs`
+- `crates/ecc-hook/src/hooks/posttooluse_dispatcher.rs`
 - `docs/architecture/observability-readiness.md`

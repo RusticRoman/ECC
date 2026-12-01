@@ -82,8 +82,8 @@ function runTests() {
       'scripts/lib/resolve-ecc-root.js',
       'scripts/hooks/plugin-hook-bootstrap.js',
       'scripts/hooks/run-with-flags.js',
-      'scripts/hooks/observe-runner.js',
-      'scripts/hooks/posttooluse-dispatcher.js',
+      'crates/ecc-hook/src/hooks/observe_runner.rs',
+      'crates/ecc-hook/src/hooks/posttooluse_dispatcher.rs',
     ];
     for (const relative of files) {
       const source = fs.readFileSync(path.join(repoRoot, relative), 'utf8');
