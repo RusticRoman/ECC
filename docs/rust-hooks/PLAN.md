@@ -76,6 +76,16 @@ entries stay for Antigravity, Cursor, OpenCode, `harness-audit.js`, `pre-write-d
 `post:governance-capture` (task 6). PowerShell classification in governance-capture calls
 `gateguard-fact-force.js` through `node -e` until task 10 ports it.
 
+Task 5 progress: `pre:hookify-runtime`, `prompt:hookify-runtime` and `stop:hookify-runtime` are
+native (`hooks/hookify.rs`, `hooks/hookify/frontmatter.rs`, `common/js_regex.rs`,
+`common/locale.rs`). Rules may use lookaround and backreferences, so `common/js_regex` uses
+`regex` and switches to `fancy-regex` with a backtrack limit for those. `hookify-runtime.js` and
+`hookify-frontmatter.js` stay for `post:hookify-runtime` in `posttooluse-dispatcher.js` (task 6),
+`hookify-file-race.test.js` and `install-apply.test.js`. Known gaps against the JS: the linear
+`regex` engine never times out, so JS ReDoS timeouts become plain matches or misses; astral
+characters are one code point; case-insensitive backreferences differ; `localeCompare` is
+approximated; input JSON with lone surrogates or nesting past 128 levels fails to parse.
+
 ## Score
 
 `tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads

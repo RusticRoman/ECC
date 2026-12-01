@@ -7,6 +7,7 @@ pub mod desktop_notify;
 pub mod doc_file_warning;
 pub mod evaluate_session;
 pub mod governance_capture;
+pub mod hookify;
 pub mod llm_summary;
 pub mod observe_runner;
 pub mod observer_sessions;

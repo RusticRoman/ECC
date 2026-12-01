@@ -3,6 +3,8 @@ pub mod context_gate;
 pub mod fs;
 pub mod git;
 pub mod js;
+pub mod js_regex;
+pub mod locale;
 pub mod lock;
 pub mod project;
 pub mod session;
