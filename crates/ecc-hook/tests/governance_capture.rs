@@ -216,7 +216,6 @@ fn session_id_and_unique_event_ids() {
 }
 
 #[test]
-#[ignore = "needs task 10a"]
 fn powershell_approval_rule_ids() {
     //! PowerShell approvals carry the exact destructive classifier rule ids and never the raw command.
     let encoded: Vec<u8> = "Remove-Item C:/private/encoded-command-sentinel/*"
@@ -290,7 +289,6 @@ fn powershell_approval_rule_ids() {
 }
 
 #[test]
-#[ignore = "needs task 10a"]
 fn powershell_benign_text_and_redaction() {
     //! Literal or benign PowerShell raises no approval; tool casing normalizes and assignment or quoted prefixes are redacted.
     for command in [
@@ -335,7 +333,6 @@ fn powershell_benign_text_and_redaction() {
 }
 
 #[test]
-#[ignore = "needs task 10a"]
 fn powershell_elevation_findings() {
     //! PowerShell elevation commands raise security_finding without leaking the raw command; quoted prose does not.
     for command in [
