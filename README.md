@@ -1066,7 +1066,6 @@ ECC/
 |   |   |-- package-manager.js   # Package manager detection and selection
 |   |-- hooks/                   # Hook implementations
 |   |   |-- suggest-compact.js   # Strategic compaction suggestions
-|   |   |-- context-gate.js      # Opt-in checkpoint-and-restart gate at 90% context (ECC_CONTEXT_GATE_MODE=enforce; advisory by default)
 |   |-- setup-package-manager.js # Interactive PM setup
 |
 |-- tests/            # Test suite

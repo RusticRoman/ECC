@@ -59,7 +59,7 @@ reopening the review.
 | Shell | `scripts/lib/ui-canvas/ui.js` | Top bar, stage with device frame and scaling, inspector, edit log, conversation; ECC design tokens |
 | Editor | `scripts/lib/ui-canvas/editor.js` | Script injected into the sandboxed frame; shadow-root overlay, gestures, edit log, restore, export |
 | Agent identity | `scripts/lib/plan-canvas/agent-identity.js` | Harness detection from environment markers; `ECC_CANVAS_AGENT` override |
-| Hooks | `scripts/hooks/plan-canvas-pending.js`, `plan-canvas-sessions.js` | Understand `edits`/`finish`, name the right bin per session mode |
+| Hooks | `crates/ecc-hook/src/hooks/plan_canvas_pending.rs`, `plan_canvas_sessions.rs` (native) | Understand `edits`/`finish`, name the right bin per session mode |
 | Skill | `skills/ui-canvas/SKILL.md` (+ `.agents/skills/ui-canvas/` for Codex) | Mockup rules, feedback shapes, finish handling |
 | Command | `commands/ui-canvas.md` | Thin entrypoint |
 | Tests | `tests/lib/ui-canvas-*.test.js`, `tests/lib/plan-canvas-agent-identity.test.js`, `tests/scripts/ui-canvas.test.js`, `tests/integration/ui-canvas-e2e.test.js` | Schema, shell/editor contract, server mode, CLI flow |

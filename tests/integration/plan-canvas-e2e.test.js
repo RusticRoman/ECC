@@ -24,7 +24,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const CLI = path.join(__dirname, '..', '..', 'scripts', 'plan-canvas.js');
-const HOOK = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'plan-canvas-sessions.js');
+const HOOK = path.join(__dirname, '..', '..', 'bin', 'ecc-hook');
 
 const results = [];
 async function test(name, fn) {
@@ -139,7 +139,7 @@ async function main() {
     });
 
     await test('SessionStart hook surfaces the open review', async () => {
-      const hook = spawnSync('node', [HOOK], { encoding: 'utf8', input: '{}', env: { ...process.env, ...env } });
+      const hook = spawnSync(HOOK, ['session-start:plan-canvas-sessions'], { encoding: 'utf8', input: '{}', env: { ...process.env, ECC_DISABLED_HOOKS: '', ...env } });
       assert.strictEqual(hook.status, 0);
       assert.ok(hook.stdout.includes('notifications.plan.md'));
     });

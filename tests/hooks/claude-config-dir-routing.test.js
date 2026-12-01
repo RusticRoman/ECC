@@ -3,10 +3,10 @@
  *
  * Run with: node tests/hooks/claude-config-dir-routing.test.js
  *
- * These spawn the hooks rather than calling the shared resolver. The four hooks
+ * These spawn the hooks rather than calling the shared resolver. The JS hooks
  * below cannot require scripts/lib/agent-data-home.js: managed installs ship a
  * top-level scripts/ without scripts/lib/ (#3259), so each carries its own copy
- * of the resolver. A resolver test therefore cannot show where a hook writes.
+ * of the resolver. The plan-canvas hooks run through bin/ecc-hook.
  */
 
 const assert = require('assert');
@@ -15,7 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const { spawnSync } = require('child_process');
 
-const hooksDir = path.join(__dirname, '..', '..', 'scripts', 'hooks');
+const repoRoot = path.join(__dirname, '..', '..');
+const hooksDir = path.join(repoRoot, 'scripts', 'hooks');
 const libSessions = path.join(__dirname, '..', '..', 'scripts', 'lib', 'plan-canvas', 'sessions.js');
 
 function test(name, fn) {
@@ -65,29 +66,26 @@ function runHook(hookFile, { profile, home, stdin = '{}', args = [], env = {} })
   });
 }
 
-/**
- * plan-canvas-pending.js exports run() and is required by the lifecycle hook
- * bootstrap rather than spawned, so it is driven here in a child process. The
- * child is what makes CLAUDE_CONFIG_DIR meaningful: requiring it in-process,
- * the way tests/hooks/plan-canvas-pending-hook.test.js does with
- * ECC_PLAN_CANVAS_STATE_DIR, cannot reach the fallback under test.
- */
-function runPendingHook({ profile, home, payload }) {
+function runEccHook(hookId, { profile, home, stdin = '{}' }) {
   fs.mkdirSync(home, { recursive: true });
-  const result = spawnSync('node', ['-e', `
-    require(${JSON.stringify(path.join(hooksDir, 'plan-canvas-pending.js'))})
-      .run(${JSON.stringify(JSON.stringify(payload))})
-      .then(out => process.stdout.write(out.stdout));
-  `], {
+  return spawnSync(path.join(repoRoot, 'bin', 'ecc-hook'), [hookId], {
+    input: stdin,
     encoding: 'utf8',
     env: {
       ...process.env,
       HOME: home,
       USERPROFILE: home,
       CLAUDE_CONFIG_DIR: profile,
+      CLAUDE_PLUGIN_ROOT: repoRoot,
+      ECC_PLUGIN_ROOT: repoRoot,
+      ECC_DISABLED_HOOKS: '',
       ECC_PLAN_CANVAS_STATE_DIR: undefined,
     },
   });
+}
+
+function runPendingHook({ profile, home, payload }) {
+  const result = runEccHook('stop:plan-canvas-pending', { profile, home, stdin: JSON.stringify(payload) });
   assert.strictEqual(result.status, 0, `pending hook failed: ${result.stderr}`);
   return result.stdout;
 }
@@ -186,14 +184,14 @@ function runTests() {
     );
   }));
 
-  console.log('\nplan-canvas-sessions.js (SessionStart)');
+  console.log('\nsession-start:plan-canvas-sessions (SessionStart)');
 
   record(test('reports open sessions recorded under CLAUDE_CONFIG_DIR', () => {
     const { home, profile } = makeProfile();
     writeSessions(path.join(profile, 'plan-canvas'), {
       k1: { file: '/work/plan.md', status: 'open', pendingFeedback: [] },
     });
-    const result = runHook('plan-canvas-sessions.js', { home, profile });
+    const result = runEccHook('session-start:plan-canvas-sessions', { home, profile });
     assert.match(result.stdout, /\/work\/plan\.md/);
   }));
 
@@ -204,14 +202,14 @@ function runTests() {
     writeSessions(path.join(home, '.claude', 'plan-canvas'), {
       k1: { file: '/work/leaked.md', status: 'open', pendingFeedback: [] },
     });
-    const result = runHook('plan-canvas-sessions.js', { home, profile });
+    const result = runEccHook('session-start:plan-canvas-sessions', { home, profile });
     // Silence is the assertion here, and a hook that crashed before writing is
     // also silent, so the exit status has to be checked first.
     assert.strictEqual(result.status, 0, `SessionStart failed: ${result.stderr}`);
     assert.strictEqual(result.stdout.trim(), '');
   }));
 
-  console.log('\nplan-canvas-pending.js (Stop)');
+  console.log('\nstop:plan-canvas-pending (Stop)');
 
   record(test('blocks on feedback queued under CLAUDE_CONFIG_DIR', () => {
     const { home, profile } = makeProfile();
@@ -263,7 +261,7 @@ function runTests() {
       'the library must record the session under the profile'
     );
 
-    const sessionStart = runHook('plan-canvas-sessions.js', { home, profile });
+    const sessionStart = runEccHook('session-start:plan-canvas-sessions', { home, profile });
     assert.match(sessionStart.stdout, /design\.md/, 'SessionStart must see the open review');
 
     const decision = JSON.parse(runPendingHook({ home, profile, payload: { cwd } }));

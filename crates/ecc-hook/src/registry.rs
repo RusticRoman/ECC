@@ -80,7 +80,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     Hook {
         id: "pre:observe:continuous-learning",
-        route: Route::Node("scripts/hooks/observe-runner.js"),
+        route: Route::Native(crate::hooks::observe_runner::run),
         launch: Launch::Flags,
         flag_id: "pre:observe",
         profiles: STD,
@@ -125,7 +125,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "user-prompt:context-gate",
-        Route::Node("scripts/hooks/context-gate.js"),
+        Route::Native(crate::hooks::context_gate::run),
         STD,
         false,
     ),
@@ -146,7 +146,7 @@ pub static HOOKS: &[Hook] = &[
     },
     flags(
         "session-start:plan-canvas-sessions",
-        Route::Node("scripts/hooks/plan-canvas-sessions.js"),
+        Route::Native(crate::hooks::plan_canvas_sessions::run),
         STD,
         false,
     ),
@@ -176,7 +176,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     flags(
         "post:skill:track",
-        Route::Node("scripts/hooks/skill-run-tracker.js"),
+        Route::Native(crate::hooks::skill_run_tracker::run),
         STD,
         false,
     ),
@@ -188,7 +188,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     lifecycle(
         "stop:plan-canvas-pending",
-        Route::Node("scripts/hooks/plan-canvas-pending.js"),
+        Route::Native(crate::hooks::plan_canvas_pending::run),
         ALL,
         30_000,
     ),

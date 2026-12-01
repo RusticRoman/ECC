@@ -1,10 +1,10 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::common::fs::{node_tmpdir, read_text_lossy};
-use crate::common::js::{js_number, sha256_hex, JsError, Json};
+use crate::common::js::{js_number, random_hex, sha256_hex, JsError, Json};
 use crate::common::time::{date_parse, mtime_ms, now_ms};
 use crate::output::write_stderr;
 use crate::root;
@@ -308,18 +308,6 @@ fn scan_range(
     }
 }
 
-fn random_hex() -> String {
-    let mut bytes = [0u8; 8];
-    let filled = File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .is_ok();
-    if !filled {
-        let seed = format!("{}:{}", std::process::id(), now_ms());
-        return sha256_hex(seed.as_bytes())[..16].to_string();
-    }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn write_file_atomic(
     path: &Path,
     content: &str,
@@ -337,7 +325,7 @@ fn write_file_atomic(
     let temp = parent.join(format!(
         ".{base}.{}.{}.tmp",
         std::process::id(),
-        random_hex()
+        random_hex(16)
     ));
     fs::create_dir_all(&parent).map_err(|e| JsError::io(&e, "mkdir", &parent))?;
     let mut file = OpenOptions::new()

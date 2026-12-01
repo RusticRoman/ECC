@@ -1,12 +1,17 @@
+pub mod context_gate;
 pub mod cost_snapshot;
 pub mod cost_tracker;
 pub mod desktop_notify;
 pub mod evaluate_session;
 pub mod llm_summary;
+pub mod observe_runner;
 pub mod observer_sessions;
+pub mod plan_canvas_pending;
+pub mod plan_canvas_sessions;
 pub mod pre_compact;
 pub mod project_detect;
 pub mod session_common;
 pub mod session_end;
 pub mod session_end_marker;
 pub mod session_start;
+pub mod skill_run_tracker;
