@@ -12,7 +12,7 @@ content and the OpenCode TS shim stay as they are.
   Blocking hooks stay under 200 ms. No new outbound network traffic. macOS and Linux; Windows
   native is dropped (WSL works as Linux).
 - Acceptance:
-  1. `tools/gates/rust-hooks-score.sh` reports `node_routed=0` and `js_hook_lines=0`.
+  1. `tools/gates/rust-hooks-score.sh` reports `node_routed=0`, `js_sub_hooks=0` and `js_hook_lines=0`.
   2. `cargo nextest run -p ecc-hook` green; the Rust tests carry the assertions of the JS tests
      they replace.
   3. `node tests/run-all.js` green for the suites that remain (CLI, install, docs).
@@ -84,7 +84,7 @@ set, so the post id runs the PreToolUse path as the JS did.
 
 ## Score
 
-`tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_hook_lines`. It reads
+`tools/gates/rust-hooks-score.sh` prints `node_routed`, `native_routed`, `js_sub_hooks` (dispatcher sub-hooks still on `Runner::Js`), `js_hook_lines`. It reads
 the repo only and runs no tests.
 
 ## Follow-up from parallel ports
@@ -104,3 +104,6 @@ the repo only and runs no tests.
   resolution; `js::positive_safe_int` and `js::is_safe_integer` replace hook-local copies; tests
   share one `tests/support/mod.rs` (`run_hook(id, stdin, cwd, home, env) -> Run`, `TempDir`,
   `temp_dir`).
+- 6b (medium, after 5 and 7 merge): port the PostToolUse sub-hooks still on `Runner::Js`
+  (session-activity-tracker, ecc-metrics-bridge, ecc-context-monitor, post-bash-command-log)
+  and switch `post:hookify-runtime` to the task 5 port; delete `common/js_hooks.rs` once unused.
