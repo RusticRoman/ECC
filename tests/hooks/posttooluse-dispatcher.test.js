@@ -118,8 +118,12 @@ function runTests() {
         [launcherCommand('post:dispatcher:sync'), launcherCommand('post:dispatcher:async')]
       );
       const { ROUTES } = require('../../scripts/hooks/legacy-route');
-      assert.deepStrictEqual(ROUTES['post:dispatcher:sync'], { kind: 'direct', mode: 'sync' }, 'PostToolUse dispatchers should not spawn a second Node bootstrap process');
-      assert.deepStrictEqual(ROUTES['post:dispatcher:async'], { kind: 'direct', mode: 'async' });
+      assert.strictEqual(ROUTES['post:dispatcher:sync'], undefined, 'PostToolUse dispatchers should not spawn a Node bootstrap process');
+      assert.strictEqual(ROUTES['post:dispatcher:async'], undefined);
+      const registry = fs.readFileSync(path.join(__dirname, '..', '..', 'crates', 'ecc-hook', 'src', 'registry.rs'), 'utf8');
+      for (const id of ['post:dispatcher:sync', 'post:dispatcher:async']) {
+        assert.ok(new RegExp(`id: "${id}",\\s*route: Route::Native\\(`).test(registry), `${id} should be native in ecc-hook`);
+      }
       assert.ok(
         entries.every(entry => !entry.hooks[0].command.includes('ECC_POSTTOOLUSE_PASSTHROUGH')),
         'PostToolUse commands must not opt back into raw stdin passthrough'

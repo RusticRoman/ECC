@@ -93,13 +93,49 @@ fn disabled(hook: &Hook, env: &Env) -> bool {
 }
 
 fn run_direct(hook: &Hook, root: &Path, env: &Env) -> i32 {
-    let Route::Node(script) = hook.route else {
-        write_stderr("[ecc-hook] direct launch requires a node route\n");
-        return 0;
+    let handler = match hook.route {
+        Route::Native(handler) => handler,
+        Route::Node(script) => {
+            let reason = node_fallback::exec(root.join(script), hook.args, env);
+            write_stderr(&format!("[ecc-hook] {reason}\n"));
+            return 0;
+        }
     };
-    let reason = node_fallback::exec(root.join(script), hook.args, env);
-    write_stderr(&format!("[ecc-hook] {reason}\n"));
-    0
+    watchdog::install("PostToolUse dispatcher", env);
+    let (input, max_stdin) = read_input(env, true);
+    let ctx = HookCtx {
+        hook_id: hook.flag_id,
+        raw: &input.raw,
+        truncated: input.truncated,
+        max_stdin,
+        plugin_root: root.to_path_buf(),
+        env,
+        context: &input.context,
+    };
+    match panic::catch_unwind(AssertUnwindSafe(|| handler(&ctx))) {
+        Ok(HookResult::Object {
+            stdout,
+            stderr,
+            exit_code,
+            ..
+        }) => {
+            write_stderr(stderr.as_deref().unwrap_or(""));
+            write_stdout(stdout.as_deref().unwrap_or("").as_bytes());
+            exit_code.unwrap_or(0)
+        }
+        Ok(other) => {
+            let (stdout, code) = resolve_hook_result(other);
+            write_stdout(stdout.as_bytes());
+            code
+        }
+        Err(payload) => {
+            write_stderr(&format!(
+                "[Hook] PostToolUse dispatcher failed: {}\n",
+                panic_message(payload.as_ref())
+            ));
+            0
+        }
+    }
 }
 
 fn runner_args(hook: &Hook, script: &str) -> Vec<String> {

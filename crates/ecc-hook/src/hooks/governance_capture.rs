@@ -118,7 +118,7 @@ fn detect_secrets(text: &str) -> Vec<&'static str> {
         .collect()
 }
 
-fn tool_result_text(input: &Json) -> String {
+pub fn tool_result_text(input: &Json) -> String {
     let result = match input.get("tool_response") {
         Some(Json::Null) | None => input.get("tool_output"),
         some => some,

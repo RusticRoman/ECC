@@ -16,8 +16,6 @@ const ROUTES = {
   'pre:edit-write:gateguard-fact-force': flags('pre:edit-write:gateguard-fact-force', 'scripts/hooks/gateguard-fact-force.js'),
   'pre:hookify-runtime': flags('pre:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
   'prompt:hookify-runtime': flags('prompt:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),
-  'post:dispatcher:sync': { kind: 'direct', mode: 'sync' },
-  'post:dispatcher:async': { kind: 'direct', mode: 'async' },
   'stop:hookify-runtime': lifecycle('stop:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL, '10000'),
   'stop:format-typecheck': lifecycle('stop:format-typecheck', 'scripts/hooks/stop-format-typecheck.js', STD, '300000'),
 };

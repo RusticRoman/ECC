@@ -152,7 +152,7 @@ pub static HOOKS: &[Hook] = &[
     ),
     Hook {
         id: "post:dispatcher:sync",
-        route: Route::Node("scripts/hooks/posttooluse-dispatcher.js"),
+        route: Route::Native(crate::hooks::posttooluse_dispatcher::run),
         launch: Launch::Direct,
         flag_id: "post:dispatcher:sync",
         profiles: ALL,
@@ -161,7 +161,7 @@ pub static HOOKS: &[Hook] = &[
     },
     Hook {
         id: "post:dispatcher:async",
-        route: Route::Node("scripts/hooks/posttooluse-dispatcher.js"),
+        route: Route::Native(crate::hooks::posttooluse_dispatcher::run),
         launch: Launch::Direct,
         flag_id: "post:dispatcher:async",
         profiles: ALL,

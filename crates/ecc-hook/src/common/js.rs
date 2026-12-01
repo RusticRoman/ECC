@@ -314,6 +314,13 @@ pub fn sha256_hex<T: AsRef<[u8]> + ?Sized>(input: &T) -> String {
         .collect()
 }
 
+pub fn sha1_hex<T: AsRef<[u8]> + ?Sized>(input: &T) -> String {
+    sha1::Sha1::digest(input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct JsError {
     pub code: String,
