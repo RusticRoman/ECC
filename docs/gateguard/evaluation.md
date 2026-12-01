@@ -7,7 +7,7 @@ never let a security-critical target through.
 
 `scripts/dev/gateguard-eval.js` replays a corpus of realistic sessions against
 the working-tree hook and against the hook at one or more git refs, and
-compares the decisions. `tests/hooks/gateguard-scenarios.test.js` replays the
+compares the decisions. `crates/ecc-hook/tests/gateguard_scenarios.rs` replays the
 same corpus against the working tree only and fails if any step's decision
 changes.
 
@@ -206,7 +206,7 @@ node scripts/dev/gateguard-eval.js --markdown --baseline upstream/main --baselin
 node scripts/dev/gateguard-eval.js --json > gateguard-eval.json
 node scripts/dev/gateguard-eval.js --baseline upstream/main --sarif gateguard-eval.sarif
 node scripts/dev/gateguard-latency.js --baseline upstream/main --runs 40
-node tests/hooks/gateguard-scenarios.test.js
+cargo nextest run -p ecc-hook --test gateguard_scenarios
 ```
 
 `--baseline <ref>` takes any ref and can be repeated (default

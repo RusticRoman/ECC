@@ -134,7 +134,6 @@ const tests = [
     const expected = [
       'integration/hooks.test.js', 'hooks/hooks.test.js',
       'ci/agent-payment-x402-seller-guard.test.js', 'lib/context-profile-sandbox.test.js',
-      'hooks/gateguard-fact-force.test.js',
     ];
     assert.deepStrictEqual(additions.slice().sort(), expected.slice().sort());
     for (const file of additions) assert.ok(fs.statSync(path.join(repoRoot, 'tests', file)).isFile(), `${file} remains a real suite`);
