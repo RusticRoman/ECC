@@ -11,7 +11,6 @@ const flags = (id, script, profiles = STD) => ({ kind: 'flags', id, script, prof
 const lifecycle = (id, script, profiles, budget) => ({ kind: 'lifecycle', id, script, profiles, budget });
 
 const ROUTES = {
-  'pre:bash:dispatcher': { kind: 'bootstrap', script: 'scripts/hooks/pre-bash-dispatcher.js' },
   'pre:powershell:gateguard-fact-force': flags('pre:powershell:gateguard-fact-force', 'scripts/hooks/gateguard-fact-force.js'),
   'pre:edit-write:gateguard-fact-force': flags('pre:edit-write:gateguard-fact-force', 'scripts/hooks/gateguard-fact-force.js'),
   'pre:hookify-runtime': flags('pre:hookify-runtime', 'scripts/hooks/hookify-runtime.js', ALL),

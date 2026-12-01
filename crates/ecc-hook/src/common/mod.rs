@@ -13,3 +13,6 @@ pub mod session;
 pub mod spawn;
 pub mod time;
 pub mod transcript;
+
+pub mod shell;
+pub mod shell_scan;
