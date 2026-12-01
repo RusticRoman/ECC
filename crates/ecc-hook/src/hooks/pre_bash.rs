@@ -1,8 +1,6 @@
 use std::panic::{self, AssertUnwindSafe};
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use regex::Regex;
 use serde_json::Value;
@@ -11,39 +9,8 @@ use crate::common::js::{Json, JS_SPACE_CLASS};
 use crate::dispatch::panic_message;
 use crate::flags::{is_hook_enabled, js_truthy};
 use crate::hooks::{block_no_verify, dev_command, pre_bash_commit_quality};
-use crate::node_fallback::run_command;
-use crate::output::{
-    build_pretooluse_additional_context, normalize_additional_context, write_stderr,
-};
+use crate::output::{build_pretooluse_additional_context, normalize_additional_context};
 use crate::{Env, HookCtx, HookResult};
-
-const GATEGUARD_TIMEOUT: Duration = Duration::from_secs(30);
-const GATEGUARD_BRIDGE: &str = r#"const raw = require('fs').readFileSync(0, 'utf8');
-const { run } = require(process.argv[1]);
-const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-let envelope;
-try {
-  const r = run(raw);
-  if (typeof r === 'string' || Buffer.isBuffer(r)) {
-    envelope = { kind: 'string', value: String(r) };
-  } else if (r && typeof r === 'object') {
-    envelope = {
-      kind: 'object',
-      hasStdout: has(r, 'stdout'),
-      stdout: has(r, 'stdout') ? String(r.stdout ?? '') : null,
-      stderr: typeof r.stderr === 'string' ? r.stderr : null,
-      exitCode: Number.isInteger(r.exitCode) ? r.exitCode : null,
-      hasAdditionalContext: has(r, 'additionalContext'),
-      additionalContext: r.additionalContext === undefined ? null : r.additionalContext
-    };
-  } else {
-    envelope = { kind: 'none' };
-  }
-} catch (error) {
-  envelope = { kind: 'error', message: String(error && error.message) };
-}
-process.stdout.write('\n' + JSON.stringify(envelope) + '\n');
-"#;
 
 type SubHook = fn(&str, &HookCtx) -> Step;
 
@@ -345,50 +312,5 @@ pub fn git_push_reminder(raw: &str) -> HookResult {
 }
 
 fn gateguard_fact_force(raw: &str, ctx: &HookCtx) -> Step {
-    let script = Path::new(&ctx.plugin_root).join("scripts/hooks/gateguard-fact-force.js");
-    let mut cmd = Command::new("node");
-    cmd.arg("-e")
-        .arg(GATEGUARD_BRIDGE)
-        .arg(&script)
-        .env_clear()
-        .envs(ctx.env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let outcome = run_command(cmd, "node", raw.as_bytes(), Some(GATEGUARD_TIMEOUT));
-    write_stderr(&String::from_utf8_lossy(&outcome.stderr));
-    let stdout = String::from_utf8_lossy(&outcome.stdout);
-    let envelope = stdout
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .and_then(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|_| outcome.status == Some(0));
-    let Some(envelope) = envelope else {
-        let reason = outcome
-            .failure_reason("terminated by signal ")
-            .unwrap_or_else(|| format!("node exited with status {}", outcome.status.unwrap_or(-1)));
-        return Step {
-            error: Some(format!("GateGuard bridge failed: {reason}")),
-            ..Step::default()
-        };
-    };
-    let text = |key: &str| envelope[key].as_str().map(str::to_string);
-    match envelope["kind"].as_str() {
-        Some("string") => Step::from(HookResult::Text(text("value").unwrap_or_default())),
-        Some("object") => Step {
-            has_stdout: envelope["hasStdout"] == true,
-            stdout: text("stdout").unwrap_or_default(),
-            stderr: text("stderr").unwrap_or_default(),
-            exit_code: envelope["exitCode"].as_i64().map(|c| c as i32),
-            has_additional_context: envelope["hasAdditionalContext"] == true,
-            additional_context: Some(envelope["additionalContext"].clone()),
-            ..Step::default()
-        },
-        Some("error") => Step {
-            error: Some(text("message").unwrap_or_default()),
-            ..Step::default()
-        },
-        _ => Step::default(),
-    }
+    Step::from(crate::hooks::gateguard_fact_force::run_raw(raw, ctx))
 }

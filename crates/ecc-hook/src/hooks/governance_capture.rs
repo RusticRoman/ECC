@@ -1,7 +1,4 @@
-use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use regex::Regex;
 
@@ -9,12 +6,10 @@ use crate::common::js::{
     js_number, js_trim, random_hex, sha256_hex, utf16_prefix, Json, JS_SPACE_CLASS,
 };
 use crate::common::time::now_ms;
-use crate::node_fallback::run_command;
+use crate::gateguard::powershell_destructive::is_elevated_powershell_command;
+use crate::hooks::gateguard_fact_force::destructive::classify_destructive_command;
 use crate::output::write_stderr;
-use crate::{HookCtx, HookResult};
-
-const BRIDGE_TIMEOUT: Duration = Duration::from_secs(10);
-const POWERSHELL_BRIDGE: &str = "const path=require('path');const root=process.argv[1];let d='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>{d+=c;});process.stdin.on('end',()=>{const c=JSON.parse(d).command;const g=require(path.join(root,'scripts','hooks','gateguard-fact-force.js'));const p=require(path.join(root,'scripts','lib','powershell-destructive-command.js'));process.stdout.write(JSON.stringify({patterns:g.classifyDestructiveCommand('PowerShell',c),elevated:p.isElevatedPowerShellCommand(c)}));});";
+use crate::{Env, HookCtx, HookResult};
 
 const JS_DOT: &str = r"[^\n\r\x{2028}\x{2029}]";
 
@@ -193,31 +188,20 @@ pub struct PowerShellVerdict {
     pub elevated: bool,
 }
 
-pub fn classify_powershell(command: &Json, plugin_root: &Path) -> PowerShellVerdict {
-    let mut cmd = Command::new("node");
-    cmd.arg("-e")
-        .arg(POWERSHELL_BRIDGE)
-        .arg(plugin_root)
-        .current_dir(plugin_root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let stdin = obj(vec![("command", command.clone())]).stringify();
-    let outcome = run_command(cmd, "node", stdin.as_bytes(), Some(BRIDGE_TIMEOUT));
-    let parsed = if outcome.status == Some(0) {
-        Json::parse(&String::from_utf8_lossy(&outcome.stdout))
-    } else {
-        None
+pub fn classify_powershell(command: &Json, env: &Env) -> PowerShellVerdict {
+    let Some(command) = command.as_str() else {
+        return PowerShellVerdict {
+            patterns: Vec::new(),
+            elevated: false,
+        };
     };
-    let patterns = match parsed.as_ref().and_then(|p| p.get("patterns")) {
-        Some(Json::Arr(items)) => items.clone(),
-        _ => Vec::new(),
-    };
-    let elevated = parsed
-        .as_ref()
-        .and_then(|p| p.get("elevated"))
-        .is_some_and(|v| *v == Json::Bool(true));
-    PowerShellVerdict { patterns, elevated }
+    PowerShellVerdict {
+        patterns: classify_destructive_command("PowerShell", command, env)
+            .into_iter()
+            .map(Json::Str)
+            .collect(),
+        elevated: is_elevated_powershell_command(command),
+    }
 }
 
 fn command_payload(
@@ -236,7 +220,7 @@ fn command_payload(
     ]
 }
 
-pub fn analyze(input: &Json, session_id: &Json, phase: &str, plugin_root: &Path) -> Vec<Json> {
+pub fn analyze(input: &Json, session_id: &Json, phase: &str, env: &Env) -> Vec<Json> {
     let mut events = Vec::new();
     let raw_tool_name = input
         .get("tool_name")
@@ -294,7 +278,7 @@ pub fn analyze(input: &Json, session_id: &Json, phase: &str, plugin_root: &Path)
         .cloned()
         .unwrap_or(Json::Str(String::new()));
     let verdict = match shell {
-        Some(true) => Some(classify_powershell(&command, plugin_root)),
+        Some(true) => Some(classify_powershell(&command, env)),
         _ => None,
     };
 
@@ -396,7 +380,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
     }
 
     if let Some(input) = Json::parse(ctx.raw).filter(|i| *i != Json::Null) {
-        for event in analyze(&input, &session_id, phase, &ctx.plugin_root) {
+        for event in analyze(&input, &session_id, phase, ctx.env) {
             emit(&event);
         }
     }

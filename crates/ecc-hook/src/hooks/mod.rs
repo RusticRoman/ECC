@@ -37,3 +37,5 @@ pub mod ecc_metrics_bridge;
 pub mod pre_bash;
 pub mod pre_bash_commit_quality;
 pub mod session_activity_tracker;
+
+pub mod gateguard_fact_force;
