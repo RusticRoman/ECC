@@ -325,7 +325,7 @@ fn write_file_atomic(
     let temp = parent.join(format!(
         ".{base}.{}.{}.tmp",
         std::process::id(),
-        random_hex(16)
+        random_hex(8)
     ));
     fs::create_dir_all(&parent).map_err(|e| JsError::io(&e, "mkdir", &parent))?;
     let mut file = OpenOptions::new()

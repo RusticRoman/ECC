@@ -307,22 +307,6 @@ pub fn string_to_number(s: &str) -> f64 {
     }
 }
 
-pub fn random_hex(len: usize) -> String {
-    let mut bytes = vec![0u8; len.div_ceil(2)];
-    let filled = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| io::Read::read_exact(&mut f, &mut bytes))
-        .is_ok();
-    if !filled {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        return sha256_hex(&format!("{}:{nanos}", std::process::id()))[..len].to_string();
-    }
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    hex[..len].to_string()
-}
-
 pub fn sha256_hex<T: AsRef<[u8]> + ?Sized>(input: &T) -> String {
     Sha256::digest(input)
         .iter()
@@ -405,6 +389,28 @@ pub fn utf16_len(text: &str) -> usize {
 pub fn utf16_prefix(text: &str, units: usize) -> String {
     let encoded: Vec<u16> = text.encode_utf16().take(units).collect();
     String::from_utf16_lossy(&encoded)
+}
+
+pub const JS_SPACE_CLASS: &str = r"[\t\n\x0B\x0C\r \xA0\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+
+pub fn random_hex(len: usize) -> String {
+    let mut bytes = vec![0u8; len];
+    let filled = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| io::Read::read_exact(&mut f, &mut bytes))
+        .is_ok();
+    if !filled {
+        let seed = format!("{}:{}", std::process::id(), crate::common::time::now_ms());
+        return sha256_hex(seed.as_bytes())[..len * 2].to_string();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn js_round(n: f64) -> f64 {
+    (n + 0.5).floor()
+}
+
+pub fn is_safe_integer(n: f64) -> bool {
+    n.is_finite() && n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0
 }
 
 pub fn utf16_suffix(text: &str, units: usize) -> String {

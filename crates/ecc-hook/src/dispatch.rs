@@ -238,7 +238,7 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, env: Env) -> i32 {
     code
 }
 
-fn showing_recovery_hints(env: &Env) -> bool {
+pub fn showing_recovery_hints(env: &Env) -> bool {
     matches!(
         env.get("ECC_SHOW_RECOVERY_HINTS")
             .map(|v| v.trim().to_lowercase())

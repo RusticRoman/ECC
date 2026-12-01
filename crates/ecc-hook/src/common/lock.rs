@@ -30,7 +30,7 @@ fn identity(meta: &fs::Metadata) -> (u64, u64) {
 fn create(lock_path: &Path, label: &str) -> io::Result<SettingsLock> {
     let temp = with_suffix(
         lock_path,
-        &format!(".create-{}-{}", std::process::id(), random_hex(16)),
+        &format!(".create-{}-{}", std::process::id(), random_hex(8)),
     );
     let result = (|| {
         let mut file = OpenOptions::new()
@@ -42,7 +42,7 @@ fn create(lock_path: &Path, label: &str) -> io::Result<SettingsLock> {
             "{{\"pid\":{},\"startedAt\":\"{}\",\"token\":\"{}\"}}\n",
             std::process::id(),
             iso_now(),
-            random_hex(32)
+            random_hex(16)
         );
         file.write_all(metadata.as_bytes())?;
         file.sync_all()?;
@@ -91,7 +91,7 @@ fn recover(lock_path: &Path, label: &str) -> io::Result<Option<SettingsLock>> {
     }
     let quarantine = with_suffix(
         lock_path,
-        &format!(".stale-{}-{}", std::process::id(), random_hex(16)),
+        &format!(".stale-{}-{}", std::process::id(), random_hex(8)),
     );
     let result = (|| {
         let (metadata, stats) = match inspect(lock_path) {
@@ -166,7 +166,7 @@ impl SettingsLock {
     pub fn release(self) -> Result<(), String> {
         let quarantine = with_suffix(
             &self.path,
-            &format!(".release-{}-{}", std::process::id(), random_hex(16)),
+            &format!(".release-{}-{}", std::process::id(), random_hex(8)),
         );
         fs::rename(&self.path, &quarantine).map_err(|e| e.to_string())?;
         let moved = fs::symlink_metadata(&quarantine).map_err(|e| e.to_string())?;
