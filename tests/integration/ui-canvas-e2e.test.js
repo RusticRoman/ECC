@@ -175,16 +175,6 @@ async function main() {
         });
         assert.strictEqual(shell.status, 0, shell.stderr);
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(recorded, 'utf8')), ['await', '--session-key', otherKey]);
-        const hook = require('../../scripts/hooks/plan-canvas-pending');
-        const reason = hook.buildReason([{ key: otherKey, file: other, mode: 'ui', messages: ['literal path'], sessionEnded: false }]);
-        const command = reason.split('\n').find(line => line.startsWith('    ecc-ui-canvas'));
-        assert.ok(command && !command.includes('sidebar'), 'Hook commands must not embed artifact paths');
-        const hookShell = spawnSync('sh', ['-c', command], {
-          cwd: tmp, encoding: 'utf8',
-          env: { ...process.env, PATH: binDir + path.delimiter + process.env.PATH, ECC_CANVAS_ARGV_RECORD: recorded },
-        });
-        assert.strictEqual(hookShell.status, 0, hookShell.stderr);
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(recorded, 'utf8')), ['await', '--session-key', otherKey, '--reply', '<what you did>']);
       }
       const resumed = cli(env, ['await', '--session-key', otherKey, '--reply', 'Literal filename accepted', '--timeout-ms', '200']);
       assert.strictEqual(resumed.parsed.status, 'feedback', resumed.stdout);

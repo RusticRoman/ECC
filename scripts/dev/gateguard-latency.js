@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 
-const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const REPO_ROOT = path.join(__dirname, '..', '..');
-const HOOK_FILE = path.join(REPO_ROOT, 'scripts', 'hooks', 'gateguard-fact-force.js');
-const DEFAULT_BASELINE = 'upstream/main';
+const { runHook, workingTreeHook } = require('./gateguard-eval');
 const DEFAULT_RUNS = 30;
 const BOOTSTRAP_ROUNDS = 4000;
 
@@ -96,27 +93,24 @@ function buildFixture(workDir) {
 
 // --- measurement ---
 
-const SETUP_PROBE = 'const hook = require(process.argv[1]); for (const step of JSON.parse(process.argv[2])) hook.run(JSON.stringify(step));';
-const TIMED_PROBE = [
-  "const { performance } = require('perf_hooks');",
-  'const started = performance.now();',
-  'require(process.argv[1]).run(process.argv[2]);',
-  'process.stdout.write(String(performance.now() - started));'
-].join('\n');
-
-function sampleOnce(hookFile, payload, setup, root, workDir) {
+function sampleOnce(command, payload, setup, root, workDir) {
   const stateDir = fs.mkdtempSync(path.join(workDir, 'state-'));
   try {
     const env = { PATH: process.env.PATH || '', HOME: root, USERPROFILE: root, GATEGUARD_STATE_DIR: stateDir, CLAUDE_PROJECT_DIR: root };
     if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
-    if (setup.length > 0) execFileSync(process.execPath, ['-e', SETUP_PROBE, hookFile, JSON.stringify(setup)], { env, stdio: 'ignore' });
-    return Number(execFileSync(process.execPath, ['-e', TIMED_PROBE, hookFile, JSON.stringify(payload)], { env, encoding: 'utf8' }));
+    for (const step of setup) {
+      const prior = runHook(command, step, env);
+      if (prior.error) throw new Error(`setup step failed: ${prior.error}`);
+    }
+    const timed = runHook(command, payload, env);
+    if (timed.error) throw new Error(`timed step failed: ${timed.error}`);
+    return timed.latencyMs;
   } finally {
     fs.rmSync(stateDir, { recursive: true, force: true });
   }
 }
 
-/** Fresh-process require()+run() samples per call type and hook, interleaved in a shuffled order each round. */
+/** Fresh-process hook samples per call type and hook, interleaved in a shuffled order each round. */
 function measure(hooks, { runs = DEFAULT_RUNS, seed = 7, onRound = () => {} } = {}) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-latency-'));
   try {
@@ -130,7 +124,7 @@ function measure(hooks, { runs = DEFAULT_RUNS, seed = 7, onRound = () => {} } = 
           const j = random(i + 1);
           [order[i], order[j]] = [order[j], order[i]];
         }
-        for (const hook of order) samples[name][hook.label].push(sampleOnce(hook.file, payload, setup, root, workDir));
+        for (const hook of order) samples[name][hook.label].push(sampleOnce(hook.command, payload, setup, root, workDir));
       }
       onRound(round + 1);
     }
@@ -157,7 +151,7 @@ function summarize(samples, labels) {
 function renderMarkdown(rows, labels, runs) {
   const fmt = value => value.toFixed(1);
   const lines = [
-    `${runs} fresh processes per call type and hook, interleaved; require() + run() in ms; 95% bootstrap intervals of the working tree minus the baseline.`,
+    `${runs} fresh processes per call type and hook, interleaved; hook process wall time in ms; 95% bootstrap intervals of the working tree minus the baseline.`,
     '',
     `| Call | ${labels.map(label => `${label} p50 / p90`).join(' | ')} |`,
     `| --- | ${labels.map(() => '---:').join(' | ')} |`,
@@ -178,12 +172,14 @@ function renderMarkdown(rows, labels, runs) {
 // --- CLI ---
 
 const USAGE = [
-  'Usage: node scripts/dev/gateguard-latency.js [--baseline <ref>]... [--runs <n>] [--json]',
+  'Usage: node scripts/dev/gateguard-latency.js [--baseline <ecc-hook>]... [--runs <n>] [--json]',
   '',
-  '  --baseline <ref>  git ref whose hook is compared with the working tree (repeatable;',
-  `                    default ${DEFAULT_BASELINE})`,
+  '  --baseline <bin>  another ecc-hook executable compared with the working tree (repeatable;',
+  '                    for example one built from an older commit)',
   `  --runs <n>        fresh processes per call type and hook (default ${DEFAULT_RUNS})`,
-  '  --json            print samples and summary as JSON'
+  '  --json            print samples and summary as JSON',
+  '',
+  'Needs the release binary: cargo build --release -p ecc-hook'
 ].join('\n');
 
 function parseArgs(argv) {
@@ -196,7 +192,6 @@ function parseArgs(argv) {
     else if (arg === '--runs' && i + 1 < argv.length && /^[1-9]\d*$/.test(argv[i + 1])) options.runs = Number(argv[++i]);
     else throw new Error(`unknown or incomplete argument: ${arg}\n\n${USAGE}`);
   }
-  if (options.baselines.length === 0) options.baselines.push(DEFAULT_BASELINE);
   return options;
 }
 
@@ -206,20 +201,16 @@ function main() {
     process.stdout.write(`${USAGE}\n`);
     return;
   }
-  const { materializeHook } = require('./gateguard-eval');
-  const materialized = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-latency-hooks-'));
-  try {
-    const hooks = [{ label: 'working tree', file: HOOK_FILE }].concat(
-      options.baselines.map((ref, index) => ({ label: ref, file: materializeHook(ref, path.join(materialized, String(index))) }))
-    );
-    const samples = measure(hooks, { runs: options.runs, onRound: round => process.stderr.write(`\rround ${round}/${options.runs}`) });
-    process.stderr.write('\n');
-    const labels = hooks.map(hook => hook.label);
-    const rows = summarize(samples, labels);
-    process.stdout.write(options.format === 'json' ? `${JSON.stringify({ runs: options.runs, samples, rows }, null, 2)}\n` : `${renderMarkdown(rows, labels, options.runs)}\n`);
-  } finally {
-    fs.rmSync(materialized, { recursive: true, force: true });
-  }
+  const hooks = [{ label: 'working tree', command: workingTreeHook() }].concat(options.baselines.map(binary => {
+    const resolved = path.resolve(binary);
+    if (!fs.existsSync(resolved)) throw new Error(`baseline ecc-hook not found: ${resolved}`);
+    return { label: binary, command: [resolved] };
+  }));
+  const samples = measure(hooks, { runs: options.runs, onRound: round => process.stderr.write(`\rround ${round}/${options.runs}`) });
+  process.stderr.write('\n');
+  const labels = hooks.map(hook => hook.label);
+  const rows = summarize(samples, labels);
+  process.stdout.write(options.format === 'json' ? `${JSON.stringify({ runs: options.runs, samples, rows }, null, 2)}\n` : `${renderMarkdown(rows, labels, options.runs)}\n`);
 }
 
 if (require.main === module) {

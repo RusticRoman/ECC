@@ -1,0 +1,29 @@
+event	matcher	id
+PreToolUse	Bash	pre:bash:dispatcher
+PreToolUse	PowerShell	pre:powershell:gateguard-fact-force
+PreToolUse	Write	pre:write:doc-file-warning
+PreToolUse	Edit|Write	pre:edit-write:suggest-compact
+PreToolUse	.*	pre:observe:continuous-learning
+PreToolUse	Bash|PowerShell|Write|Edit|MultiEdit	pre:governance-capture
+PreToolUse	Write|Edit|MultiEdit	pre:config-protection
+PreToolUse	^mcp__	pre:mcp-health-check
+PreToolUse	Edit|Write|MultiEdit|NotebookEdit	pre:edit-write:gateguard-fact-force
+PreToolUse	.*	pre:hookify-runtime
+UserPromptSubmit		prompt:hookify-runtime
+UserPromptSubmit		user-prompt:context-gate
+PreCompact	.*	pre:compact
+SessionStart	.*	session:start
+SessionStart	.*	session-start:plan-canvas-sessions
+PostToolUse	.*	post:dispatcher:sync
+PostToolUse	.*	post:dispatcher:async
+PostToolUseFailure	^mcp__	post:mcp-health-check
+PostToolUseFailure	Skill	post:skill:track
+Stop	.*	stop:hookify-runtime
+Stop	.*	stop:plan-canvas-pending
+Stop	.*	stop:format-typecheck
+Stop	.*	stop:check-console-log
+Stop	.*	stop:session-end
+Stop	.*	stop:evaluate-session
+Stop	.*	stop:cost-tracker
+Stop	.*	stop:desktop-notify
+SessionEnd	.*	session:end:marker

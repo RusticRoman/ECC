@@ -108,7 +108,7 @@ LLM 的自我评估不起作用。问"你是否违反了任何策略？"答案�
 
 ### 选项 A：使用 ECC 钩子（零安装）
 
-`scripts/hooks/gateguard-fact-force.js` 处的钩子已包含在此插件中。通过 hooks.json 启用它。
+该钩子作为原生 `bin/ecc-hook` 的 ID `pre:edit-write:gateguard-fact-force`、`pre:bash:dispatcher`（Bash）和 `pre:powershell:gateguard-fact-force` 随此插件提供。通过 hooks.json 启用它。
 
 如果 GateGuard 阻止了设置或修复工作，请使用
 `ECC_GATEGUARD=off` 启动会话。如需钩子级别的控制，请继续使用

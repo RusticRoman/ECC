@@ -174,11 +174,11 @@ test('canonical minimal-profile Bash guards stay active and explicit opt-outs st
 test('canonical child errors, signals, unknown verdicts and timeout fail closed', () => workspace(temporary => {
   const directory = path.join(temporary, 'scripts');
   fs.mkdirSync(path.join(directory, 'antigravity'), { recursive: true });
-  fs.mkdirSync(path.join(directory, 'hooks')); fs.mkdirSync(path.join(directory, 'lib'));
+  fs.mkdirSync(path.join(directory, 'tools')); fs.mkdirSync(path.join(directory, 'lib'));
   fs.copyFileSync(bridge, path.join(directory, 'antigravity/hook-bridge.js'));
-  fs.copyFileSync(path.join(root, 'scripts/hooks/hook-input.js'), path.join(directory, 'hooks/hook-input.js'));
+  fs.copyFileSync(path.join(root, 'scripts/lib/hook-input.js'), path.join(directory, 'lib/hook-input.js'));
   fs.writeFileSync(path.join(directory, 'lib/hook-flags.js'), 'module.exports={areHooksEnabled:()=>true,isDryRun:()=>false,getDisabledHookIds:()=>new Set()};');
-  const canonical = path.join(directory, 'hooks/antigravity-hook-bridge.js');
+  const canonical = path.join(directory, 'tools/antigravity-hook-bridge.js');
   const payload = JSON.stringify({ toolCall: { name: 'edit_file', args: { Path: 'app.js' } } });
   fs.writeFileSync(canonical, 'console.log(JSON.stringify({decision:"allow"}))');
   assert.equal(result(process.execPath, [path.join(directory, 'antigravity/hook-bridge.js'), '--hook', 'config-protection'], payload, temporary).decision, 'allow');

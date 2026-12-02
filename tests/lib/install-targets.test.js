@@ -551,7 +551,7 @@ function runTests() {
       modules: [
         {
           id: 'hooks-runtime',
-          paths: ['hooks', 'scripts/hooks', 'scripts/lib'],
+          paths: ['hooks', 'scripts/tools', 'scripts/lib'],
         },
         {
           id: 'platform-configs',

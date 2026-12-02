@@ -151,7 +151,7 @@ function addCursorAgentDataScaffoldOperations(operations, options) {
     destinationPath: path.join(options.targetRoot, 'hooks.json')
   });
 
-  const cursorSessionHookDeps = [path.join('scripts', 'hooks', 'cursor-session-env.js'), path.join('scripts', 'lib', 'agent-data-home.js'), path.join('scripts', 'lib', 'utils.js')];
+  const cursorSessionHookDeps = [path.join('scripts', 'tools', 'cursor-session-env.js'), path.join('scripts', 'lib', 'agent-data-home.js'), path.join('scripts', 'lib', 'utils.js')];
 
   for (const sourceRelativePath of cursorSessionHookDeps) {
     addFileCopyOperation(operations, {

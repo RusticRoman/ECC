@@ -5,13 +5,13 @@ description: Run the ECC formatter quality gate for a single file and report rem
 # Quality Gate Command
 
 Operator entry point for the formatter quality gate that normally runs as the
-`post:quality-gate` PostToolUse hook (`scripts/hooks/quality-gate.js`).
+`post:quality-gate` PostToolUse hook, a native sub-hook of `bin/ecc-hook post:dispatcher:async`.
 
 ## How it actually works
 
 The gate is a single-file formatter check driven by hook input, not CLI flags:
 
-- The script reads the target from the hook's stdin JSON
+- The hook reads the target from the hook's stdin JSON
   (`tool_input.file_path`); it does not take a path argument.
 - Behavior toggles are environment variables:
   - `ECC_QUALITY_GATE_FIX=true` - apply formatting fixes instead of check-only
@@ -28,11 +28,12 @@ The gate is a single-file formatter check driven by hook input, not CLI flags:
 ## Usage
 
 To run the gate manually against one file, pipe hook-style JSON into the
-script (set the env toggles first if you want fix or strict behavior):
+async PostToolUse dispatcher (set the env toggles first if you want fix or
+strict behavior). The dispatcher also runs its other async Edit sub-hooks:
 
 ```bash
-echo '{"tool_input":{"file_path":"src/example.ts"}}' \
-  | ECC_QUALITY_GATE_FIX=true node scripts/hooks/quality-gate.js
+echo '{"tool_name":"Edit","tool_input":{"file_path":"src/example.ts"}}' \
+  | ECC_QUALITY_GATE_FIX=true sh bin/ecc-hook post:dispatcher:async
 ```
 
 Then report formatter findings and concrete remediation steps.

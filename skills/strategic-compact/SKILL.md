@@ -31,7 +31,7 @@ Strategic compaction at logical boundaries:
 
 ## How It Works
 
-The `suggest-compact.js` script runs on PreToolUse (Edit/Write) and combines two signals:
+The `pre:edit-write:suggest-compact` hook (native, run by `bin/ecc-hook`) runs on PreToolUse (Edit/Write) and combines two signals:
 
 1. **Context size (primary)** — Reads the latest `usage` record from the session transcript (`transcript_path` in the hook payload) and sums `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` (the true context size of the turn). Suggests `/compact` at a window-scaled threshold — 160k tokens on a 200k window, 250k on a 1M window (detected from a `[1m]` model marker, or inferred when observed tokens already exceed 200k) — and re-reminds after every additional 60k tokens of context growth. A valid native compaction budget can lower the default reminder threshold to 80% of that budget; model-capacity percentages still use the resolved model window
 2. **Tool-call count (secondary)** — Counts tool invocations in session; suggests at a configurable threshold (default: 50 calls), then every 25 calls after
@@ -40,7 +40,7 @@ Tool count alone is a weak proxy for window pressure: a few large file reads or 
 
 ## Hook Setup
 
-**Installed as a plugin?** No setup is needed. The plugin's `hooks/hooks.json` already registers `suggest-compact.js` (hook id `pre:edit-write:suggest-compact`, active in the `standard` and `strict` hook profiles). Do not copy the block below into `~/.claude/settings.json` — `~/.claude/scripts/` does not exist on plugin installs, and duplicating a plugin hook causes double execution.
+**Installed as a plugin?** No setup is needed. The plugin's `hooks/hooks.json` already registers the native `ecc-hook` id (hook id `pre:edit-write:suggest-compact`, active in the `standard` and `strict` hook profiles). Do not copy the block below into `~/.claude/settings.json` - `~/.claude/scripts/` does not exist on plugin installs, and duplicating a plugin hook causes double execution.
 
 **If installed manually** (`./install.sh`), add to your `~/.claude/settings.json`:
 
@@ -50,11 +50,11 @@ Tool count alone is a weak proxy for window pressure: a few large file reads or 
     "PreToolUse": [
       {
         "matcher": "Edit",
-        "hooks": [{ "type": "command", "command": "node ~/.claude/scripts/hooks/suggest-compact.js" }]
+        "hooks": [{ "type": "command", "command": "sh ~/.claude/bin/ecc-hook pre:edit-write:suggest-compact" }]
       },
       {
         "matcher": "Write",
-        "hooks": [{ "type": "command", "command": "node ~/.claude/scripts/hooks/suggest-compact.js" }]
+        "hooks": [{ "type": "command", "command": "sh ~/.claude/bin/ecc-hook pre:edit-write:suggest-compact" }]
       }
     ]
   }

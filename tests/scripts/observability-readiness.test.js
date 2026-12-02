@@ -58,7 +58,7 @@ function seedMinimalRepo(rootDir, overrides = {}) {
     'scripts/lib/session-adapters/registry.js': 'module.exports = {};',
     'scripts/harness-audit.js': 'Deterministic harness audit --format overall_score',
     'scripts/work-items.js': 'sync-github github-pr github-issue sourceClosedAt ecc-work-items-sync-github',
-    'scripts/hooks/session-activity-tracker.js': 'tool-usage.jsonl session_id tool_name',
+    'crates/ecc-hook/src/hooks/session_activity_tracker.rs': 'tool-usage.jsonl session_id tool_name',
     'ecc2/src/observability/mod.rs': 'ToolCallEvent RiskAssessment ToolLogger',
     'ecc2/src/session/store.rs': 'insert_tool_log query_tool_logs',
     'ecc2/src/session/manager.rs': 'sync_tool_activity_metrics tool-usage.jsonl',

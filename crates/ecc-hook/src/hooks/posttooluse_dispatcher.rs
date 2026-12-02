@@ -1,0 +1,467 @@
+use std::panic::{self, AssertUnwindSafe};
+
+use super::{
+    ecc_context_monitor, ecc_metrics_bridge, governance_capture, hookify, observe_runner,
+    post_bash, post_edit, quality_gate, session_activity_tracker, skill_run_tracker,
+};
+use crate::common::js::Json;
+use crate::dispatch::panic_message;
+use crate::flags;
+use crate::input::HookContext;
+use crate::{HookCtx, HookResult};
+
+const STD: &str = "standard,strict";
+const ALL: &str = "minimal,standard,strict";
+
+#[derive(Clone, Copy)]
+pub enum Runner {
+    Native(fn(&HookCtx) -> HookResult),
+}
+
+#[derive(Clone, Copy)]
+pub struct SubHook {
+    pub id: &'static str,
+    pub matcher: &'static str,
+    pub profiles: &'static str,
+    pub runner: Runner,
+}
+
+const fn sub(
+    id: &'static str,
+    matcher: &'static str,
+    profiles: &'static str,
+    runner: Runner,
+) -> SubHook {
+    SubHook {
+        id,
+        matcher,
+        profiles,
+        runner,
+    }
+}
+
+pub const SYNC_HOOKS: [SubHook; 8] = [
+    sub(
+        "post:hookify-runtime",
+        "*",
+        ALL,
+        Runner::Native(hookify_post),
+    ),
+    sub(
+        "post:edit:design-quality-check",
+        "Edit|Write|MultiEdit",
+        STD,
+        Runner::Native(post_edit::design_quality_check),
+    ),
+    sub(
+        "post:edit:accumulator",
+        "Edit|Write|MultiEdit",
+        STD,
+        Runner::Native(post_edit::accumulator),
+    ),
+    sub(
+        "post:edit:console-warn",
+        "Edit",
+        STD,
+        Runner::Native(post_edit::console_warn),
+    ),
+    sub(
+        "post:governance-capture",
+        "Bash|PowerShell|Write|Edit|MultiEdit",
+        STD,
+        Runner::Native(governance_capture::run),
+    ),
+    sub(
+        "post:session-activity-tracker",
+        "*",
+        STD,
+        Runner::Native(session_activity_tracker::run),
+    ),
+    sub(
+        "post:ecc-metrics-bridge",
+        "*",
+        ALL,
+        Runner::Native(ecc_metrics_bridge::run),
+    ),
+    sub(
+        "post:ecc-context-monitor",
+        "*",
+        STD,
+        Runner::Native(ecc_context_monitor::run),
+    ),
+];
+
+pub const ASYNC_HOOKS: [SubHook; 4] = [
+    sub(
+        "post:bash:dispatcher",
+        "Bash",
+        ALL,
+        Runner::Native(post_bash::run),
+    ),
+    sub(
+        "post:quality-gate",
+        "Edit|Write|MultiEdit",
+        STD,
+        Runner::Native(quality_gate::run),
+    ),
+    sub(
+        "post:observe:continuous-learning",
+        "*",
+        STD,
+        Runner::Native(observe_runner::run),
+    ),
+    sub(
+        "post:skill:track",
+        "Skill",
+        STD,
+        Runner::Native(skill_run_tracker::run),
+    ),
+];
+
+fn hookify_post(ctx: &HookCtx) -> HookResult {
+    let context = HookContext {
+        hook_event_name: "PostToolUse".to_string(),
+        tool_name: if ctx.truncated && !ctx.context.tool_name.is_empty() {
+            ctx.context.tool_name.clone()
+        } else {
+            extract_tool_name(ctx.raw)
+        },
+        stop_hook_active: None,
+    };
+    hookify::run(&HookCtx {
+        context: &context,
+        plugin_root: ctx.plugin_root.clone(),
+        ..*ctx
+    })
+}
+
+pub struct Normalized {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+}
+
+pub struct Outcome {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+}
+
+pub fn matches_tool(matcher: &str, tool_name: &str) -> bool {
+    let tool = tool_name.to_lowercase();
+    matcher == "*"
+        || matcher
+            .split('|')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .any(|v| v.to_lowercase() == tool)
+}
+
+fn extract_tool_name(raw: &str) -> String {
+    Json::parse(raw)
+        .and_then(|p| {
+            p.get("tool_name")
+                .filter(|v| v.truthy())
+                .map(Json::to_js_string)
+        })
+        .unwrap_or_default()
+}
+
+fn dry_run_preview(hook: &SubHook, raw: &str) -> String {
+    let target = Json::parse(raw)
+        .and_then(|p| p.get("tool_input").filter(|v| v.truthy()).cloned())
+        .and_then(|input| {
+            ["file_path", "path", "command"]
+                .iter()
+                .find_map(|k| input.get(k).filter(|v| v.truthy()).map(Json::to_js_string))
+        })
+        .unwrap_or_default();
+    let suffix = if target.is_empty() {
+        String::new()
+    } else {
+        format!(" target={target}")
+    };
+    format!(
+        "[DryRun] Hook \"{0}\" would execute: {0} (enabled=true, profiles={1}){suffix}\n",
+        hook.id, hook.profiles
+    )
+}
+
+fn envelope(context: &str) -> String {
+    Json::Obj(vec![(
+        "hookSpecificOutput".to_string(),
+        Json::Obj(vec![
+            (
+                "hookEventName".to_string(),
+                Json::Str("PostToolUse".to_string()),
+            ),
+            (
+                "additionalContext".to_string(),
+                Json::Str(context.to_string()),
+            ),
+        ]),
+    )])
+    .stringify()
+}
+
+pub fn normalize(raw: &str, result: HookResult) -> Normalized {
+    let (stdout, stderr, exit_code) = match result {
+        HookResult::Empty => (String::new(), String::new(), 0),
+        HookResult::Text(text) => (text, String::new(), 0),
+        HookResult::Object {
+            stdout,
+            stderr,
+            exit_code,
+            additional_context,
+        } => {
+            let stdout = match (stdout, additional_context) {
+                (Some(stdout), _) => stdout,
+                (None, Some(context)) => envelope(&flags::js_string(&context).unwrap_or_default()),
+                (None, None) => String::new(),
+            };
+            (stdout, stderr.unwrap_or_default(), exit_code.unwrap_or(0))
+        }
+    };
+    Normalized {
+        stdout: if stdout == raw { String::new() } else { stdout },
+        stderr,
+        exit_code,
+    }
+}
+
+pub fn append_line(current: &mut String, next: &str) {
+    if next.is_empty() {
+        return;
+    }
+    current.push_str(next);
+    if !next.ends_with('\n') {
+        current.push('\n');
+    }
+}
+
+struct Structured {
+    blocked: bool,
+    reason: String,
+    context: String,
+}
+
+fn parse_structured(stdout: &str) -> Option<Structured> {
+    let parsed = Json::parse(stdout)?;
+    let output = parsed.get("hookSpecificOutput");
+    let post_context = || {
+        output
+            .filter(|o| o.get("hookEventName").and_then(Json::as_str) == Some("PostToolUse"))
+            .and_then(|o| o.get("additionalContext"))
+            .and_then(Json::as_str)
+            .map(str::to_string)
+    };
+    if parsed.get("decision").and_then(Json::as_str) == Some("block") {
+        if let Some(reason) = parsed.get("reason").and_then(Json::as_str) {
+            return Some(Structured {
+                blocked: true,
+                reason: reason.to_string(),
+                context: post_context().unwrap_or_default(),
+            });
+        }
+    }
+    post_context().map(|context| Structured {
+        blocked: false,
+        reason: String::new(),
+        context,
+    })
+}
+
+fn contexts_output(contexts: &[&str]) -> Option<(String, Json)> {
+    if contexts.is_empty() {
+        return None;
+    }
+    Some((
+        "hookSpecificOutput".to_string(),
+        Json::Obj(vec![
+            (
+                "hookEventName".to_string(),
+                Json::Str("PostToolUse".to_string()),
+            ),
+            (
+                "additionalContext".to_string(),
+                Json::Str(contexts.join("\n")),
+            ),
+        ]),
+    ))
+}
+
+pub fn merge_hook_stdout(outputs: &[(&str, String)]) -> (String, String) {
+    match outputs {
+        [] => return (String::new(), String::new()),
+        [(_, only)] => return (only.clone(), String::new()),
+        _ => {}
+    }
+    let structured: Vec<Option<Structured>> =
+        outputs.iter().map(|(_, s)| parse_structured(s)).collect();
+    let contexts: Vec<&str> = structured
+        .iter()
+        .flatten()
+        .map(|s| s.context.as_str())
+        .filter(|c| !c.is_empty())
+        .collect();
+    if structured.iter().flatten().any(|s| s.blocked) {
+        let reason = structured
+            .iter()
+            .flatten()
+            .filter(|s| s.blocked)
+            .map(|s| s.reason.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let mut blocked = vec![
+            ("decision".to_string(), Json::Str("block".to_string())),
+            ("reason".to_string(), Json::Str(reason)),
+        ];
+        blocked.extend(contexts_output(&contexts));
+        let raw_ids: Vec<&str> = outputs
+            .iter()
+            .zip(&structured)
+            .filter(|(_, s)| s.is_none())
+            .map(|((id, _), _)| *id)
+            .collect();
+        let warning = if raw_ids.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "[Hook] raw stdout from {} dropped in favor of a blocking decision",
+                raw_ids.join(", ")
+            )
+        };
+        return (Json::Obj(blocked).stringify(), warning);
+    }
+    if structured.iter().all(Option::is_some) {
+        let merged: Vec<(String, Json)> = contexts_output(&contexts).into_iter().collect();
+        return (Json::Obj(merged).stringify(), String::new());
+    }
+    let (kept_id, kept) = outputs
+        .last()
+        .map(|(id, s)| (*id, s.clone()))
+        .unwrap_or_default();
+    let dropped: Vec<&str> = outputs[..outputs.len() - 1]
+        .iter()
+        .map(|(id, _)| *id)
+        .collect();
+    (
+        kept,
+        format!(
+            "[Hook] stdout from {} dropped in favor of {kept_id}; raw stdout cannot be merged",
+            dropped.join(", ")
+        ),
+    )
+}
+
+pub fn run_hooks(ctx: &HookCtx, hooks: &[SubHook], tool_name: &str) -> Outcome {
+    let env = ctx.env;
+    let selected: Vec<&SubHook> = hooks
+        .iter()
+        .filter(|h| {
+            matches_tool(h.matcher, tool_name)
+                && flags::is_hook_enabled(h.id, Some(h.profiles), env)
+        })
+        .collect();
+    let mut stderr = String::new();
+    if flags::is_dry_run(env) {
+        for hook in &selected {
+            stderr.push_str(&dry_run_preview(hook, ctx.raw));
+        }
+        return Outcome {
+            stdout: String::new(),
+            stderr,
+            exit_code: 0,
+        };
+    }
+    let mut outputs: Vec<(&str, String)> = Vec::new();
+    let mut exit_code = 0;
+    for hook in selected {
+        let result = match hook.runner {
+            Runner::Native(handler) => {
+                let sub_ctx = HookCtx {
+                    hook_id: hook.id,
+                    raw: ctx.raw,
+                    truncated: ctx.truncated,
+                    max_stdin: ctx.max_stdin,
+                    plugin_root: ctx.plugin_root.clone(),
+                    env,
+                    context: ctx.context,
+                };
+                panic::catch_unwind(AssertUnwindSafe(|| handler(&sub_ctx)))
+                    .map(|r| normalize(ctx.raw, r))
+                    .map_err(|p| panic_message(p.as_ref()))
+            }
+        };
+        match result {
+            Ok(result) => {
+                if !result.stdout.is_empty() {
+                    outputs.push((hook.id, result.stdout));
+                }
+                append_line(&mut stderr, &result.stderr);
+                if result.exit_code != 0 {
+                    if exit_code == 0 {
+                        exit_code = result.exit_code;
+                    }
+                    append_line(
+                        &mut stderr,
+                        &format!(
+                            "[Hook] {} exited with code {}; continuing",
+                            hook.id, result.exit_code
+                        ),
+                    );
+                }
+            }
+            Err(message) => append_line(
+                &mut stderr,
+                &format!("[Hook] {} failed: {message}", hook.id),
+            ),
+        }
+    }
+    let (stdout, warning) = merge_hook_stdout(&outputs);
+    append_line(&mut stderr, &warning);
+    let blocked = parse_structured(&stdout).is_some_and(|s| s.blocked);
+    Outcome {
+        stdout,
+        stderr,
+        exit_code: if blocked { 0 } else { exit_code },
+    }
+}
+
+pub fn run(ctx: &HookCtx) -> HookResult {
+    let mode = if ctx.hook_id.ends_with(":async") {
+        "async"
+    } else {
+        "sync"
+    };
+    let configured: &[SubHook] = if mode == "async" {
+        &ASYNC_HOOKS
+    } else {
+        &SYNC_HOOKS
+    };
+    let hooks = if flags::is_hook_enabled(ctx.hook_id, Some(ALL), ctx.env) {
+        configured
+    } else {
+        &[]
+    };
+    let tool_name = if ctx.truncated && !ctx.context.tool_name.is_empty() {
+        ctx.context.tool_name.clone()
+    } else {
+        extract_tool_name(ctx.raw)
+    };
+    let outcome = run_hooks(ctx, hooks, &tool_name);
+    let mut stderr = String::new();
+    if ctx.truncated {
+        stderr.push_str(&format!(
+            "[Hook] stdin exceeded {} bytes for PostToolUse {mode}; suppressing pass-through\n",
+            ctx.max_stdin
+        ));
+    }
+    stderr.push_str(&outcome.stderr);
+    HookResult::Object {
+        stdout: Some(outcome.stdout),
+        stderr: Some(stderr),
+        exit_code: Some(outcome.exit_code),
+        additional_context: None,
+    }
+}

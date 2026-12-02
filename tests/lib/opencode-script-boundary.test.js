@@ -128,7 +128,7 @@ test('rechecks newly introduced user JavaScript before boundary publication', f 
 
 test('refuses a concurrent edit to a just-installed script before boundary publication', f => {
   const plan = f.plan();
-  const sentinel = path.join(f.scripts, 'hooks/skill-run-tracker.js');
+  const sentinel = path.join(f.scripts, 'lib/utils.js');
   assert.throws(() => applyInstallPlan(plan, { beforeOperationWrite({ operation }) {
     if (operation.destinationPath === f.marker) f.write(sentinel, 'export const value = 49;\n');
   } }), /unowned or edited JavaScript/);

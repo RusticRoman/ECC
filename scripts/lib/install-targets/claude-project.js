@@ -118,7 +118,7 @@ module.exports = createInstallTargetAdapter({
       }
 
       return [
-        ...['hooks', 'lib'].map(directory => createRemappedOperation(
+        ...['tools', 'lib'].map(directory => createRemappedOperation(
           adapter,
           module.id,
           CLAUDE_PROJECT_COMMONJS_PACKAGE,

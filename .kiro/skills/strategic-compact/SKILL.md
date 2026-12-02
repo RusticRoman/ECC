@@ -30,7 +30,7 @@ Strategic compaction at logical boundaries:
 
 ## How It Works
 
-The `suggest-compact.js` script runs on PreToolUse (Edit/Write) and:
+The `pre:edit-write:suggest-compact` hook (native, run by `bin/ecc-hook`) runs on PreToolUse (Edit/Write) and:
 
 1. **Tracks tool calls** — Counts tool invocations in session
 2. **Threshold detection** — Suggests at configurable threshold (default: 50 calls)
@@ -38,7 +38,7 @@ The `suggest-compact.js` script runs on PreToolUse (Edit/Write) and:
 
 ## Hook Setup
 
-**Installed as a plugin?** No setup is needed. The plugin's `hooks/hooks.json` already registers `suggest-compact.js` (hook id `pre:edit-write:suggest-compact`, active in the `standard` and `strict` hook profiles). Do not copy the block below into `~/.claude/settings.json` — `~/.claude/scripts/` does not exist on plugin installs, and duplicating a plugin hook causes double execution.
+**Installed as a plugin?** No setup is needed. The plugin's `hooks/hooks.json` already registers the native `ecc-hook` id (hook id `pre:edit-write:suggest-compact`, active in the `standard` and `strict` hook profiles). Do not copy the block below into `~/.claude/settings.json` - `~/.claude/scripts/` does not exist on plugin installs, and duplicating a plugin hook causes double execution.
 
 **If installed manually** (`./install.sh`), add to your `~/.claude/settings.json`:
 
@@ -48,11 +48,11 @@ The `suggest-compact.js` script runs on PreToolUse (Edit/Write) and:
     "PreToolUse": [
       {
         "matcher": "Edit",
-        "hooks": [{ "type": "command", "command": "node ~/.claude/scripts/hooks/suggest-compact.js" }]
+        "hooks": [{ "type": "command", "command": "sh ~/.claude/bin/ecc-hook pre:edit-write:suggest-compact" }]
       },
       {
         "matcher": "Write",
-        "hooks": [{ "type": "command", "command": "node ~/.claude/scripts/hooks/suggest-compact.js" }]
+        "hooks": [{ "type": "command", "command": "sh ~/.claude/bin/ecc-hook pre:edit-write:suggest-compact" }]
       }
     ]
   }

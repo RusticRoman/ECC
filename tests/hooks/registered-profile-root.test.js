@@ -6,22 +6,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { LAUNCHER_COMMAND } = require('../helpers/ecc-hook-command');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const hooks = JSON.parse(fs.readFileSync(path.join(repoRoot, 'hooks/hooks.json'), 'utf8')).hooks;
 const bashCommand = hooks.PreToolUse.find(group => group.matcher === 'Bash').hooks[0].command;
 const stopCommand = hooks.Stop.flatMap(group => group.hooks)
-  .find(hook => hook.command.includes('stop:check-console-log')).command;
+  .find(hook => (hook.command.match(LAUNCHER_COMMAND) || [])[1] === 'stop:check-console-log').command;
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-registered-profile-'));
   const home = path.join(root, 'home');
   const selected = path.join(root, 'selected');
-  const decoy = path.join(home, '.claude', 'scripts', 'hooks');
+  const decoy = path.join(home, '.claude', 'bin');
   fs.mkdirSync(decoy, { recursive: true });
-  for (const file of ['plugin-hook-bootstrap.js', 'lifecycle-hook-bootstrap.js']) {
-    fs.writeFileSync(path.join(decoy, file), "process.stderr.write('DEFAULT_PROFILE_LOADED');process.exit(9);");
-  }
+  fs.writeFileSync(path.join(decoy, 'ecc-hook'), "#!/bin/sh\necho DEFAULT_PROFILE_LOADED >&2\nexit 9\n", { mode: 0o755 });
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: selected,
     CLAUDE_PLUGIN_ROOT: '', ECC_PLUGIN_ROOT: '', ECC_HOOK_PROFILE: 'standard',
@@ -31,13 +30,21 @@ function fixture() {
   return { root, home, selected, env };
 }
 
+function installLauncher(selected) {
+  fs.cpSync(path.join(repoRoot, 'bin'), path.join(selected, 'bin'), { recursive: true });
+}
+
 function installRuntime(selected) {
+  installLauncher(selected);
+  fs.mkdirSync(path.join(selected, 'target', 'release'), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, 'target', 'release', 'ecc-hook'), path.join(selected, 'target', 'release', 'ecc-hook'));
   fs.cpSync(path.join(repoRoot, 'scripts'), path.join(selected, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(selected, 'skills', 'continuous-learning-v2'), { recursive: true });
 }
 
 function run(command, item, overrides = {}) {
-  return spawnSync(command, {
+  const installed = overrides.CLAUDE_PLUGIN_ROOT ? command : command.replaceAll('${CLAUDE_PLUGIN_ROOT}', item.selected);
+  return spawnSync(installed, {
     shell: true, cwd: item.root, encoding: 'utf8', timeout: 10000,
     env: { ...item.env, ...overrides },
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'profile-root-test',
@@ -73,13 +80,14 @@ test('native plugin off option suppresses the actual selected-profile hook', () 
   }
 });
 
-test('missing selected runtime never borrows the default profile bootstrap', () => {
+test('missing selected binary never borrows the default profile launcher', () => {
   const item = fixture();
   try {
+    installLauncher(item.selected);
     const result = run(stopCommand, item);
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stderr, /DEFAULT_PROFILE_LOADED/);
-    assert.match(result.stderr, /bootstrap unavailable/);
+    assert.match(result.stderr, /native binary missing/);
   } finally {
     fs.rmSync(item.root, { recursive: true, force: true });
   }

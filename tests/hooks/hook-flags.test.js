@@ -8,7 +8,6 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 // Import the module
 const {
@@ -246,42 +245,6 @@ function runTests() {
       assert.strictEqual(parseBoolean(value, true), false);
     }
     assert.strictEqual(parseBoolean('invalid', false), false);
-  })) passed++; else failed++;
-
-  if (test('run-with-flags suppresses wrapper hooks when plugin hooks are off', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-hook-wrapper-'));
-    const markerPath = path.join(root, 'ran.txt');
-    const hookPath = path.join(root, 'marker.js');
-    const runner = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'run-with-flags.js');
-    const raw = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write' });
-    try {
-      fs.writeFileSync(
-        hookPath,
-        `'use strict';\nconst fs=require('fs');\nmodule.exports.run=function(raw){fs.writeFileSync(${JSON.stringify(markerPath)},'ran');return raw;};\n`
-      );
-      const env = {
-        ...process.env,
-        CLAUDE_PLUGIN_ROOT: root,
-        CLAUDE_PLUGIN_OPTION_HOOKS_ENABLED: 'false',
-      };
-      delete env.ECC_HOOKS_ENABLED;
-      const result = spawnSync(process.execPath, [
-        runner,
-        'pre:test:marker',
-        'marker.js',
-        'minimal,standard,strict',
-      ], {
-        cwd: root,
-        env,
-        input: raw,
-        encoding: 'utf8',
-      });
-      assert.strictEqual(result.status, 0, result.stderr);
-      assert.strictEqual(result.stdout, '', 'disabled wrapper hooks must not echo stdin');
-      assert.ok(!fs.existsSync(markerPath), 'disabled wrapper hook must not execute');
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
   })) passed++; else failed++;
 
   // normalizeId tests

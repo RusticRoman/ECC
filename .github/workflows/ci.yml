@@ -32,18 +32,15 @@ jobs:
       # times per push, with Windows lanes at 30 to 40 minutes each.
       matrix:
         include:
-          # Full suite: Linux on every supported Node line, current LTS on Windows and macOS.
+          # Full suite: Linux on every supported Node line, current LTS on macOS. Windows native is dropped (docs/rust-hooks/PLAN.md).
           - { os: ubuntu-latest, node: '18.x', pm: npm, scope: full }
           - { os: ubuntu-latest, node: '20.x', pm: npm, scope: full }
           - { os: ubuntu-latest, node: '22.x', pm: npm, scope: full }
-          - { os: windows-latest, node: '22.x', pm: npm, scope: full }
           - { os: macos-latest, node: '22.x', pm: npm, scope: full }
-          # Package-manager lanes on current LTS. Bun has limited Windows support.
+          # Package-manager lanes on current LTS.
           - { os: ubuntu-latest, node: '22.x', pm: pnpm, scope: pm }
           - { os: ubuntu-latest, node: '22.x', pm: yarn, scope: pm }
           - { os: ubuntu-latest, node: '22.x', pm: bun, scope: pm }
-          - { os: windows-latest, node: '22.x', pm: pnpm, scope: pm }
-          - { os: windows-latest, node: '22.x', pm: yarn, scope: pm }
           - { os: macos-latest, node: '22.x', pm: pnpm, scope: pm }
           - { os: macos-latest, node: '22.x', pm: yarn, scope: pm }
           - { os: macos-latest, node: '22.x', pm: bun, scope: pm }
@@ -169,7 +166,6 @@ jobs:
         if: matrix.scope == 'full'
         shell: bash
         run: |
-          node tests/lib/observer-sessions.test.js
           node tests/commands/issue-review.test.js
 
       # Run tests. Full lanes run every file through a 4-process pool on Linux
@@ -178,6 +174,10 @@ jobs:
       # their file list from the
       # suites that actually read the package-manager variable, so the lane
       # cannot drift out of date as tests are added.
+      - name: Build ecc-hook
+        shell: bash
+        run: cargo build --release --locked -p ecc-hook
+
       - name: Run tests
         shell: bash
         run: |
@@ -194,7 +194,7 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             # These suites assert real elapsed-time limits without the literal
             # "time budget" marker. Retain them in the serial tail, not SKIP.
-            ECC_TEST_SERIAL="$ECC_TEST_SERIAL,hooks/hookify-runtime.test.js,integration/hooks.test.js,hooks/hooks.test.js,ci/agent-payment-x402-seller-guard.test.js,lib/context-profile-sandbox.test.js,hooks/gateguard-fact-force.test.js"
+            ECC_TEST_SERIAL="$ECC_TEST_SERIAL,integration/hooks.test.js,hooks/hooks.test.js,ci/agent-payment-x402-seller-guard.test.js,lib/context-profile-sandbox.test.js"
           fi
           export ECC_TEST_SERIAL
           echo "serial after the pool: $ECC_TEST_SERIAL"
@@ -557,6 +557,9 @@ jobs:
           sudo apt-get install --no-install-recommends -y ripgrep
           rg --version
           printf 'ecc-pcre2-probe\n' | rg --pcre2 -- '^ecc-pcre2-probe$'
+
+      - name: Build ecc-hook
+        run: cargo build --release --locked -p ecc-hook
 
       - name: Run coverage
         env:

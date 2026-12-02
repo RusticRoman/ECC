@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { adaptAntigravityInputToEcc } = require('../../scripts/hooks/antigravity-hook-bridge');
+const { adaptAntigravityInputToEcc } = require('../../scripts/tools/antigravity-hook-bridge');
 const { buildAntigravityHooksConfig } = require('../../scripts/lib/antigravity-hooks');
 const { buildAntigravityMcpConfig } = require('../../scripts/lib/antigravity-mcp');
 const { buildAntigravityPluginManifest } = require('../../scripts/lib/antigravity-plugin');
@@ -104,7 +104,7 @@ function runTests() {
   });
 
   test('buildAntigravityHooksConfig generates valid Antigravity hooks specification', () => {
-    const config = buildAntigravityHooksConfig({ profile: 'standard', bridgeScript: path.resolve('scripts/hooks/antigravity-hook-bridge.js') });
+    const config = buildAntigravityHooksConfig({ profile: 'standard', bridgeScript: path.resolve('scripts/tools/antigravity-hook-bridge.js') });
     assert.ok(config['ecc-guard'], 'Should have ecc-guard hook entry');
     const guard = config['ecc-guard'];
 
@@ -384,7 +384,7 @@ function runTests() {
   });
 
   test('antigravity-hook-bridge handles allow decision for safe command', () => {
-    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'antigravity-hook-bridge.js');
+    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'tools', 'antigravity-hook-bridge.js');
     const input = JSON.stringify({
       conversationId: 'test-conv',
       workspacePaths: ['/tmp'],
@@ -408,7 +408,7 @@ function runTests() {
   });
 
   test('antigravity-hook-bridge returns deny for blocked git push --no-verify', () => {
-    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'antigravity-hook-bridge.js');
+    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'tools', 'antigravity-hook-bridge.js');
     const input = JSON.stringify({
       conversationId: 'test-conv',
       workspacePaths: ['/tmp'],
@@ -432,7 +432,7 @@ function runTests() {
   });
 
   test('antigravity-hook-bridge returns deny for GateGuard write_to_file on first touch', () => {
-    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'antigravity-hook-bridge.js');
+    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'tools', 'antigravity-hook-bridge.js');
     const root = createTempDir('ecc-bridge-deny-');
     try {
       const targetFile = path.join(root, 'index.js');
@@ -470,7 +470,7 @@ function runTests() {
   });
 
   test('antigravity-hook-bridge returns deny for oversized input in pre-tool-use', () => {
-    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'antigravity-hook-bridge.js');
+    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'tools', 'antigravity-hook-bridge.js');
     const input = JSON.stringify({
       conversationId: 'test-oversized',
       workspacePaths: ['/tmp'],
@@ -498,7 +498,7 @@ function runTests() {
   });
 
   test('antigravity-hook-bridge safely ignores non-JSON hook stdout and allows safe tool call', () => {
-    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'antigravity-hook-bridge.js');
+    const bridgePath = path.join(__dirname, '..', '..', 'scripts', 'tools', 'antigravity-hook-bridge.js');
     const input = JSON.stringify({
       conversationId: 'test-conv',
       workspacePaths: ['/tmp'],
@@ -565,7 +565,7 @@ function runTests() {
       assert.ok(fs.existsSync(path.join(pluginDir, 'ecc-install-state.json')), 'install-state should exist');
       assert.ok(fs.existsSync(path.join(pluginDir, 'rules', 'common-coding-style.md')), 'rules should exist');
       assert.ok(fs.existsSync(path.join(pluginDir, 'skills', 'tdd-workflow', 'SKILL.md')), 'skills should exist');
-      assert.ok(fs.existsSync(path.join(pluginDir, 'scripts', 'hooks', 'antigravity-hook-bridge.js')), 'hook bridge should exist');
+      assert.ok(fs.existsSync(path.join(pluginDir, 'scripts', 'tools', 'antigravity-hook-bridge.js')), 'hook bridge should exist');
       assert.ok(fs.existsSync(path.join(homeDir, '.gemini', 'config', 'workflows', 'plan.md')), 'workflow plan.md should exist in global workflows dir');
 
       const pluginJson = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
@@ -579,7 +579,7 @@ function runTests() {
       const mcpConfig = JSON.parse(fs.readFileSync(path.join(pluginDir, 'mcp_config.json'), 'utf8'));
       assert.ok(mcpConfig.mcpServers['ecc-memory']);
       const hookCommand = hooksJson['ecc-guard'].PreToolUse[0].hooks[0].command;
-      assert.ok(hookCommand.includes(path.join(pluginDir, 'scripts', 'hooks', 'antigravity-hook-bridge.js')));
+      assert.ok(hookCommand.includes(path.join(pluginDir, 'scripts', 'tools', 'antigravity-hook-bridge.js')));
     } finally {
       cleanup(homeDir);
       cleanup(projectDir);

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "hooks" / "insaits-security-monitor.py"
+SCRIPT = ROOT / "scripts" / "tools" / "insaits-security-monitor.py"
 
 
 def load_monitor():

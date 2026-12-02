@@ -417,46 +417,6 @@ test('prompt suggestions keep every ECC suggestion and add matching companions',
   assert.deepEqual(routing.suggestWithCompanions(index, QUERY, []), { suggestions: plain, companions: [] });
 });
 
-test('the opt-in suggestion hook lists ECC suggestions and companions from an absolute snapshot path', () => withFixture(repoRoot => {
-  const store = require('../../scripts/lib/context-profile-store');
-  const routing = require('../../scripts/lib/context-routing-index');
-  const hook = require('../../scripts/hooks/context-prompt-suggestions');
-  routingFixture(repoRoot);
-  const parent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ecc-neighbors-hook-'));
-  try {
-    const stateRoot = path.join(parent, 'managed');
-    store.applyStore({ repoRoot, stateRoot, target: 'claude', selectionMode: 'auto' });
-    routing.writeRoutingIndex({ repoRoot, stateRoot });
-    const prompt = text => JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: text });
-    const env = { ECC_CONTEXT_STATE_ROOT: stateRoot, ECC_CONTEXT_SUGGEST_BUDGET_MS: '1000' };
-    const output = result => (typeof result === 'string' ? result : result.stdout);
-    const plain = output(hook.run(prompt(QUERY), {}, env));
-    assert.match(plain, /skill:postgres-indexing/);
-    assert.doesNotMatch(plain, /other installed skills/);
-    const file = path.join(parent, 'neighbors.json');
-    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 'ecc.context-neighbors.v1',
-      neighbors: [userSkill, { source: 'user', name: 'meeting-notes', description: 'Take meeting notes and list action items from a meeting.' }] }));
-    const both = output(hook.run(prompt(QUERY), {}, { ...env, ECC_CONTEXT_NEIGHBORS: file }));
-    assert.ok(both.startsWith(plain), 'the ECC block is unchanged and comes first');
-    assert.match(both, /Your other installed skills that also match/);
-    assert.match(both, /- "slow-postgres-queries" \("plugin:dba-kit"\): ".*Same topic as ECC's skill:postgres-indexing/);
-    const onlyCompanion = output(hook.run(prompt('take meeting notes and list the action items from this meeting'), {},
-      { ...env, ECC_CONTEXT_NEIGHBORS: file }));
-    assert.doesNotMatch(onlyCompanion, /ECC context suggestions/);
-    assert.match(onlyCompanion, /- "meeting-notes" \("user"\)/);
-    // An unusable snapshot never costs the user ECC's own suggestions.
-    const relative = hook.run(prompt(QUERY), {}, { ...env, ECC_CONTEXT_NEIGHBORS: 'neighbors.json' });
-    assert.equal(relative.stdout, plain);
-    assert.match(relative.stderr, /ECC_CONTEXT_NEIGHBORS must be an absolute path/);
-    fs.writeFileSync(file, 'not json');
-    const corrupt = hook.run(prompt(QUERY), {}, { ...env, ECC_CONTEXT_NEIGHBORS: file });
-    assert.equal(corrupt.stdout, plain);
-    assert.match(corrupt.stderr, /valid JSON/);
-    const missing = hook.run(prompt(QUERY), {}, { ...env, ECC_CONTEXT_NEIGHBORS: path.join(parent, 'absent.json') });
-    assert.equal(missing.stdout, plain);
-  } finally { fs.rmSync(parent, { recursive: true, force: true }); }
-}));
-
 // CI fixture on the real ECC registry: ECC's decision is identical with and
 // without the synthetic neighbors, and the matching ones are listed beside it.
 test('the shipped registry keeps ECC\'s selection and lists the matching installed skills', () => {

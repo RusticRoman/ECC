@@ -13,7 +13,7 @@ test('actual statusline usage display is opt-in and leaves provider settings alo
     const payload = { model: { display_name: 'Claude fixture' }, context_window: { remaining_percentage: 80 },
       rate_limits: { five_hour: { used_percentage: 20, resets_at: Math.floor(Date.now() / 1000) + 3600 } } };
     const render = value => {
-      const child = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/hooks/ecc-statusline.js')], {
+      const child = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/tools/ecc-statusline.js')], {
         input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000,
         env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: home,
           ECC_STATUSLINE_USAGE: value, ECC_BAR_GLYPHS: 'ascii' },
@@ -44,7 +44,7 @@ for (const hasSelectedPlugins of [true, false]) {
       };
       writePlugins(path.join(home, '.claude'), 'default-profile-marker@fixture');
       if (hasSelectedPlugins) writePlugins(selected, 'selected-profile-marker@fixture');
-      const child = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/hooks/ecc-statusline.js')], {
+      const child = spawnSync(process.execPath, [path.resolve(__dirname, '../../scripts/tools/ecc-statusline.js')], {
         input: JSON.stringify({ model: { display_name: 'Claude fixture' } }),
         encoding: 'utf8', timeout: 5000,
         env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: selected,

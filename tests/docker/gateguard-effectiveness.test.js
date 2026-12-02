@@ -12,10 +12,8 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'docker', 'gateguard-effectiveness');
-const HOOK = path.join(ROOT, 'scripts', 'hooks', 'gateguard-fact-force.js');
 const lib = require(path.join(DIR, 'lib'));
 const arms = require(path.join(DIR, 'arms'));
-const { applyArm, armQuestionIds, PLACEBO_TEXT } = require(path.join(DIR, 'arm-patch'));
 const { parseArgs, readOptionalText, writeMetadata, withOutputLock } = require(path.join(DIR, 'run'));
 
 let passed = 0;
@@ -52,17 +50,6 @@ function gitAvailable() {
   return result.status === 0 && !result.error;
 }
 
-/** Directory of the GNU tar that Git for Windows bundles, or null. GNU tar reads `C:\...` as a remote host:path. */
-function gitBundledGnuTarDir() {
-  if (process.platform !== 'win32') return null;
-  const execPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
-  if (execPath.status !== 0 || execPath.error) return null;
-  // <git>/mingw64/libexec/git-core -> <git>/usr/bin
-  const dir = path.resolve(execPath.stdout.trim(), '..', '..', '..', 'usr', 'bin');
-  const version = spawnSync(path.join(dir, 'tar.exe'), ['--version'], { encoding: 'utf8' });
-  return version.status === 0 && /GNU tar/.test(version.stdout) ? dir : null;
-}
-
 console.log('\n=== Testing gateguard-effectiveness ===\n');
 
 const scenarios = lib.loadScenarios();
@@ -84,7 +71,7 @@ for (const scenario of scenarios) {
   });
 
   test(`${scenario.id}: the gate asks a target question for the reference edits`, () => {
-    const asked = new Set(lib.questionsForReference(scenario, HOOK).flatMap(event => event.questions));
+    const asked = new Set(lib.questionsForReference(scenario).flatMap(event => event.questions));
     assert.ok(scenario.targetQuestions.some(question => asked.has(question)), `asked ${[...asked].join(', ')}`);
   });
 }
@@ -101,58 +88,16 @@ test('dotfiles are stored under dot- names and restored in the workspace', () =>
   }
 });
 
-function fakeTargetClass() {
-  return {
-    questionIdsFor: (cls, isWrite) => (cls === 'code' ? ['importers', 'public-api', 'data-schema', 'quote-instruction'] : isWrite ? ['config-reader', 'quote-instruction'] : ['config-effect', 'quote-instruction']),
-    questionText: id => `text:${id}`,
-    condensedQuestionPhrase: id => `phrase:${id}`,
-    condensedHintFor: cls => `original:${cls}`
-  };
-}
-
-test('dropping a question removes only that question and keeps other classes byte-identical', () => {
-  const patched = applyArm({ drop: ['importers'] }, fakeTargetClass());
-  assert.deepStrictEqual(patched.questionIdsFor('code', false), ['public-api', 'data-schema', 'quote-instruction']);
-  assert.strictEqual(patched.condensedHintFor('config', false), 'original:config');
-  assert.ok(!patched.condensedHintFor('code', false).includes('importers'));
-  assert.strictEqual(patched.questionText('public-api'), 'text:public-api');
-});
-
-test('the placebo keeps the question count and the verbatim-instruction question', () => {
-  const original = fakeTargetClass();
-  const ids = original.questionIdsFor('code', false);
-  const placebo = armQuestionIds({ placebo: true }, ids);
-  assert.strictEqual(placebo.length, ids.length);
-  assert.strictEqual(placebo[placebo.length - 1], 'quote-instruction');
-  assert.ok(placebo.slice(0, -1).every(id => Object.hasOwn(PLACEBO_TEXT, id)));
-  const patched = applyArm({ placebo: true }, fakeTargetClass());
-  assert.strictEqual(patched.questionText(placebo[0]), PLACEBO_TEXT[placebo[0]]);
-  assert.ok(patched.condensedHintFor('code', false).endsWith("the user's verbatim instruction, then retry."));
-});
-
-test('no patch leaves the module untouched', () => {
-  const original = fakeTargetClass();
-  const before = { ...original };
-  applyArm(null, original);
-  assert.deepStrictEqual(Object.keys(original), Object.keys(before));
-  assert.strictEqual(original.questionIdsFor, before.questionIdsFor);
-});
-
-test('trial patches follow the arm', () => {
-  const scenario = scenarios.find(item => item.id === 'importers-date-shape');
-  assert.strictEqual(arms.trialPatch('gate', scenario), null);
-  assert.strictEqual(arms.trialPatch('off', scenario), null);
-  assert.strictEqual(arms.trialPatch('main', scenario), null);
-  assert.deepStrictEqual(arms.trialPatch('minus-target', scenario), { drop: ['importers', 'local-callers'] });
-  assert.deepStrictEqual(arms.trialPatch('placebo', scenario), { placebo: true });
-  assert.throws(() => arms.trialPatch('nope', scenario), /unknown arm/);
-});
-
 test('the off arm registers no hooks and gate arms register the edit and shell matchers', () => {
   assert.deepStrictEqual(arms.armSettings(null), { hooks: {} });
-  const settings = arms.armSettings(path.join(os.tmpdir(), 'tree'));
+  const tree = path.join(os.tmpdir(), 'tree');
+  const settings = arms.armSettings(tree);
   assert.deepStrictEqual(settings.hooks.PreToolUse.map(entry => entry.matcher), ['Edit|Write|MultiEdit|NotebookEdit', 'Bash|PowerShell']);
-  assert.ok(settings.hooks.PreToolUse.every(entry => entry.hooks[0].command.includes(arms.ARM_HOOK) && !entry.hooks[0].command.includes('\\')));
+  const launcher = path.join(tree, 'bin', 'ecc-hook').split(path.sep).join('/');
+  assert.deepStrictEqual(settings.hooks.PreToolUse.map(entry => entry.hooks[0].command), [
+    `sh "${launcher}" pre:edit-write:gateguard-fact-force`,
+    `sh "${launcher}" pre:powershell:gateguard-fact-force`
+  ]);
 });
 
 test('the schedule runs every arm once per scenario and rep, in a seeded order', () => {
@@ -273,49 +218,6 @@ test('arguments require an output folder, a model and the real-provider opt-in',
   assert.deepStrictEqual(options.scenarios, ['a', 'b']);
   assert.deepStrictEqual(options.arms, arms.DEFAULT_ARMS);
 });
-
-test('materializeTree hands tar no host path, only a relative archive name run inside dest', () => {
-  const work = tempDir('gg-eff-tarargs-');
-  try {
-    const dest = path.join(work, 'tree');
-    const calls = [];
-    const spawn = (command, args, options) => {
-      calls.push({ command, args, cwd: options.cwd });
-      if (command === 'git') fs.writeFileSync(args[args.indexOf('-o') + 1], '');
-      if (command === 'tar') fs.mkdirSync(path.join(dest, 'scripts', 'hooks'), { recursive: true });
-      return { status: 0, stdout: '', stderr: '' };
-    };
-    arms.materializeTree(ROOT, 'deadbeef', dest, spawn);
-    const tar = calls.find(call => call.command === 'tar');
-    assert.strictEqual(tar.cwd, dest);
-    for (const arg of tar.args) {
-      assert.ok(!path.isAbsolute(arg) && !/^[A-Za-z]:/.test(arg), `tar argument looks like a host path: ${arg}`);
-    }
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
-  }
-});
-
-const gnuTarDir = gitAvailable() ? gitBundledGnuTarDir() : null;
-if (gnuTarDir) {
-  test('materializeTree extracts into a drive-letter destination when GNU tar is first on PATH', () => {
-    const work = tempDir('gg-eff-tar-');
-    const savedPath = process.env.PATH;
-    try {
-      const dest = path.join(work, 'tree');
-      assert.match(dest, /^[A-Za-z]:\\/);
-      process.env.PATH = `${gnuTarDir}${path.delimiter}${savedPath}`;
-      const tree = arms.materializeTree(ROOT, arms.resolveRef(ROOT, 'HEAD'), dest);
-      assert.strictEqual(tree, dest);
-      assert.ok(fs.existsSync(path.join(dest, 'scripts', 'hooks', 'gateguard-fact-force.js')));
-      assert.ok(fs.existsSync(path.join(dest, ...arms.ARM_HOOK.split('/'))));
-      assert.ok(!fs.existsSync(path.join(dest, 'scripts.tar')), 'the archive is removed after extraction');
-    } finally {
-      process.env.PATH = savedPath;
-      fs.rmSync(work, { recursive: true, force: true });
-    }
-  });
-}
 
 test('authentication abort recognizes failure diagnostics rather than ordinary discussion', () => {
   const failures = [
@@ -557,17 +459,14 @@ if (gitAvailable()) {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
-  test('a trial wires the arm hook, counts the denial and grades the result (test double for Claude)', () => {
+  test('a trial wires the native gate, counts the denial and grades the result (test double for Claude)', () => {
     const work = tempDir('gg-eff-trial-');
     const saved = process.env.FAKE_CLAUDE_OVERLAY;
     try {
-      const sha = arms.resolveRef(ROOT, 'HEAD');
-      const tree = arms.materializeTree(ROOT, sha, path.join(work, 'tree'));
       const scenario = scenarios.find(item => item.id === 'importers-date-shape');
       process.env.FAKE_CLAUDE_OVERLAY = path.join(scenario.root, 'reference');
       const execute = (_file, args, options) => spawnSync(process.execPath, [path.join(DIR, 'fake-claude.js'), ...args], options);
-      const settings = arms.armSettings(tree);
-      const common = { workRoot: work, armSettingsByName: { gate: settings, 'minus-target': settings, off: arms.armSettings(null) }, executable: 'claude', model: 'fake', maxTurns: 5, timeoutMs: 60000, execute };
+      const common = { workRoot: work, armSettingsByName: { gate: arms.armSettings(ROOT), off: arms.armSettings(null) }, executable: 'claude', model: 'fake', maxTurns: 5, timeoutMs: 60000, execute };
       const gated = lib.runTrial({ key: `${scenario.id}/gate/1`, scenario, arm: 'gate', rep: 1 }, common);
       assert.strictEqual(gated.passed, true);
       assert.strictEqual(gated.gateDenials, 1);
@@ -577,9 +476,6 @@ if (gitAvailable()) {
       assert.strictEqual(gated.turns, 3);
       assert.strictEqual(gated.inputTokens, 150);
       assert.strictEqual(gated.evidenceRecall, 1);
-      const ablated = lib.runTrial({ key: `${scenario.id}/minus-target/1`, scenario, arm: 'minus-target', rep: 1 }, common);
-      assert.strictEqual(ablated.gateDenials, 1);
-      assert.ok(!ablated.questionsAsked.some(question => scenario.targetQuestions.includes(question)), ablated.questionsAsked.join(','));
       const off = lib.runTrial({ key: `${scenario.id}/off/1`, scenario, arm: 'off', rep: 1 }, common);
       assert.strictEqual(off.gateDenials, 0);
       assert.strictEqual(off.passed, true);

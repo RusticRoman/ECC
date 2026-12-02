@@ -48,8 +48,7 @@ function makeTmpDir() {
 }
 
 // askClaude() spawns whatever `claude` is on PATH. The askClaude tests pin
-// PATH (same helpers as tests/hooks/pre-bash-commit-quality.test.js) so they
-// never start a developer's real Claude CLI.
+// PATH so they never start a developer's real Claude CLI.
 function pathEnvKey() {
   return Object.keys(process.env).find(key => key.toLowerCase() === 'path') || 'PATH';
 }

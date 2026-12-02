@@ -104,8 +104,9 @@
       "kind": "hooks",
       "description": "Runtime hook configs and hook script helpers.",
       "paths": [
+        "bin",
         "hooks",
-        "scripts/hooks",
+        "scripts/tools",
         "scripts/lib"
       ],
       "targets": [

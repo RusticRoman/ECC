@@ -72,7 +72,7 @@ Mostrar todos los aliases de sesión.
 ## Notas del Operador
 
 - Los archivos de sesión persisten `Project`, `Branch` y `Worktree` en el encabezado para que `/sessions info` pueda distinguir ejecuciones paralelas de tmux/worktree.
-- Para monitoreo estilo command-center, combinar `/sessions info`, `git diff --stat` y las métricas de costo emitidas por `scripts/hooks/cost-tracker.js`.
+- Para monitoreo estilo command-center, combinar `/sessions info`, `git diff --stat` y las métricas de costo emitidas por `bin/ecc-hook stop:cost-tracker`.
 
 ## Argumentos
 

@@ -488,11 +488,7 @@ ECC/
 |   |   |-- utils.js             # 跨平台文件/路径/系统工具
 |   |   |-- package-manager.js   # 包管理器检测与选择
 |   |-- hooks/                   # Hook 实现
-|   |   |-- session-start.js     # 会话开始时加载上下文
-|   |   |-- session-end.js       # 会话结束时保存状态
-|   |   |-- pre-compact.js       # 压缩前状态保存
 |   |   |-- suggest-compact.js   # 战略压缩建议
-|   |   |-- evaluate-session.js  # 从会话中提取模式
 |   |-- setup-package-manager.js # 交互式包管理器设置
 |
 |-- tests/            # 测试套件（新增）

@@ -438,12 +438,7 @@ ECC/
 |   |-- lib/                     # 通用工具库
 |   |   |-- utils.js             # 跨平台文件 / 路径 / 系统工具
 |   |   |-- package-manager.js   # 包管理器检测与选择
-|   |-- hooks/                   # 钩子实现
-|   |   |-- session-start.js     # 会话启动时加载上下文
-|   |   |-- session-end.js       # 会话结束时保存状态
-|   |   |-- pre-compact.js       # 上下文精简前状态保存
-|   |   |-- suggest-compact.js   # 策略性精简建议
-|   |   |-- evaluate-session.js  # 从会话中提取模式
+|   |-- tools/                   # 非钩子的 Node 工具（状态栏、桥接脚本）
 |   |-- setup-package-manager.js # 交互式包管理器设置
 |
 |-- tests/            # 测试套件（新增）

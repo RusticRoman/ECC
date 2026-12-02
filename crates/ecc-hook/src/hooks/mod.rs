@@ -1,0 +1,44 @@
+pub mod check_console_log;
+pub mod config_protection;
+pub mod context_gate;
+pub mod cost_snapshot;
+pub mod cost_tracker;
+pub mod desktop_notify;
+pub mod doc_file_warning;
+pub mod evaluate_session;
+pub mod governance_capture;
+pub mod hookify;
+pub mod llm_summary;
+pub mod mcp_health_check;
+pub mod mcp_probe;
+pub mod observe_runner;
+pub mod observer_sessions;
+pub mod plan_canvas_pending;
+pub mod plan_canvas_sessions;
+pub mod post_bash;
+pub mod post_edit;
+pub mod posttooluse_dispatcher;
+pub mod pre_compact;
+pub mod project_detect;
+pub mod quality_gate;
+pub mod session_common;
+pub mod session_end;
+pub mod session_end_marker;
+pub mod session_start;
+pub mod skill_run_tracker;
+pub mod stop_format_typecheck;
+pub mod suggest_compact;
+
+pub mod block_no_verify;
+pub mod command_log;
+pub mod dev_command;
+pub mod ecc_context_monitor;
+pub mod ecc_metrics_bridge;
+pub mod pre_bash;
+pub mod pre_bash_commit_quality;
+pub mod session_activity_tracker;
+
+pub mod gateguard_fact_force;
+
+pub mod harness_ids;
+pub mod hook_list;

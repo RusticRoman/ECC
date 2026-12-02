@@ -63,5 +63,5 @@ Hidden-intent trials retain the selected Claude configuration directory and pass
 project folders matching workspaces observed inside that trial's temporary root;
 pre-existing folders and concurrent runs remain. Shared project-name overrides
 remain untouched because they do not establish exclusive trial ownership.
-`arm-patch.js` is included in frozen harness fingerprints, so changes to ablations
+`arms.js` is included in frozen harness fingerprints, so changes to arm wiring
 require a new output directory rather than continuing an existing experiment.

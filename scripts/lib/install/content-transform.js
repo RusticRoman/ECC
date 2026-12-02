@@ -120,7 +120,7 @@ function transformGrokHooks(contract, content, sourceRelativePath) {
         hooks: Array.isArray(entry.hooks) ? entry.hooks.map((hook) => {
           if (hook.type !== 'command' || typeof hook.command !== 'string') return hook;
           const command = hook.command
-            .replaceAll('var e=process.env.CLAUDE_PLUGIN_ROOT;', 'var e=process.env.GROK_PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT;')
+            .replaceAll('${CLAUDE_PLUGIN_ROOT}', '${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}')
             .replace(/^node(?=\s)/, nodeExecutable || 'node');
           return { ...hook, command };
         }) : entry.hooks,

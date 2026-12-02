@@ -1,5 +1,5 @@
 /**
- * Tests for scripts/hooks/insaits-security-wrapper.js.
+ * Tests for scripts/tools/insaits-security-wrapper.js.
  */
 
 'use strict';
@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'insaits-security-wrapper.js');
+const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'tools', 'insaits-security-wrapper.js');
 
 function createTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'insaits-wrapper-'));

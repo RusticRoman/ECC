@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const {
-  parseArgs, renderSarif, renderMarkdown, loadCorpus, runCorpus, summarize, measureColdLatency, coldSummary, gateFails
+  parseArgs, renderSarif, renderMarkdown, loadCorpus, workingTreeHook, runCorpus, summarize, measureColdLatency, coldSummary, gateFails
 } = require('../../scripts/dev/gateguard-eval');
 
 let passed = 0;
@@ -210,10 +210,7 @@ test('--no-cold turns off the fresh-process pass', () => {
   assert.strictEqual(parseArgs(['--no-cold']).cold, false);
 });
 
-// A fresh-process failure is recorded as an allow. Where the worker also allowed the
-// step it is no disagreement, so before failures were counted on their own it left
-// no trace in the report, the latency or the exit status.
-test('a fresh-process failure on a step the worker allows is still counted', () => {
+test('a fresh-process failure on a step the corpus pass allows is still counted', () => {
   const cold = coldSummary(
     [{ scenario: 's', step: 'a', latencyMs: null, decision: 'allow', error: 'killed' }],
     [{ scenario: 's', step: 'a', decision: 'allow' }]
@@ -234,8 +231,6 @@ test('a fresh-process failure fails the gate when nothing else does', () => {
 });
 
 test('the report names fresh-process failures and invents no latency', () => {
-  // summarize([]) is the real summary shape with every count at zero, so this keeps
-  // working as metrics are added, which a hand-built totals object would not.
   const working = { ...summarize([]), cold: { p50Ms: null, p90Ms: null, p95Ms: null, samples: 0, errors: 1, disagreements: 0 } };
   const failed = {
     corpus: { scenarios: 0, steps: 0 },
@@ -258,23 +253,19 @@ async function coldTests() {
       path.join(corpusDir, 'shell.json')
     );
     const scenarios = loadCorpus(corpusDir);
-    const hookFile = path.join(__dirname, '..', '..', 'scripts', 'hooks', 'gateguard-fact-force.js');
-    const warm = summarize(await runCorpus(hookFile, scenarios));
-    const cold = measureColdLatency(hookFile, scenarios);
+    const hook = workingTreeHook();
+    const warm = summarize(await runCorpus(hook, scenarios));
+    const cold = measureColdLatency(hook, scenarios);
     test('the fresh-process pass times every step', () => {
       assert.strictEqual(cold.length, scenarios[0].steps.length);
       assert.ok(cold.every(step => Number.isFinite(step.latencyMs) && step.latencyMs > 0));
     });
-    test('fresh processes decide every step as the worker does', () => {
+    test('the fresh-state pass decides every step as the corpus pass does', () => {
       assert.deepStrictEqual(cold.map(step => step.decision), warm.steps.map(step => step.decision));
     });
 
-    // A hook that throws used to end the fresh-process pass, so neither the report
-    // nor the SARIF output was written for a run that had hit one bad step.
-    const throwingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateguard-eval-throw-'));
-    try {
-      const throwingHook = path.join(throwingDir, 'throwing-hook.js');
-      fs.writeFileSync(throwingHook, "'use strict';\nmodule.exports = { run() { throw new Error('boom'); } };\n");
+    {
+      const throwingHook = [process.execPath, '-e', "process.stderr.write('boom\\n'); process.exit(3);"];
       const warmThrow = summarize(await runCorpus(throwingHook, scenarios));
       let coldThrow = null;
       let escaped = null;
@@ -283,19 +274,17 @@ async function coldTests() {
       } catch (error) {
         escaped = error;
       }
-      test('a hook that throws does not end the fresh-process pass', () => {
+      test('a hook that exits non-zero does not end the fresh-process pass', () => {
         assert.strictEqual(escaped, null, escaped && escaped.message);
         assert.strictEqual(coldThrow.length, scenarios[0].steps.length);
-        assert.ok(coldThrow.every(step => step.error === 'boom'), JSON.stringify(coldThrow.map(step => step.error)));
+        assert.ok(coldThrow.every(step => step.error === 'exit 3: boom'), JSON.stringify(coldThrow.map(step => step.error)));
       });
-      test('a throwing step is decided as the worker decides it, so it is no disagreement', () => {
+      test('a failing step is decided as the corpus pass decides it, so it is no disagreement', () => {
         assert.deepStrictEqual(coldThrow.map(step => step.decision), warmThrow.steps.map(step => step.decision));
       });
-      test('every throwing step is reported as a fresh-process failure', () => {
+      test('every failing step is reported as a fresh-process failure', () => {
         assert.strictEqual(coldSummary(coldThrow, warmThrow.steps).errors, coldThrow.length);
       });
-    } finally {
-      fs.rmSync(throwingDir, { recursive: true, force: true });
     }
   } finally {
     fs.rmSync(corpusDir, { recursive: true, force: true });

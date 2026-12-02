@@ -269,12 +269,12 @@ test('fixture runner delegates to the cross-platform test entry point', () => {
   );
 });
 
-test('uses one shell-free focused runner across Linux, macOS, and Windows', () => {
+test('uses one shell-free focused runner across Linux and macOS', () => {
   const ci = read(files.ci);
   const packageJson = read(files.packageJson);
   const platformRunner = read(files.platformRunner);
 
-  for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) {
+  for (const os of ['ubuntu-latest', 'macos-latest']) {
     assert.match(ci, new RegExp(`os:\\s*${os},[^}]*scope:\\s*full`), `${os} must run the full suite`);
   }
   assert.match(

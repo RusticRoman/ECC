@@ -28,7 +28,7 @@ operator needs.
 - Harness baseline: `scripts/harness-audit.js` provides a repeatable scorecard
   for tool coverage, context efficiency, quality gates, memory persistence,
   eval coverage, security guardrails, and cost efficiency.
-- Tool activity: `scripts/hooks/session-activity-tracker.js` records local
+- Tool activity: `crates/ecc-hook/src/hooks/session_activity_tracker.rs` records local
   `tool-usage.jsonl` events that ECC2 can sync.
 - Risk ledger: `ecc2/src/observability/mod.rs` scores tool calls and stores a
   paginated ledger for review.

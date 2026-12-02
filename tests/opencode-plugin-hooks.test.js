@@ -104,10 +104,17 @@ function createModularInstallRoot(options = {}) {
   // whole rather than file-by-file: scripts/lib has transitive requires (utils.js
   // alone pulls in agent-data-home), and a partial copy would fail the import for
   // reasons unrelated to what this test is about.
-  for (const dir of ["hooks", "lib"]) {
+  for (const dir of ["lib"]) {
     fs.cpSync(path.join(repoRoot, "scripts", dir), path.join(root, "scripts", dir), {
       recursive: true,
     })
+  }
+  fs.cpSync(path.join(repoRoot, "bin"), path.join(root, "bin"), { recursive: true })
+  const nativeHook = path.join(repoRoot, "target", "release", "ecc-hook")
+  if (fs.existsSync(nativeHook)) {
+    fs.mkdirSync(path.join(root, "target", "release"), { recursive: true })
+    fs.copyFileSync(nativeHook, path.join(root, "target", "release", "ecc-hook"))
+    fs.chmodSync(path.join(root, "target", "release", "ecc-hook"), 0o755)
   }
 
   fs.writeFileSync(
@@ -632,7 +639,7 @@ async function main() {
               (entry) =>
                 entry.level === "warn" && entry.message.includes("skill-run telemetry disabled")
             ),
-            "Did not expect telemetry to be disabled when scripts/hooks/skill-run-tracker.js is present"
+            "Did not expect telemetry to be disabled when bin/ecc-hook is present"
           )
 
           // OpenCode names the tool `skill`; the id arrives on `name`.

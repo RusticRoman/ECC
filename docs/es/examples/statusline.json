@@ -1,7 +1,7 @@
 {
   "statusLine": {
     "type": "command",
-    "command": "node \"<plugin-root>/scripts/hooks/ecc-statusline.js\"",
+    "command": "node \"<plugin-root>/scripts/tools/ecc-statusline.js\"",
     "description": "ECC statusline: model | task | $cost tools files duration | dir | context bar"
   },
   "_comments": {

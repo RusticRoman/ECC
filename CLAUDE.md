@@ -33,6 +33,16 @@ node tests/lib/package-manager.test.js
 node tests/hooks/hooks.test.js
 ```
 
+Hooks are a Rust binary in `crates/ecc-hook`, launched by `bin/ecc-hook`:
+
+```bash
+# Build the hook binary (Node hook tests spawn it)
+cargo build --release -p ecc-hook
+
+# Run the hook tests
+cargo nextest run -p ecc-hook
+```
+
 ## Architecture
 
 The project is organized into several core components:
@@ -40,10 +50,10 @@ The project is organized into several core components:
 - **agents/** - Specialized subagents for delegation (planner, code-reviewer, tdd-guide, etc.)
 - **skills/** - Workflow definitions and domain knowledge (coding standards, patterns, testing)
 - **commands/** - Slash commands invoked by users (/tdd, /plan, /e2e, etc.)
-- **hooks/** - Trigger-based automations (session persistence, pre/post-tool hooks)
+- **hooks/** - Trigger-based automations (session persistence, pre/post-tool hooks); the handlers are Rust in **crates/ecc-hook/**, run via `bin/ecc-hook <id>`
 - **rules/** - Always-follow guidelines (security, coding style, testing requirements)
 - **mcp-configs/** - MCP server configurations for external integrations
-- **scripts/** - Cross-platform Node.js utilities for hooks and setup
+- **scripts/** - Cross-platform Node.js utilities for setup and tools (`scripts/tools/`)
 - **tests/** - Test suite for scripts and utilities
 
 ## Key Commands

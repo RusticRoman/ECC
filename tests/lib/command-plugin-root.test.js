@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { LAUNCHER_COMMAND } = require('../helpers/ecc-hook-command');
 const path = require('path');
 const os = require('os');
 const assert = require('assert');
@@ -190,8 +191,8 @@ for (const level of ['slug', 'org']) {
 // C:\Users\name\.claude). Every inline resolver that reads CLAUDE_CONFIG_DIR
 // must include the /proc/version → /mnt/… conversion so hooks and commands
 // resolve to the correct mount instead of treating the Windows path as
-// relative. The source INLINE_RESOLVE, command .md files, and hooks.json /
-// codex-hooks.json must all carry the same conversion block.
+// relative. The source INLINE_RESOLVE and command .md files must carry the
+// same conversion block.
 function countHooksWithWslConversion(filePath) {
   const allowedFilePaths = new Set([
     path.resolve(__dirname, '..', '..', 'hooks', 'hooks.json'),
@@ -221,17 +222,24 @@ function countHooksWithWslConversion(filePath) {
   return checked;
 }
 
-test('hooks.json inline resolvers include WSL path conversion for CLAUDE_CONFIG_DIR', () => {
-  const checked = countHooksWithWslConversion(path.join(__dirname, '..', '..', 'hooks', 'hooks.json'));
-  assert.ok(checked > 0, 'Expected at least one hooks.json resolver with CLAUDE_CONFIG_DIR');
+test('hooks.json commands run the bin/ecc-hook launcher with no inline resolver', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', 'hooks.json'), 'utf8'));
+  let checked = 0;
+  for (const entries of Object.values(config.hooks || {})) {
+    for (const entry of entries) {
+      for (const hook of entry.hooks || []) {
+        assert.match(hook.command, LAUNCHER_COMMAND);
+        assert.ok(!hook.command.includes('\\'), 'hooks.json command must not contain a backslash');
+        checked++;
+      }
+    }
+  }
+  assert.strictEqual(countHooksWithWslConversion(path.join(__dirname, '..', '..', 'hooks', 'hooks.json')), 0);
+  assert.ok(checked > 0, 'Expected hooks.json commands');
 });
 
-test('codex-hooks.json inline resolver includes WSL path conversion for CLAUDE_CONFIG_DIR', () => {
-  const checked = countHooksWithWslConversion(path.join(__dirname, '..', '..', 'hooks', 'codex-hooks.json'));
-  // Assert at least one resolver with WSL conversion exists. An exact count would break
-  // when a second hook with CLAUDE_CONFIG_DIR is added; checking the required behavior
-  // (all such hooks carry the conversion block) is enforced by countHooksWithWslConversion.
-  assert.ok(checked >= 1, 'Expected at least one codex-hooks.json resolver with CLAUDE_CONFIG_DIR WSL conversion');
+test('codex-hooks.json runs the bin/ecc-hook launcher with no inline resolver', () => {
+  assert.strictEqual(countHooksWithWslConversion(path.join(__dirname, '..', '..', 'hooks', 'codex-hooks.json')), 0);
 });
 
 test('inline resolver copies in commands and hooks match canonical buildInlineResolve', () => {
@@ -259,55 +267,19 @@ test('inline resolver copies in commands and hooks match canonical buildInlineRe
     buildInlineResolve({ probe: 'scripts/auto-update.js' }),
     'commands/auto-update.md inline resolver drifted from canonical buildInlineResolve'
   );
-
-  for (const hookFile of ['hooks.json', 'codex-hooks.json']) {
-    const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', hookFile), 'utf8'));
-    let verified = 0;
-    for (const entries of Object.values(config.hooks || {})) {
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        for (const hook of entry.hooks || []) {
-          if (typeof hook.command === 'string' && hook.command.includes('CLAUDE_CONFIG_DIR')) {
-            const m = hook.command.match(/const r=(\(function\(\)\{.*?\}\)\(\))/);
-            assert.ok(m, `Could not extract inline resolver from ${hookFile}`);
-            assert.strictEqual(m[1], INLINE_RESOLVE, `${hookFile} inline resolver drifted from canonical INLINE_RESOLVE`);
-            verified++;
-          }
-        }
-      }
-    }
-    assert.ok(verified > 0, `Expected at least one verified resolver in ${hookFile}`);
-  }
 });
 
 // On native Windows, Claude Code runs each hook as `bash.exe -c "<command>"` through the
 // Windows command line, and that extra unescape layer collapses backslashes. A regex such as
 // `/\\/g` then becomes `/\/g` and every hook fails with a SyntaxError (#3746). The inline
 // resolver must therefore contain no backslash at all.
-test('inline resolver and hook node -e programs contain no backslashes', () => {
+test('inline resolver programs contain no backslashes', () => {
   const { buildInlineResolve } = require('../../scripts/lib/resolve-ecc-root');
   assert.ok(!INLINE_RESOLVE.includes('\\'), 'INLINE_RESOLVE must not contain a backslash');
   assert.ok(
     !buildInlineResolve({ probe: 'scripts/auto-update.js' }).includes('\\'),
     'buildInlineResolve({ probe }) must not contain a backslash'
   );
-
-  for (const hookFile of ['hooks.json', 'codex-hooks.json']) {
-    const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', hookFile), 'utf8'));
-    let checked = 0;
-    for (const entries of Object.values(config.hooks || {})) {
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        for (const hook of entry.hooks || []) {
-          if (typeof hook.command !== 'string' || !hook.command.startsWith('node -e "')) continue;
-          const program = hook.command.slice('node -e "'.length, hook.command.indexOf('"', 'node -e "'.length));
-          assert.ok(!program.includes('\\'), `${hookFile} node -e program must not contain a backslash: ${program.slice(0, 80)}`);
-          checked++;
-        }
-      }
-    }
-    assert.ok(checked > 0, `Expected at least one node -e hook command in ${hookFile}`);
-  }
 });
 
 console.log(`Passed: ${passed}`);

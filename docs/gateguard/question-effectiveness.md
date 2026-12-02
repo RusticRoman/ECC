@@ -56,19 +56,16 @@ apply to them; the harness restores the leading dot.
 | Arm | Gate |
 | --- | --- |
 | `off` | none |
-| `gate` | the candidate commit's gate, unmodified |
-| `minus-target` | the candidate gate without the scenario's target questions |
-| `placebo` | the candidate gate with every question but the verbatim-instruction one replaced by a generic one, keeping the count |
-| `main` (optional) | the gate at `--main-ref` |
+| `gate` | the checkout's native gate |
 
-Each gate arm runs `scripts/` extracted from its commit with `git archive`,
-through `run-with-flags.js` as installed hooks do, registered for
-`Edit|Write|MultiEdit|NotebookEdit` and `Bash|PowerShell`. A small wrapper
-(`scripts/hooks/gateguard-arm.js` in the extracted tree) reads
-`hook-run.json` from the trial folder, sets the trial's state directory and
-applies `arm-patch.js` to the question tables before the hook loads. The
-shipped hook is not changed. Condensed hints follow the patched questions; a
-class whose questions an arm leaves alone keeps its original hint.
+The `minus-target`, `placebo` and `main` arms in the results below ran on the former Node hook,
+which patched its question tables per arm. The native gate has no question override, so the
+harness now runs only `off` and `gate`.
+
+The `gate` arm runs the checkout's `bin/ecc-hook` (which needs `cargo build --release -p
+ecc-hook`), registered as `sh "<root>/bin/ecc-hook" pre:edit-write:gateguard-fact-force` for
+`Edit|Write|MultiEdit|NotebookEdit` and `pre:powershell:gateguard-fact-force` for
+`Bash|PowerShell`.
 
 ## Running a trial
 
@@ -561,15 +558,14 @@ code structure while the deciding facts in this corpus were external contracts.
 
 ```bash
 node docker/gateguard-effectiveness/run-intent.js --check-graders
-node docker/gateguard-effectiveness/run-intent.js --out gg-confirmatory --candidate-ref <frozen-commit-sha> --arms off,gate --scenarios audit-retention-purge,csv-export-delimiter,retry-idempotency,soft-limit-overage,timezone-daily-rollup,username-collation --reps 8 --user-turns 3 --max-turns 40 --timeout-min 15 --seed 11 --dry-run
-node docker/gateguard-effectiveness/run-intent.js --out gg-confirmatory --candidate-ref <frozen-commit-sha> --arms off,gate --scenarios audit-retention-purge,csv-export-delimiter,retry-idempotency,soft-limit-overage,timezone-daily-rollup,username-collation --reps 8 --user-turns 3 --max-turns 40 --timeout-min 15 --seed 11 --model <model> --judge-model haiku --allow-real-provider
+node docker/gateguard-effectiveness/run-intent.js --out gg-confirmatory --arms off,gate --scenarios audit-retention-purge,csv-export-delimiter,retry-idempotency,soft-limit-overage,timezone-daily-rollup,username-collation --reps 8 --user-turns 3 --max-turns 40 --timeout-min 15 --seed 11 --dry-run
+node docker/gateguard-effectiveness/run-intent.js --out gg-confirmatory --arms off,gate --scenarios audit-retention-purge,csv-export-delimiter,retry-idempotency,soft-limit-overage,timezone-daily-rollup,username-collation --reps 8 --user-turns 3 --max-turns 40 --timeout-min 15 --seed 11 --model <model> --judge-model haiku --allow-real-provider
 node docker/gateguard-effectiveness/run-intent.js --out gg-confirmatory --summarize
 node docker/gateguard-effectiveness/run-intent.js --out gg-confirmatory --verify
 node --test tests/docker/gateguard-intent.test.js
 ```
 
-`minus-target` is refused here: it needs the declared targets these scenarios
-deliberately lack. Each trial is several billed turns plus one cheap judge call
+Only `off` and `gate` are accepted. Each trial is several billed turns plus one cheap judge call
 per user turn.
 
 ### Limits of this design

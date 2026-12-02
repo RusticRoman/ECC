@@ -68,21 +68,23 @@ async function main() {
   let failed = 0;
   const explicitNode = path.resolve('test node runtime', 'node');
   const cases = [
-    ['normal Node', { execPath: process.execPath }, process.execPath],
-    ['compiled OMP reporting Node', { execPath: '/fake/omp' }, 'node'],
-    ['compiled OMP on Bun', { execPath: '/fake/omp', versions: { bun: '1.4.0' } }, 'node'],
-    ['Bun with a Node basename', { execPath: '/fake/node', versions: { bun: '1.4.0' } }, 'node'],
+    ['normal Node', { execPath: process.execPath }],
+    ['compiled OMP reporting Node', { execPath: '/fake/omp' }],
+    ['compiled OMP on Bun', { execPath: '/fake/omp', versions: { bun: '1.4.0' } }],
+    ['Bun with a Node basename', { execPath: '/fake/node', versions: { bun: '1.4.0' } }],
     ['explicit absolute Node path with spaces', {
       execPath: '/fake/omp', env: { ECC_HOOK_NODE: explicitNode }
-    }, explicitNode]
+    }],
+    ['invalid Node override', { execPath: '/fake/omp', env: { ECC_HOOK_NODE: './omp' } }]
   ];
-  for (const [name, host, expected] of cases) {
+  for (const [name, host] of cases) {
     try {
       const adapter = loadAdapter(host);
       await adapter.run();
       assert.strictEqual(adapter.launches.length, 1);
       const launch = adapter.launches[0];
-      assert.strictEqual(launch.file, expected);
+      assert.strictEqual(launch.file, 'sh');
+      assert.strictEqual(launch.args[0], path.join(extensionDir, '..', '..', 'bin', 'ecc-hook'));
       assert.strictEqual(launch.args[1], 'session:start');
       assert.strictEqual(launch.input.source, 'resume');
       assert.strictEqual(launch.input.session_id, 'runtime-regression');
@@ -90,7 +92,7 @@ async function main() {
       assert.ok(launch.options.maxBuffer > 0 && launch.options.maxBuffer <= 16 * 1024 * 1024);
       assert.ok(!launch.options.shell);
       assert.strictEqual(adapter.warnings.length, 0);
-      console.log(`  ✓ ${name} launches exactly one bounded Node hook`);
+      console.log(`  ✓ ${name} launches bin/ecc-hook once through sh, whatever the host runtime`);
       passed++;
     } catch (error) {
       console.error(`  ✗ ${name}: ${error.message}`);
@@ -98,8 +100,7 @@ async function main() {
     }
   }
   for (const [name, host, spawnError, expectedLaunches] of [
-    ['invalid override', { execPath: '/fake/omp', env: { ECC_HOOK_NODE: './omp' } }, null, 0],
-    ['missing PATH node', { execPath: '/fake/omp' }, new Error('spawn node ENOENT'), 1]
+    ['missing PATH sh', { execPath: '/fake/omp' }, new Error('spawn sh ENOENT'), 1]
   ]) {
     try {
       const adapter = loadAdapter(host, spawnError);

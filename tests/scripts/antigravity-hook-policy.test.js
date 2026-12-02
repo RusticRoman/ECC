@@ -8,7 +8,7 @@ const { spawnSync, execFileSync } = require('node:child_process');
 const { test } = require('node:test');
 const { buildAntigravityHooksConfig } = require('../../scripts/lib/antigravity-hooks');
 
-const bridge = path.resolve(__dirname, '../../scripts/hooks/antigravity-hook-bridge.js');
+const bridge = path.resolve(__dirname, '../../scripts/tools/antigravity-hook-bridge.js');
 const controls = [
   { ECC_HOOKS_ENABLED: 'false' },
   { ECC_HOOK_PROFILE: 'minimal' },

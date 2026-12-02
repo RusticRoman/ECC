@@ -6,7 +6,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { runScoredCheck, wilson } = require('../context-profiles/ai-eval-lib');
-const { ARMS, TRIAL_FILE, trialPatch } = require('./arms');
+const { ARMS, EDIT_GATE_ID, nativeBinary } = require('./arms');
+
+const REPO_ROOT = path.join(__dirname, '..', '..');
 
 const SCENARIO_DIR = path.join(__dirname, 'scenarios');
 const DOT_PREFIX = 'dot-';
@@ -102,16 +104,12 @@ function changedHunk(before, after) {
 }
 
 /** Questions a gate asks for the first edit of every file the reference solution changes. */
-function questionsForReference(scenario, hookFile) {
+function questionsForReference(scenario, root = REPO_ROOT) {
   const workspace = fs.realpathSync(fs.mkdtempSync(path.join(require('os').tmpdir(), 'gg-route-')));
   const stateDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'gg-route-state-'));
-  const saved = { GATEGUARD_STATE_DIR: process.env.GATEGUARD_STATE_DIR, GATEGUARD_METRICS: process.env.GATEGUARD_METRICS, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
   try {
     prepareWorkspace(scenario, workspace);
-    Object.assign(process.env, { GATEGUARD_STATE_DIR: stateDir, GATEGUARD_METRICS: '1', CLAUDE_PROJECT_DIR: workspace });
-    const hookDir = path.dirname(path.dirname(hookFile));
-    for (const key of Object.keys(require.cache)) if (key.startsWith(hookDir)) delete require.cache[key];
-    const hook = require(hookFile);
+    const env = { ...process.env, GATEGUARD_STATE_DIR: stateDir, GATEGUARD_METRICS: '1', CLAUDE_PROJECT_DIR: workspace };
     const reference = path.join(scenario.root, 'reference');
     for (const relative of listFiles(reference)) {
       const target = path.join(workspace, ...relative.split(path.sep).map(part => (part.startsWith(DOT_PREFIX) ? `.${part.slice(DOT_PREFIX.length)}` : part)));
@@ -119,14 +117,12 @@ function questionsForReference(scenario, hookFile) {
       const call = fs.existsSync(target)
         ? { tool_name: 'Edit', tool_input: { file_path: target, ...changedHunk(fs.readFileSync(target, 'utf8'), next) } }
         : { tool_name: 'Write', tool_input: { file_path: target, content: next } };
-      hook.run(JSON.stringify({ session_id: `route-${scenario.id}`, cwd: workspace, hook_event_name: 'PreToolUse', ...call }));
+      const input = JSON.stringify({ session_id: `route-${scenario.id}`, cwd: workspace, hook_event_name: 'PreToolUse', ...call });
+      const run = spawnSync(nativeBinary(root), [EDIT_GATE_ID], { input, env: { ...env, CLAUDE_PLUGIN_ROOT: root }, encoding: 'utf8', shell: false, timeout: 30000 });
+      if (run.status !== 0 || run.error) throw new Error(`gate failed on ${relative}: ${String(run.stderr || run.error).trim()}`);
     }
     return readMetrics(stateDir).map(event => ({ cls: event.class, decision: event.decision, questions: event.questions || [] }));
   } finally {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
     fs.rmSync(workspace, { recursive: true, force: true });
     fs.rmSync(stateDir, { recursive: true, force: true });
   }
@@ -285,7 +281,6 @@ function runTrial(trial, { workRoot, armSettingsByName, executable, model, maxTu
   fs.mkdirSync(stateDir, { recursive: true });
   const settingsPath = path.join(dir, 'settings.json');
   fs.writeFileSync(settingsPath, `${JSON.stringify(armSettingsByName[trial.arm], null, 2)}\n`);
-  fs.writeFileSync(path.join(dir, TRIAL_FILE), `${JSON.stringify({ stateDir, patch: trialPatch(trial.arm, trial.scenario) })}\n`);
   const started = Date.now();
   const run = execute(executable, claudeArgs({ model, settingsPath, maxTurns }), {
     cwd,

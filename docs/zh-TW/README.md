@@ -208,11 +208,7 @@ ECC/
 |   |   |-- utils.js             # 跨平台檔案/路徑/系統工具
 |   |   |-- package-manager.js   # 套件管理器偵測與選擇
 |   |-- hooks/                   # 鉤子實作
-|   |   |-- session-start.js     # 工作階段開始時載入上下文
-|   |   |-- session-end.js       # 工作階段結束時儲存狀態
-|   |   |-- pre-compact.js       # 壓縮前狀態儲存
 |   |   |-- suggest-compact.js   # 策略性壓縮建議
-|   |   |-- evaluate-session.js  # 從工作階段擷取模式
 |   |-- setup-package-manager.js # 互動式套件管理器設定
 |
 |-- tests/            # 測試套件（新增）

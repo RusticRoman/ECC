@@ -104,10 +104,9 @@ function askClaude(systemPrompt, history, userMessage, model) {
   // On Windows the `claude` binary is usually a .cmd shim, which Node
   // >=18.20/20.12 refuses to spawn directly (CVE-2024-27980 mitigation), and
   // .ps1 shims are not directly executable at all. Resolve a natively
-  // executable target first; only .cmd/.bat go through cmd.exe, using the
-  // same quoted-command-line pattern as scripts/hooks/mcp-health-check.js so
-  // space-containing paths survive as single tokens. .ps1 is never executed
-  // directly — fall through to bare `claude` (pre-change behavior) instead.
+  // executable target first; only .cmd/.bat go through cmd.exe, with a
+  // quoted command line so space-containing paths survive as single tokens.
+  // .ps1 is never executed directly — fall through to bare `claude` (pre-change behavior) instead.
   // cmd.exe expands %NAME% even inside double-quoted strings, so reject
   // percent-delimited executable paths rather than route them through the shell.
   function quoteWinToken(token) {

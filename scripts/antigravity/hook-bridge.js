@@ -5,7 +5,7 @@
 // selection and all permission-decision translation.
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { readStdinRaw, resolveMaxStdin } = require('../hooks/hook-input');
+const { readStdinRaw, resolveMaxStdin } = require('../lib/hook-input');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const CANONICAL_HOOK_IDS = Object.freeze({
   'config-protection': 'pre:config-protection',
@@ -13,8 +13,6 @@ const CANONICAL_HOOK_IDS = Object.freeze({
   'block-no-verify': 'pre:bash:dispatcher',
   'pre-bash-commit-quality': 'pre:bash:dispatcher',
 });
-const KNOWN_HOOKS = Object.freeze(Object.fromEntries(Object.keys(CANONICAL_HOOK_IDS)
-  .map(name => [name, path.join(REPO_ROOT, 'scripts', 'hooks', `${name}.js`)])));
 function getHookFlags() { return require('../lib/hook-flags'); }
 function parseArgs(argv) {
   let hookTarget = null;
@@ -24,8 +22,8 @@ function parseArgs(argv) {
   }
   return { hookTarget };
 }
-function resolveHookScript(hookTarget) {
-  return Object.hasOwn(KNOWN_HOOKS, hookTarget || '') ? KNOWN_HOOKS[hookTarget] : null;
+function resolveHookId(hookTarget) {
+  return Object.hasOwn(CANONICAL_HOOK_IDS, hookTarget || '') ? CANONICAL_HOOK_IDS[hookTarget] : null;
 }
 function normalizeAntigravityToClaude(payload) {
   const toolCall = payload.toolCall || {};
@@ -85,7 +83,8 @@ async function main(providedRaw) {
       emitAntigravityDecision('allow');
       return;
     }
-    if (!Object.hasOwn(CANONICAL_HOOK_IDS, hookTarget || '')) {
+    const hookId = resolveHookId(hookTarget);
+    if (!hookId) {
       emitAntigravityDecision('deny', 'Unsupported ECC safety hook');
       return;
     }
@@ -107,8 +106,8 @@ async function main(providedRaw) {
     const target = normalized.tool_name === 'Bash' ? normalized.tool_input.command : normalized.tool_input.file_path;
     if (typeof target !== 'string' || !target.trim()) throw new Error('Missing native tool arguments');
     const result = spawnSync(process.execPath, [
-      path.join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-bridge.js'),
-      '--mode', 'pre-tool-use', '--hook', CANONICAL_HOOK_IDS[hookTarget],
+      path.join(REPO_ROOT, 'scripts', 'tools', 'antigravity-hook-bridge.js'),
+      '--mode', 'pre-tool-use', '--hook', hookId,
     ], {
       input: JSON.stringify(normalized),
       encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024,
@@ -123,4 +122,4 @@ async function main(providedRaw) {
   }
 }
 if (require.main === module) main();
-module.exports = { protocol: 'ecc.antigravity-cli.v1', KNOWN_HOOKS, CANONICAL_HOOK_IDS, normalizeAntigravityToClaude, resolveHookScript, main, getHookFlags };
+module.exports = { protocol: 'ecc.antigravity-cli.v1', CANONICAL_HOOK_IDS, normalizeAntigravityToClaude, resolveHookId, main, getHookFlags };

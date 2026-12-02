@@ -4,7 +4,7 @@
  * Issue #2107: previously .cursor/hooks.json wired `npx block-no-verify@1.1.2`,
  * which over-matches and blocks legitimate commits whose message body
  * mentions `--no-verify` or `-n`. The event-level dispatcher delegates
- * to the local scripts/hooks/block-no-verify.js so Cursor users get the
+ * to the native pre:bash:block-no-verify id so Cursor users get the
  * same flag-position-aware matcher Claude Code already uses.
  */
 

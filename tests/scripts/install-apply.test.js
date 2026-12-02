@@ -3,6 +3,7 @@
  */
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -255,8 +256,8 @@ function runTests() {
       assert.ok(fs.existsSync(path.join(claudeRoot, 'rules', 'ecc', 'common', 'coding-style.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'rules', 'ecc', 'typescript', 'testing.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'commands', 'plan.md')));
-      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'hooks', 'session-end.js')));
-      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'hooks', 'hookify-runtime.js')));
+      assert.ok(fs.existsSync(path.join(claudeRoot, 'bin', 'ecc-hook')));
+      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'tools', 'ecc-statusline.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'lib', 'utils.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'skills', 'tdd-workflow', 'SKILL.md')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'skills', 'coding-standards', 'SKILL.md')));
@@ -355,26 +356,6 @@ function runTests() {
           `Installed Cursor event ${eventName} should use one dispatcher`
         );
       }
-
-      const installedShellDispatcher = path.join(
-        projectDir,
-        '.cursor',
-        'hooks',
-        'before-shell-execution.js'
-      );
-      const blocked = spawnSync(process.execPath, [installedShellDispatcher], {
-        cwd: projectDir,
-        env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir },
-        input: JSON.stringify({ command: 'git commit --no-verify -m test' }),
-        encoding: 'utf8',
-        timeout: DEFAULT_INSTALL_APPLY_TIMEOUT_MS,
-      });
-      assert.strictEqual(
-        blocked.status,
-        2,
-        `Installed Cursor dispatcher should preserve blocking exit codes: ${blocked.stderr}`
-      );
-      assert.match(blocked.stderr, /BLOCKED/);
       assert.ok(mcpConfig.mcpServers['chrome-devtools'], 'Should install shared MCP servers into Cursor');
 
       const statePath = path.join(projectDir, '.cursor', 'ecc-install-state.json');
@@ -391,6 +372,65 @@ function runTests() {
         )),
         'Should record manifest command file copy operation'
       );
+    } finally {
+      cleanup(homeDir);
+      cleanup(projectDir);
+    }
+  })) passed++; else failed++;
+
+  const nativeHook = path.join(__dirname, '..', '..', 'target', 'release', 'ecc-hook');
+  const runInstalledCursorShellHook = (projectDir, homeDir, args) => spawnSync(args[0], args.slice(1), {
+    cwd: projectDir,
+    env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, CLAUDE_PLUGIN_ROOT: '', ECC_PLUGIN_ROOT: '' },
+    input: JSON.stringify({ command: 'git commit --no-verify -m test' }),
+    encoding: 'utf8',
+    timeout: DEFAULT_INSTALL_APPLY_TIMEOUT_MS,
+  });
+
+  if (!fs.existsSync(nativeHook)) {
+    console.log(`  - SKIPPED installed Cursor dispatcher blocks through the native binary: ${nativeHook} is missing; run cargo build --release -p ecc-hook`);
+  } else if (test('installed Cursor dispatcher blocks through the native binary', () => {
+    const homeDir = createTempDir('install-apply-home-');
+    const projectDir = createTempDir('install-apply-project-');
+
+    try {
+      const result = run(['--target', 'cursor', 'typescript', '--enable-hooks'], { cwd: projectDir, homeDir });
+      assert.strictEqual(result.code, 0, result.stderr);
+      const installedBinary = path.join(projectDir, '.cursor', 'target', 'release', 'ecc-hook');
+      fs.mkdirSync(path.dirname(installedBinary), { recursive: true });
+      fs.copyFileSync(nativeHook, installedBinary);
+      fs.chmodSync(installedBinary, 0o755);
+      const blocked = runInstalledCursorShellHook(projectDir, homeDir, [
+        process.execPath,
+        path.join(projectDir, '.cursor', 'hooks', 'before-shell-execution.js'),
+      ]);
+      assert.strictEqual(blocked.status, 2, `Installed Cursor dispatcher should block --no-verify: ${blocked.stderr}`);
+      assert.match(blocked.stderr, /BLOCKED/);
+    } finally {
+      cleanup(homeDir);
+      cleanup(projectDir);
+    }
+  })) passed++; else failed++;
+
+  if (test('installed Cursor hooks fail open when the native binary is missing', () => {
+    const homeDir = createTempDir('install-apply-home-');
+    const projectDir = createTempDir('install-apply-project-');
+
+    try {
+      const result = run(['--target', 'cursor', 'typescript', '--enable-hooks'], { cwd: projectDir, homeDir });
+      assert.strictEqual(result.code, 0, result.stderr);
+      const dispatcher = runInstalledCursorShellHook(projectDir, homeDir, [
+        process.execPath,
+        path.join(projectDir, '.cursor', 'hooks', 'before-shell-execution.js'),
+      ]);
+      assert.strictEqual(dispatcher.status, 0, `Installed Cursor dispatcher should fail open: ${dispatcher.stderr}`);
+      const launcher = runInstalledCursorShellHook(projectDir, homeDir, [
+        'sh',
+        path.join(projectDir, '.cursor', 'bin', 'ecc-hook'),
+        'pre:bash:block-no-verify',
+      ]);
+      assert.strictEqual(launcher.status, 0, launcher.stderr);
+      assert.match(launcher.stderr, /native binary missing/);
     } finally {
       cleanup(homeDir);
       cleanup(projectDir);
@@ -704,7 +744,7 @@ function runTests() {
       assert.ok(fs.existsSync(path.join(claudeRoot, 'commands', 'plan.md')));
       assert.ok(!fs.existsSync(path.join(claudeRoot, 'hooks', 'hooks.json')));
       assert.ok(readJson(path.join(claudeRoot, 'settings.json')).hooks.SessionStart);
-      assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'hooks', 'session-end.js')));
+      assert.ok(fs.existsSync(path.join(claudeRoot, 'bin', 'ecc-hook')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'scripts', 'lib', 'session-manager.js')));
       assert.ok(fs.existsSync(path.join(claudeRoot, 'plugin.json')));
 
@@ -1180,15 +1220,12 @@ function runTests() {
         );
         assert.ok(installedBashDispatcherEntry);
         const command = installedBashDispatcherEntry.hooks[0].command;
-        assert.ok(command.startsWith('node -e '));
-        assert.ok(command.includes('plugin-hook-bootstrap.js'));
-        assert.ok(command.includes('pre-bash-dispatcher.js'));
-        assert.ok(
-          command.includes(Buffer.from(installedRoot, 'utf8').toString('base64')),
-          `${target} command should encode its absolute root without shell interpolation`
+        assert.strictEqual(
+          command,
+          launcherCommand('pre:bash:dispatcher', installedRoot.replace(/[\\"$`]/g, match => `\\${match}`)),
+          `${target} command should run the installed launcher with its root quoted for the shell`
         );
-        assert.ok(!command.includes(claudeRoot));
-        assert.ok(!command.includes('var e=process.env.CLAUDE_PLUGIN_ROOT;'));
+        assert.ok(fs.existsSync(path.join(installedRoot, 'bin', 'ecc-hook')), `${target} should install the launcher`);
         assert.ok(!command.includes('${CLAUDE_PLUGIN_ROOT}'));
 
         const smokeEntry = settings.hooks.PreToolUse.find(
@@ -1225,7 +1262,7 @@ function runTests() {
     const claudeRoot = path.join(projectDir, '.claude');
     const userPackagePath = path.join(claudeRoot, 'package.json');
     const scriptsPackagePath = path.join(claudeRoot, 'scripts', 'package.json');
-    const hooksPackagePath = path.join(claudeRoot, 'scripts', 'hooks', 'package.json');
+    const toolsPackagePath = path.join(claudeRoot, 'scripts', 'tools', 'package.json');
     const libPackagePath = path.join(claudeRoot, 'scripts', 'lib', 'package.json');
     const userPackage = '{"name":"user-claude-config","type":"module"}\n';
     const userScriptsPackage = '{"name":"user-claude-scripts","type":"module"}\n';
@@ -1243,20 +1280,20 @@ function runTests() {
       assert.strictEqual(firstInstall.code, 0, firstInstall.stderr);
       assert.strictEqual(fs.readFileSync(userPackagePath, 'utf8'), userPackage);
       assert.strictEqual(fs.readFileSync(scriptsPackagePath, 'utf8'), userScriptsPackage);
-      assert.deepStrictEqual(readJson(hooksPackagePath), { type: 'commonjs' });
+      assert.deepStrictEqual(readJson(toolsPackagePath), { type: 'commonjs' });
       assert.deepStrictEqual(readJson(libPackagePath), { type: 'commonjs' });
 
       const hookResult = spawnSync(
         process.execPath,
-        [path.join(claudeRoot, 'scripts', 'hooks', 'block-no-verify.js')],
+        ['-e', `process.stdout.write(typeof require(${JSON.stringify(path.join(claudeRoot, 'scripts', 'lib', 'hook-input.js'))}).readStdinRaw === 'function' ? 'yes' : 'no')`],
         {
-          input: JSON.stringify({ tool_input: { command: 'git commit --no-verify' } }),
+          input: '',
           encoding: 'utf8',
           cwd: projectDir,
         }
       );
-      assert.strictEqual(hookResult.status, 2, hookResult.stderr);
-      assert.match(hookResult.stderr, /no-verify/i);
+      assert.strictEqual(hookResult.status, 0, hookResult.stderr);
+      assert.strictEqual(hookResult.stdout, 'yes');
 
       const secondInstall = run(
         ['--target', 'claude-project', '--modules', 'hooks-runtime', '--enable-hooks'],
@@ -1267,7 +1304,7 @@ function runTests() {
       assert.strictEqual(fs.readFileSync(scriptsPackagePath, 'utf8'), userScriptsPackage);
 
       const state = readJson(path.join(claudeRoot, 'ecc', 'install-state.json'));
-      const boundaryPaths = [hooksPackagePath, libPackagePath].map(file => fs.realpathSync(file));
+      const boundaryPaths = [toolsPackagePath, libPackagePath].map(file => fs.realpathSync(file));
       const packageBoundaryOperations = state.operations.filter(operation => (
         boundaryPaths.includes(operation.destinationPath)
       ));

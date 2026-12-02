@@ -14,7 +14,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { schedule, completedTrialKeys, isAuthenticationFailure } = require('./lib');
-const { ARMS, armSettings, resolveRef, materializeTree } = require('./arms');
+const { ARMS, armSettings, resolveRef, requireNativeGate } = require('./arms');
 const { loadIntentScenarios, graderIsSound, formatGraderScores, runIntentTrial, SUPPORTED_ARMS } = require('./intent-eval');
 const { renderHoles, difficulty, isValidTrial } = require('./coverage');
 const evidence = require('./evidence');
@@ -29,7 +29,7 @@ const USAGE = [
   '  --allow-real-provider   run real Claude sessions (each trial is several billed turns)',
   '  --judge-model <model>   model playing the user (default: haiku)',
   '  --claude <executable>   CLI executable for both agent and simulated user',
-  `  --arms <a,b,...>        ${SUPPORTED_ARMS.join(', ')} (default: off,gate,placebo)`,
+  `  --arms <a,b,...>        ${SUPPORTED_ARMS.join(', ')} (default: off,gate)`,
   '  --scenarios <a,b,...>   scenario ids (default: all)',
   '  --reps <n>              repetitions per scenario and arm (default: 3)',
   '  --user-turns <n>        how many times the user will answer (default: 3)',
@@ -45,8 +45,8 @@ const USAGE = [
 function parseArgs(argv) {
   const options = {
     out: null, model: null, judgeModel: 'haiku', claude: 'claude',
-    arms: ['off', 'gate', 'placebo'], scenarios: null, reps: 3, userTurns: 3,
-    candidateRef: 'HEAD', mainRef: 'upstream/main', maxTurns: 40, timeoutMin: 15, seed: 11,
+    arms: ['off', 'gate'], scenarios: null, reps: 3, userTurns: 3,
+    maxTurns: 40, timeoutMin: 15, seed: 11,
     allowRealProvider: false, dryRun: false, summarizeOnly: false, verifyOnly: false, checkGraders: false, help: false
   };
   const list = value => value.split(',').map(item => item.trim()).filter(Boolean);
@@ -68,8 +68,6 @@ function parseArgs(argv) {
     else if (arg === '--scenarios') options.scenarios = list(next());
     else if (arg === '--reps') options.reps = positive(next(), '--reps');
     else if (arg === '--user-turns') options.userTurns = positive(next(), '--user-turns');
-    else if (arg === '--candidate-ref') options.candidateRef = next();
-    else if (arg === '--main-ref') options.mainRef = next();
     else if (arg === '--max-turns') options.maxTurns = positive(next(), '--max-turns');
     else if (arg === '--timeout-min') options.timeoutMin = positive(next(), '--timeout-min');
     else if (arg === '--seed') options.seed = positive(next(), '--seed');
@@ -243,21 +241,20 @@ function main() {
   fs.mkdirSync(path.join(options.out, 'transcripts'), { recursive: true });
   const resultsFile = path.join(options.out, 'results.jsonl');
   const metaFile = path.join(options.out, 'meta.json');
-  const trees = { candidate: resolveRef(REPO_ROOT, options.candidateRef) };
-  if (options.arms.includes('main')) trees.main = resolveRef(REPO_ROOT, options.mainRef);
+  const sha = resolveRef(REPO_ROOT, 'HEAD');
   const configuration = {
-    model: options.model, judgeModel: options.judgeModel, candidateSha: trees.candidate, mainSha: trees.main || null,
+    model: options.model, judgeModel: options.judgeModel, candidateSha: sha,
     reps: options.reps, userTurns: options.userTurns, arms: options.arms, scenarios: scenarios.map(scenario => scenario.id),
     maxTurns: options.maxTurns, timeoutMin: options.timeoutMin, seed: options.seed
   };
   const meta = {
-    model: options.model, judgeModel: options.judgeModel, sha: trees.candidate, mainSha: trees.main || null,
+    model: options.model, judgeModel: options.judgeModel, sha,
     reps: options.reps, userTurns: options.userTurns, arms: options.arms,
     scenarios: scenarios.map(scenario => scenario.id), maxTurns: options.maxTurns, timeoutMin: options.timeoutMin,
     seed: options.seed, configuration,
     scenarioFingerprints: Object.fromEntries(scenarios.map(scenario => [scenario.id, evidence.hashDirectory(scenario.root)])),
     sourceFingerprints: Object.fromEntries([
-      'run-intent.js', 'coverage.js', 'intent-eval.js', 'lib.js', 'session.js', 'user-sim.js', 'arms.js', 'arm-patch.js', 'evidence.js',
+      'run-intent.js', 'coverage.js', 'intent-eval.js', 'lib.js', 'session.js', 'user-sim.js', 'arms.js', 'evidence.js',
       '../context-profiles/ai-eval-lib.js'
     ].map(name => [name, evidence.hashFile(path.resolve(__dirname, name))]))
   };
@@ -294,12 +291,9 @@ function main() {
         throw new Error(`${scenario.id}: grader scores ${formatGraderScores(scores)}; fix it before spending sessions`);
       }
     }
-    const treeRoots = {};
-    for (const [name, sha] of Object.entries(trees)) {
-      treeRoots[name] = materializeTree(REPO_ROOT, sha, path.join(workRoot, 'trees', name));
-    }
+    if (options.arms.some(arm => ARMS[arm].gate)) requireNativeGate(REPO_ROOT);
     const armSettingsByName = Object.fromEntries(
-      options.arms.map(arm => [arm, armSettings(ARMS[arm].gate ? treeRoots[ARMS[arm].tree] : null)])
+      options.arms.map(arm => [arm, armSettings(ARMS[arm].gate ? REPO_ROOT : null)])
     );
     // Failed attempts remain in results.jsonl for audit, but the scheduled key
     // is complete only after a valid trial has been recorded.

@@ -1,13 +1,14 @@
 # GateGuard evaluation
 
 How to tell whether a change to the fact-forcing gate
-(`scripts/hooks/gateguard-fact-force.js`) improves it: ask the right question
+(native `ecc-hook` ids `pre:edit-write:gateguard-fact-force` and
+`pre:powershell:gateguard-fact-force`, code in `crates/ecc-hook/src/gateguard/`) improves it: ask the right question
 at the right time, deny less where a denial repeats work already done, and
 never let a security-critical target through.
 
 `scripts/dev/gateguard-eval.js` replays a corpus of realistic sessions against
 the working-tree hook and against the hook at one or more git refs, and
-compares the decisions. `tests/hooks/gateguard-scenarios.test.js` replays the
+compares the decisions. `crates/ecc-hook/tests/gateguard_scenarios.rs` replays the
 same corpus against the working tree only and fails if any step's decision
 changes.
 
@@ -61,9 +62,10 @@ Each scenario runs in its own temp project (files, symlinks and hard links
 created from the fixture), with its own transcript, `GATEGUARD_STATE_DIR`, `HOME` and a
 clean environment (`PATH`, `CLAUDE_PROJECT_DIR`, plus the scenario's `env`),
 in a fresh worker thread, so module state and state files never leak between
-scenarios or hooks. A baseline hook is materialised from `git show
-<ref>:scripts/hooks/gateguard-fact-force.js` plus every file it requires
-relatively at that ref, into a temp tree that mirrors the repo layout.
+scenarios or hooks. A baseline hook is materialised from the former Node hook file at
+`<ref>` plus every file it requires relatively at that ref, into a temp tree
+that mirrors the repo layout. Refs after the move to the native binary have no
+Node hook to materialise.
 
 ## Results
 
@@ -206,7 +208,7 @@ node scripts/dev/gateguard-eval.js --markdown --baseline upstream/main --baselin
 node scripts/dev/gateguard-eval.js --json > gateguard-eval.json
 node scripts/dev/gateguard-eval.js --baseline upstream/main --sarif gateguard-eval.sarif
 node scripts/dev/gateguard-latency.js --baseline upstream/main --runs 40
-node tests/hooks/gateguard-scenarios.test.js
+cargo nextest run -p ecc-hook --test gateguard_scenarios
 ```
 
 `--baseline <ref>` takes any ref and can be repeated (default
@@ -274,7 +276,7 @@ the target file and profiles the change, which `main` does not do. Each hook
 call is a new Node process, so the code a call runs is also compiled on that
 call, and that compilation is most of the remaining difference. A V8 code
 cache written after each run was tried and measured end to end through
-`run-with-flags.js`: setting it up and loading the cached code cost about as
+the former Node hook runner: setting it up and loading the cached code cost about as
 much as the compilation it saved.
 
 Each commit of this round was measured the same way (40 samples per call

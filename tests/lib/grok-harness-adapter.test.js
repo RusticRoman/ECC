@@ -3,6 +3,7 @@
  */
 
 const assert = require('assert');
+const { launcherCommand } = require('../helpers/ecc-hook-command');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -79,10 +80,10 @@ function runTests() {
     const files = [
       'scripts/lib/hook-flags.js',
       'scripts/lib/resolve-ecc-root.js',
-      'scripts/hooks/plugin-hook-bootstrap.js',
-      'scripts/hooks/run-with-flags.js',
-      'scripts/hooks/observe-runner.js',
-      'scripts/hooks/posttooluse-dispatcher.js',
+      'crates/ecc-hook/src/dispatch.rs',
+      'crates/ecc-hook/src/root.rs',
+      'crates/ecc-hook/src/hooks/observe_runner.rs',
+      'crates/ecc-hook/src/hooks/posttooluse_dispatcher.rs',
     ];
     for (const relative of files) {
       const source = fs.readFileSync(path.join(repoRoot, relative), 'utf8');
@@ -128,6 +129,15 @@ function runTests() {
     assert.strictEqual(projected.hooks.PreToolUse[3].matcher, '^(run_terminal_command|run_terminal_command)$');
     assert.strictEqual(projected.hooks.PreToolUse[4].matcher, 'Write');
     assert.strictEqual(JSON.stringify(source), original);
+  })) passed++; else failed++;
+
+  if (test('Grok hook projection resolves the launcher root from GROK_PLUGIN_ROOT first', () => {
+    const source = { hooks: { SessionStart: [{ matcher: '.*', hooks: [{ type: 'command', command: launcherCommand('session:start') }] }] } };
+    const projected = JSON.parse(transformInstallContent({
+      sourceRelativePath: 'hooks/hooks.json',
+      contentTransform: { type: 'grok-hooks', nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe' },
+    }, JSON.stringify(source)));
+    assert.strictEqual(projected.hooks.SessionStart[0].hooks[0].command, launcherCommand('session:start', '${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}'));
   })) passed++; else failed++;
 
   if (test('Grok hook projection keeps Node lookup portable outside Windows', () => {

@@ -21,7 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const {
   LOOPBACK_HOSTNAMES,
   buildAllowedHostnames,
@@ -126,19 +126,24 @@ function loadMcps(_root) {
   if (fs.existsSync(dir)) { for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.json'))) { try { const d = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); r.push({ f, s: Object.entries(d.mcpServers || {}).map(([k, v]) => ({ n: k, cmd: typeof v === 'object' ? (v.command || v.url || '') : String(v), args: v.args || [], env: v.env ? Object.keys(v.env).reduce((a,k)=>{a[k]='••••••'; return a;}, {}) : {}, type: v.type || 'stdio' })) }); } catch (e) { console.error('[ECC] Failed to parse mcp-configs/' + f + ':', e.message); } } }
   return r;
 }
+let postToolUseChildren = null;
 function loadPostToolUseChildren(root) {
   if (path.resolve(root) !== ROOT) return [];
+  if (postToolUseChildren) return postToolUseChildren;
   try {
-    const dispatcher = require(path.join(root, 'scripts', 'hooks', 'posttooluse-dispatcher.js'));
-    return [
-      ...dispatcher.SYNC_HOOKS.map(hook => ({ ...hook, mode: 'sync' })),
-      ...dispatcher.ASYNC_HOOKS.map(hook => ({ ...hook, mode: 'async' })),
-    ].map(hook => ({
+    const result = spawnSync('sh', [path.join(root, 'bin', 'ecc-hook'), '--list'], {
+      input: '', encoding: 'utf8', timeout: 10000, env: { ...process.env, CLAUDE_PLUGIN_ROOT: root },
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0 || !result.stdout.trim()) throw new Error('ecc-hook --list returned no registry');
+    const listing = JSON.parse(result.stdout);
+    postToolUseChildren = (listing.dispatcher || []).map(hook => ({
       ev: 'PostToolUse',
       m: hook.matcher,
       id: hook.id,
       d: `Managed by the consolidated PostToolUse ${hook.mode} dispatcher`,
     }));
+    return postToolUseChildren;
   } catch (error) {
     console.error('[ECC] Failed to load PostToolUse dispatcher registry:', error.message);
     return [];

@@ -1,0 +1,72 @@
+name	category	use
+rust-patterns	Rust and Python	Writing Rust: ownership, errors, traits, concurrency
+rust-review	Rust and Python	Type /rust-review to review a Rust diff (runs rust-reviewer)
+rust-build	Rust and Python	Type /rust-build when cargo fails (runs rust-build-resolver)
+rust-reviewer	Rust and Python	Agent: Rust review for lifetimes, unsafe, error handling
+rust-build-resolver	Rust and Python	Agent: minimal fixes for cargo and borrow-checker errors
+python-patterns	Rust and Python	Writing Python: typing, idioms, structure
+python-review	Rust and Python	Type /python-review to review a Python diff
+python-reviewer	Rust and Python	Agent: Python review for types, security, idioms
+fastapi-patterns	Rust and Python	FastAPI structure, Pydantic v2, DI, async handlers
+fastapi-review	Rust and Python	Type /fastapi-review to review a FastAPI app
+fastapi-reviewer	Rust and Python	Agent: FastAPI async, DI, schema and OpenAPI review
+pytorch-patterns	Rust and Python	Training loops, data loading, reproducibility
+pytorch-build-resolver	Rust and Python	Agent: tensor shape, CUDA and DataLoader errors
+kubernetes-patterns	Infrastructure and data	GKE manifests, probes, RBAC, autoscaling, kubectl debugging
+docker-patterns	Infrastructure and data	Dockerfiles, Compose, container hardening
+terraform-patterns	Infrastructure and data	Module layout, remote state, safe plan and apply
+deployment-patterns	Infrastructure and data	CI/CD, health checks, rollback, readiness checklists
+postgres-patterns	Infrastructure and data	Schema, indexes, query plans, RLS
+redis-patterns	Infrastructure and data	Caching, locks, rate limits, pub/sub
+database-migrations	Infrastructure and data	Expand-contract renames, concurrent indexes, backfills
+database-reviewer	Infrastructure and data	Agent: SQL, schema and migration review
+api-design	Design and architecture	REST naming, status codes, pagination, versioning
+backend-patterns	Design and architecture	Server patterns (written for Node, Express, Next.js)
+error-handling	Design and architecture	Typed errors, retries, circuit breakers
+hexagonal-architecture	Design and architecture	Ports and adapters, domain boundaries
+architecture-decision-records	Design and architecture	Record a decision as an ADR in docs/adr/
+latency-critical-systems	Design and architecture	p50/p95/p99, freshness and queue-depth budgets
+content-hash-cache-pattern	Design and architecture	SHA-256 keyed caches for slow file processing
+architect	Design and architecture	Agent: system design and trade-off review
+type-design-analyzer	Design and architecture	Agent: are invariants expressed in the types
+performance-optimizer	Design and architecture	Agent: find and fix bottlenecks
+cost-aware-llm-pipeline	LLM and agents	Model routing by task, budgets, retries
+prompt-caching-strategy	LLM and agents	Raise prompt cache hit rate, lower API cost
+iterative-retrieval	LLM and agents	Give a subagent the context it lacks, in passes
+regex-vs-llm-structured-text	LLM and agents	Regex first, LLM only for low-confidence fields
+eval-harness	LLM and agents	Define capability and regression evals, pass@k
+agent-eval	LLM and agents	Compare coding agents on your own tasks
+mcp-server-patterns	LLM and agents	Build an MCP server (TypeScript SDK)
+mcp-dependency-review	LLM and agents	Check .mcp.json for unpinned packages, no execution
+agent-security-hardening	LLM and agents	Agents that read untrusted content or hold credentials
+mle-workflow	LLM and agents	Data contracts, reproducible training, model rollout
+mle-reviewer	LLM and agents	Agent: ML leakage, reproducibility, monitoring review
+rag-pipeline-reviewer	LLM and agents	Agent: chunking, embeddings, retrieval quality
+hipaa-compliance	Healthcare	Entry point for HIPAA, PHI, BAAs, breach posture
+healthcare-phi-compliance	Healthcare	PHI classification, row-level access, audit trails
+healthcare-emr-patterns	Healthcare	EMR/EHR encounter and prescription workflows
+healthcare-cdss-patterns	Healthcare	Drug interactions, dose checks, clinical scores
+healthcare-eval-harness	Healthcare	Patient-safety checks before a healthcare deploy
+healthcare-reviewer	Healthcare	Agent: clinical safety and PHI review
+security-scan	Security and quality	Scan .claude/ config with AgentShield (npx download)
+production-audit	Security and quality	Local "what breaks in prod" audit, no upload
+security-reviewer	Security and quality	Agent: injection, secrets, SSRF, unsafe crypto
+silent-failure-hunter	Security and quality	Agent: swallowed errors and bad fallbacks
+build-error-resolver	Security and quality	Agent: build and type errors (TypeScript focused)
+save-session	Sessions and repo	Type /save-session to write state to ~/.claude/session-data/
+resume-session	Sessions and repo	Type /resume-session to pick up the last saved state
+strategic-compact	Sessions and repo	Compact at a phase boundary, not at the limit
+context-budget	Sessions and repo	Check how much context is left
+token-budget-advisor	Sessions and repo	Offers 25/50/75/100% answer depth before answering
+search-first	Sessions and repo	Look for an existing package or tool before writing code
+codebase-onboarding	Sessions and repo	Map an unfamiliar repo and draft a CLAUDE.md
+documentation-lookup	Sessions and repo	Current library docs via Context7 MCP
+git-workflow	Sessions and repo	Branching, commit hygiene, rebase vs merge
+github-ops	Sessions and repo	Issues, PRs, CI and releases through gh
+hookify	Hook control	Type /hookify to turn a behavior into a block or warn rule
+hookify-rules	Hook control	Rule file format: .claude/hookify.*.local.md
+hookify-list	Hook control	Type /hookify-list to see active rules
+hookify-configure	Hook control	Type /hookify-configure to enable or disable rules
+hookify-help	Hook control	Type /hookify-help for the rule syntax
+gateguard	Hook control	How the GateGuard hook decides, and how to satisfy it
+continuous-learning-v2	Hook control	Turns observed sessions into "instincts" (local files)

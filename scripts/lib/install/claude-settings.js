@@ -255,7 +255,7 @@ function replacePluginRootPlaceholders(value, pluginRoot) {
   return value;
 }
 
-function resolveManagedHookCommands(managedHooks, targetRoot) {
+function resolveManagedHookCommands(managedHooks, targetRoot, quotedRoot) {
   const encodedRoot = Buffer.from(targetRoot, 'utf8').toString('base64');
   const rootExpression = `Buffer.from('${encodedRoot}','base64').toString('utf8')`;
   const resolveCommand = command => {
@@ -264,6 +264,8 @@ function resolveManagedHookCommands(managedHooks, targetRoot) {
       return command;
     }
     const resolved = command
+      .split(`"${PLUGIN_ROOT_PLACEHOLDER}`)
+      .join(`"${quotedRoot}`)
       .split(PLUGIN_ROOT_ENV_PROLOGUE)
       .join(`var e=${rootExpression};`);
     if (PLUGIN_ROOT_ENV_READ.test(resolved)) {
@@ -301,8 +303,9 @@ function materializeManagedHooks(hooksConfig, targetRoot) {
   if (!isNonEmptyString(targetRoot)) {
     throw new Error('Invalid Claude target root: expected a non-empty string');
   }
-  return validateManagedHooks(resolveManagedHookCommands(
-    replacePluginRootPlaceholders(hooksConfig.hooks, targetRoot),
+  const quotedRoot = targetRoot.replace(/[\\"$`]/g, match => `\\${match}`);
+  return validateManagedHooks(replacePluginRootPlaceholders(
+    resolveManagedHookCommands(hooksConfig.hooks, targetRoot, quotedRoot),
     targetRoot
   ));
 }

@@ -14,7 +14,7 @@ User request → Claude picks a tool → PreToolUse hook runs → Tool executes 
 - **Stop** hooks run after each Claude response.
 - **SessionStart/SessionEnd** hooks run at session lifecycle boundaries.
 - **PreCompact** hooks run before context compaction, useful for saving state.
-- **UserPromptSubmit** hooks run when the user submits a prompt, before Claude sees it. Their JSON output can inject `additionalContext` for the turn (used by `user-prompt:context-gate` to run an end-of-session checkpoint protocol at high context usage). **Enforcement is opt-in**: by default the gate runs in `advisory` mode — completely inert, doing no per-prompt work and suppressing nothing. Setting `ECC_CONTEXT_GATE_MODE=enforce` turns on the protocol: at or above the gate threshold it orders a clean stopping point and a session-scoped checkpoint (written under the handoff dir, never the project root), and the advisory hooks defer — `suggest-compact` and `ecc-context-monitor` suppress their `/compact` suggestions and context warnings (via `scripts/lib/context-gate-state.js`) so the gate owns end-of-session messaging without contradiction. When the gate cannot evaluate usage (missing/unreadable transcript), or is left in advisory mode, those hooks keep their own warnings.
+- **UserPromptSubmit** hooks run when the user submits a prompt, before Claude sees it. Their JSON output can inject `additionalContext` for the turn (used by `user-prompt:context-gate` to run an end-of-session checkpoint protocol at high context usage). **Enforcement is opt-in**: by default the gate runs in `advisory` mode - completely inert, doing no per-prompt work and suppressing nothing. Setting `ECC_CONTEXT_GATE_MODE=enforce` turns on the protocol: at or above the gate threshold it orders a clean stopping point and a session-scoped checkpoint (written under the handoff dir, never the project root), and the advisory hooks defer - `suggest-compact` and `ecc-context-monitor` suppress their `/compact` suggestions and context warnings (via the shared gate state in `crates/ecc-hook`) so the gate owns end-of-session messaging without contradiction. When the gate cannot evaluate usage (missing/unreadable transcript), or is left in advisory mode, those hooks keep their own warnings.
 
 ## Hooks in This Plugin
 
@@ -121,8 +121,8 @@ export ECC_HOOK_PROFILE=standard
 export ECC_DISABLED_HOOKS="pre:bash:tmux-reminder,post:edit:typecheck"
 
 # Lower the hook input cap in bytes (default and maximum: 1048576).
-# run-with-flags.js adds runner-level fail-closed handling for
-# pre:edit-write:gateguard-fact-force and pre:mcp-health-check because they
+# The ecc-hook binary blocks pre:edit-write:gateguard-fact-force and
+# pre:mcp-health-check on oversized input because they
 # cannot inspect the complete request. Other safety hooks, including the Bash
 # dispatcher and config protection, retain their own fail-closed behavior.
 # If a trusted tool call legitimately exceeds the cap, retry with a smaller
@@ -195,6 +195,13 @@ Hooks are shell commands that receive tool input as JSON on stdin. A hook with
 no decision or context to return should leave stdout empty. Only explicit hook
 output, such as a deny decision or `additionalContext`, should be written to
 stdout; the input payload must not be echoed as a no-op response.
+
+Register your hook as its own command in settings. ECC's Node hook runner and
+its shell variant were removed when the hooks moved to the native `ecc-hook`
+binary, so a user-written hook can no longer be wrapped by ECC to pick up
+`ECC_HOOK_PROFILE` or `ECC_DISABLED_HOOKS` gating; read those variables in
+your own script if you want the same switches. `bin/ecc-hook` runs only the ids
+built into `crates/ecc-hook`.
 
 **Basic structure:**
 
@@ -320,4 +327,4 @@ Hook logic is implemented in Node.js scripts for cross-platform behavior on Wind
 
 - [rules/common/hooks.md](../rules/common/hooks.md) — Hook architecture guidelines
 - [skills/strategic-compact/](../skills/strategic-compact/) — Strategic compaction skill
-- [scripts/hooks/](../scripts/hooks/) — Hook script implementations
+- [crates/ecc-hook/](../crates/ecc-hook/) - Rust hook implementations, run by `bin/ecc-hook <id>`

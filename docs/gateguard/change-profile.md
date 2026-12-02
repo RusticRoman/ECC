@@ -2,13 +2,13 @@
 
 Rationale for how GateGuard reads the change itself: which questions a
 denial asks and which edits pass as trivial
-(`scripts/lib/gateguard-change-profile.js`, `gateguard-code-lexer.js` and
-`gateguard-file-context.js`). Code comments point here as
+(`crates/ecc-hook/src/gateguard/change_profile.rs`, `code_lexer.rs` and
+`file_context.rs`). Code comments point here as
 `docs/gateguard/change-profile.md#<anchor>`; keep headings stable, since they
 are the anchors. The other decisions are in [design-notes.md](design-notes.md).
 ## Change profile
 
-`scripts/lib/gateguard-change-profile.js` reads the change the hook already
+`crates/ecc-hook/src/gateguard/change_profile.rs` reads the change the hook already
 receives (Edit `old_string`/`new_string`, each MultiEdit entry for the target,
 Write `content`) and derives three booleans: `touchesPublicSurface`,
 `touchesData` and `trivial`. It is string analysis of those texts and, for
