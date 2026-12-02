@@ -32,18 +32,15 @@ jobs:
       # times per push, with Windows lanes at 30 to 40 minutes each.
       matrix:
         include:
-          # Full suite: Linux on every supported Node line, current LTS on Windows and macOS.
+          # Full suite: Linux on every supported Node line, current LTS on macOS. Windows native is dropped (docs/rust-hooks/PLAN.md).
           - { os: ubuntu-latest, node: '18.x', pm: npm, scope: full }
           - { os: ubuntu-latest, node: '20.x', pm: npm, scope: full }
           - { os: ubuntu-latest, node: '22.x', pm: npm, scope: full }
-          - { os: windows-latest, node: '22.x', pm: npm, scope: full }
           - { os: macos-latest, node: '22.x', pm: npm, scope: full }
-          # Package-manager lanes on current LTS. Bun has limited Windows support.
+          # Package-manager lanes on current LTS.
           - { os: ubuntu-latest, node: '22.x', pm: pnpm, scope: pm }
           - { os: ubuntu-latest, node: '22.x', pm: yarn, scope: pm }
           - { os: ubuntu-latest, node: '22.x', pm: bun, scope: pm }
-          - { os: windows-latest, node: '22.x', pm: pnpm, scope: pm }
-          - { os: windows-latest, node: '22.x', pm: yarn, scope: pm }
           - { os: macos-latest, node: '22.x', pm: pnpm, scope: pm }
           - { os: macos-latest, node: '22.x', pm: yarn, scope: pm }
           - { os: macos-latest, node: '22.x', pm: bun, scope: pm }
@@ -169,7 +166,6 @@ jobs:
         if: matrix.scope == 'full'
         shell: bash
         run: |
-          node tests/lib/observer-sessions.test.js
           node tests/commands/issue-review.test.js
 
       # Run tests. Full lanes run every file through a 4-process pool on Linux
