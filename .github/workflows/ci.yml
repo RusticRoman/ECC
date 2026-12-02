@@ -178,6 +178,10 @@ jobs:
       # their file list from the
       # suites that actually read the package-manager variable, so the lane
       # cannot drift out of date as tests are added.
+      - name: Build ecc-hook
+        shell: bash
+        run: cargo build --release --locked -p ecc-hook
+
       - name: Run tests
         shell: bash
         run: |
@@ -557,6 +561,9 @@ jobs:
           sudo apt-get install --no-install-recommends -y ripgrep
           rg --version
           printf 'ecc-pcre2-probe\n' | rg --pcre2 -- '^ecc-pcre2-probe$'
+
+      - name: Build ecc-hook
+        run: cargo build --release --locked -p ecc-hook
 
       - name: Run coverage
         env:

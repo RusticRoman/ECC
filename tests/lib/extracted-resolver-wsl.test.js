@@ -1,7 +1,5 @@
 'use strict';
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 const { spawnSync } = require('child_process');
 let passed = 0;
 let failed = 0;
