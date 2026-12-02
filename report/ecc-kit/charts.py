@@ -1,7 +1,7 @@
 import csv
 import re
 
-from chartstyle import *
+from chartstyle import BLUE, INK, REF, plt
 
 
 def tok(s):
@@ -26,7 +26,7 @@ vals = [trimmed, full]
 bars = ax.barh(labels, vals, color=[BLUE, REF], height=0.55)
 for b, v in zip(bars, vals):
     ax.text(v + 600, b.get_y() + b.get_height() / 2, f"{v:,}", va="center", color=INK)
-ax.set_xlim(0, 58000)
+ax.set_xlim(0, full * 1.15)
 ax.set_xlabel("Tokens added to every session before the first prompt")
 ax.grid(axis="y", visible=False)
 fig.savefig("fig/always-on.png")
@@ -51,6 +51,6 @@ for i, (_, r) in enumerate(top):
     ax.text(tok(r["on_invoke"]) / 1000 + 0.15, i, r["on_invoke"].replace("~", ""), va="center", color=INK)
 ax.set_xlabel("Thousand tokens loaded each time the item is used")
 ax.grid(axis="y", visible=False)
-ax.set_xlim(0, 19.5)
+ax.set_xlim(0, tok(top[-1][1]["on_invoke"]) / 1000 * 1.15)
 fig.savefig("fig/on-invoke.png")
 print(full, trimmed, round(sum(by.values())), {k: round(v) for k, v in items})
