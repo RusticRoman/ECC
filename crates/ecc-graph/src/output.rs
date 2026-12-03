@@ -18,8 +18,15 @@ pub fn render(hits: &[Hit], status: &[String], json: bool) -> String {
             out.push_str(&format!("{}:\n", h.group.as_deref().unwrap_or_default()));
         }
         group = h.group.as_ref();
+        let via = match &h.via {
+            Some(v) if h.via != h.group => format!("  ({v})"),
+            _ => String::new(),
+        };
         let test = if h.is_test { "  [test]" } else { "" };
-        out.push_str(&format!("{}:{}  {}{test}\n", h.path, h.line, h.enclosing));
+        out.push_str(&format!(
+            "{}:{}  {}{via}{test}\n",
+            h.path, h.line, h.enclosing
+        ));
     }
     out
 }

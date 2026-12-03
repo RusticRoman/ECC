@@ -78,7 +78,7 @@ pub struct Graph {
     pub(crate) refs: HashMap<String, Vec<Ref>>,
     pub(crate) inside: HashMap<String, Vec<(String, usize)>>,
     pub(crate) impls: HashMap<String, Vec<String>>,
-    pub(crate) traits: HashMap<String, String>,
+    pub(crate) traits: HashMap<String, Vec<String>>,
 }
 
 impl Graph {
@@ -108,7 +108,11 @@ impl Graph {
     }
 
     pub fn trait_of(&self, impl_method: &str) -> Option<&str> {
-        self.traits.get(impl_method).map(String::as_str)
+        self.traits_of(impl_method).first().map(String::as_str)
+    }
+
+    pub fn traits_of(&self, impl_method: &str) -> &[String] {
+        self.traits.get(impl_method).map_or(&[], Vec::as_slice)
     }
 }
 

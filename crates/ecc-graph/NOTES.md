@@ -96,11 +96,14 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
 
 ## Queries (Task 3)
 
-- Query latency on workboard-pilot (3 roots, 27 MB of SCIP, 4290 git files), debug build,
-  `refs wb_rules::Prices::cost`: 0.61 to 0.97 s (first run cold). An unoptimized debug build took
-  2.1 to 3.3 s, almost all in protobuf decode, symbol parsing and file hashing, so the workspace
-  `Cargo.toml` sets dev `opt-level = 3` for `ecc-graph`, `protobuf`, `scip` and `sha2`. Release
-  build: 0.50 to 0.65 s. The index was fresh, no rebuild started.
+- Query latency on workboard-pilot (3 roots, 27 MB of SCIP, 4290 git files), fresh index, no
+  rebuild started: release build 0.50 to 0.65 s for `callers wb_rules::Prices::cost`. The 1 s budget
+  is judged on the release build, and `tools/gates/cg-t3.sh` times that binary. A debug build takes
+  2.1 to 3.3 s, mostly protobuf decode, symbol parsing and file hashing.
+- An impl method linked under several same-name traits keeps every link (`traits_of`); `callers`
+  and `impact` follow each trait, and walk trait dispatch again at every depth.
+- `via` on a hit holds `via trait {Trait::method} - may dispatch to other impls` or `impl`.
+  `callers` groups by it; `impact` groups by crate and prints it in parentheses after the line.
 - Hit lines are `path:line  enclosing`, with `  [test]` appended for test code; `-` when the ref
   has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
 - `callers --depth N` and `impact` skip module defs when walking up, so top-level refs (whose

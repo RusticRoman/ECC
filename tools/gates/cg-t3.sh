@@ -17,7 +17,8 @@ cargo nextest run -p ecc-graph --test query --no-fail-fast >"$out/tests.log" 2>&
 for t in callers_of_impl_split_direct_and_via_trait callers_of_trait_method_list_impls \
   bare_name_ambiguous_lists_both qualified_path_resolves_one file_line_picks_innermost \
   impact_depth_marks_tests output_lines_sorted_with_two_spaces no_roots_and_not_git_messages \
-  json_has_status_and_hits; do
+  json_has_status_and_hits impl_under_two_traits_reaches_callers_through_both \
+  impact_depth_two_through_trait_call impact_on_trait_method_lists_impls; do
   if grep -Eq "^ *PASS .* ecc-graph::query $t\$" "$out/tests.log"; then
     report "$t" ok "nextest PASS"
   else
@@ -25,10 +26,10 @@ for t in callers_of_impl_split_direct_and_via_trait callers_of_trait_method_list
   fi
 done
 
-bin="$PWD/target/debug/ecc-graph"
+bin="$PWD/target/release/ecc-graph"
 log="$PWD/$out/wb.log"
 wb="$HOME/source/products/workboard-pilot"
-if cargo build -p ecc-graph >"$out/build.log" 2>&1 && [ -d "$wb/.ecc-graph" ]; then
+if cargo build --release -p ecc-graph >"$out/build.log" 2>&1 && [ -d "$wb/.ecc-graph" ]; then
   start=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
   (cd "$wb" && "$bin" callers wb_rules::Prices::cost >"$log" 2>&1)
   code=$?

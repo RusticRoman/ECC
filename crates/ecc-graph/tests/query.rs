@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use protobuf::Message;
+use scip::types::{Document, Index, Occurrence, SymbolRole};
+
 use ecc_graph::{callers, impact, index, render, resolve, Def, Graph, Hit, Resolved, RootIndex};
 
 fn fixtures() -> PathBuf {
@@ -283,4 +286,118 @@ fn json_has_status_and_hits() {
     let hits = v["hits"].as_array().expect("hits array");
     assert!(!hits.is_empty());
     assert!(hits[0]["path"].is_string() && hits[0]["line"].is_u64());
+}
+
+fn sym(desc: &str) -> String {
+    format!("rust-analyzer cargo wb-rules 0.1.0 {desc}")
+}
+
+fn occ(desc: &str, line: i32, body: Option<[i32; 4]>) -> Occurrence {
+    Occurrence {
+        range: vec![line, 4, 10],
+        symbol: sym(desc),
+        symbol_roles: if body.is_some() {
+            SymbolRole::Definition as i32
+        } else {
+            0
+        },
+        enclosing_range: body.map(|b| b.to_vec()).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+const IMPL: &str = "impl#[Rule][Shown]shown().";
+
+fn two_trait_graph() -> Graph {
+    let dir = tmp("two-traits");
+    let doc = Document {
+        relative_path: "src/lib.rs".into(),
+        occurrences: vec![
+            occ("a/Shown#shown().", 0, Some([0, 0, 0, 30])),
+            occ("b/Shown#shown().", 1, Some([1, 0, 1, 30])),
+            occ("a/Shown#", 2, None),
+            occ("b/Shown#", 3, None),
+            occ(IMPL, 4, Some([4, 0, 6, 1])),
+            occ("leaf().", 5, None),
+            occ("f1().", 7, Some([7, 0, 9, 1])),
+            occ("a/Shown#shown().", 8, None),
+            occ("f2().", 10, Some([10, 0, 12, 1])),
+            occ("b/Shown#shown().", 11, None),
+            occ("leaf().", 13, Some([13, 0, 13, 20])),
+        ],
+        ..Default::default()
+    };
+    let index = Index {
+        documents: vec![doc],
+        ..Default::default()
+    };
+    let scip = dir.join("wb.scip");
+    std::fs::write(&scip, index.write_to_bytes().unwrap()).unwrap();
+    let root = RootIndex {
+        name: "wb".into(),
+        dir: "wb".into(),
+        scip,
+        members: vec!["wb".into()],
+    };
+    Graph::load(&dir, &[root]).unwrap()
+}
+
+fn sites(hits: &[Hit]) -> Vec<(u32, u32, Option<&str>)> {
+    let mut v: Vec<_> = hits
+        .iter()
+        .map(|h| (h.line, h.depth, h.via.as_deref()))
+        .collect();
+    v.sort();
+    v
+}
+
+/// An impl linked under two same-name traits reaches callers through both, each labeled.
+#[test]
+fn impl_under_two_traits_reaches_callers_through_both() {
+    let g = two_trait_graph();
+    let imp = g.def(&sym(IMPL)).expect("impl def");
+    assert_eq!(g.traits_of(&imp.symbol).len(), 2);
+    let hits = callers(&g, imp, 1);
+    let a = "via trait a::Shown::shown - may dispatch to other impls";
+    let b = "via trait b::Shown::shown - may dispatch to other impls";
+    assert_eq!(sites(&hits), [(9, 1, Some(a)), (12, 1, Some(b))]);
+    assert_eq!(
+        hits.iter().find(|h| h.line == 9).unwrap().group.as_deref(),
+        Some(a)
+    );
+}
+
+/// impact at depth 2 follows the enclosing impl method through its traits and keeps the label.
+#[test]
+fn impact_depth_two_through_trait_call() {
+    let g = two_trait_graph();
+    let leaf = g.def(&sym("leaf().")).expect("leaf def");
+    let hits = impact(&g, leaf, 2);
+    let a = "via trait a::Shown::shown - may dispatch to other impls";
+    let b = "via trait b::Shown::shown - may dispatch to other impls";
+    assert_eq!(
+        sites(&hits),
+        [(6, 1, None), (9, 2, Some(a)), (12, 2, Some(b))]
+    );
+    assert!(
+        hits.iter().all(|h| h.group.as_deref() == Some("wb-rules")),
+        "{hits:?}"
+    );
+    let text = render(&hits, &[], false);
+    assert!(text.contains(&format!("({a})")), "{text}");
+}
+
+/// impact on a trait method lists its impls, as callers does.
+#[test]
+fn impact_on_trait_method_lists_impls() {
+    let g = load();
+    let trait_cost = one(&g, "alpha::Prices::cost");
+    let hits = impact(&g, trait_cost, 1);
+    let mut impls: Vec<&str> = hits
+        .iter()
+        .filter(|h| h.via.as_deref() == Some("impl"))
+        .map(|h| h.enclosing.as_str())
+        .collect();
+    impls.sort_unstable();
+    assert_eq!(impls, ["alpha::A::cost", "alpha::B::cost"]);
 }

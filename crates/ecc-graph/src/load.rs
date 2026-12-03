@@ -327,9 +327,9 @@ fn link_traits(g: &mut Graph) {
     }
     for (imp, tr) in links {
         g.impls.entry(tr.clone()).or_default().push(imp.clone());
-        g.traits.entry(imp).or_insert(tr);
+        g.traits.entry(imp).or_default().push(tr);
     }
-    for v in g.impls.values_mut() {
+    for v in g.impls.values_mut().chain(g.traits.values_mut()) {
         v.sort();
     }
 }

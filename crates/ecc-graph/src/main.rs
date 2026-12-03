@@ -82,7 +82,13 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         .filter(|r| git_root.join(&r.scip).is_file())
         .collect();
     if built.is_empty() {
-        println!("[ecc-graph] no index yet; rebuild started, rerun when it finishes");
+        print!("{}", render(&[], &status, false));
+        match rebuild {
+            Rebuild::Started | Rebuild::Running { .. } => {
+                println!("[ecc-graph] no index yet; rebuild started, rerun when it finishes")
+            }
+            _ => println!("[ecc-graph] no index yet (run: ecc-graph index)"),
+        }
         return 2;
     }
     let g = match Graph::load(&git_root, &built) {
@@ -103,9 +109,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             println!("[ecc-graph] no symbol matches {input}");
             return 2;
         }
-        (Resolved::Many(defs), Command::Defs { .. }) => {
-            defs.into_iter().map(|d| def_hit(d, None)).collect()
-        }
+        (Resolved::Many(defs), Command::Defs { .. }) => defs.into_iter().map(def_hit).collect(),
         (Resolved::Many(defs), _) => {
             print!("{}", render(&[], &status, false));
             println!("ambiguous: {} matches", defs.len());
@@ -114,7 +118,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             }
             return 2;
         }
-        (Resolved::One(d), Command::Defs { .. }) => vec![def_hit(d, None)],
+        (Resolved::One(d), Command::Defs { .. }) => vec![def_hit(d)],
         (Resolved::One(d), Command::Refs { .. }) => refs(&g, d),
         (Resolved::One(d), Command::Callers { depth, .. }) => callers(&g, d, *depth),
         (Resolved::One(d), Command::Callees { .. }) => callees(&g, d),

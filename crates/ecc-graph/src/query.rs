@@ -16,6 +16,7 @@ pub struct Hit {
     pub line: u32,
     pub enclosing: String,
     pub group: Option<String>,
+    pub via: Option<String>,
     pub depth: u32,
     pub crate_name: String,
     pub is_test: bool,
@@ -60,27 +61,29 @@ fn file_line(input: &str) -> Option<(&str, u32)> {
     Some((path, line.parse().ok()?))
 }
 
-pub fn def_hit(d: &Def, group: Option<String>) -> Hit {
+pub fn def_hit(d: &Def) -> Hit {
     Hit {
         path: d.loc.path.clone(),
         line: d.loc.line,
         enclosing: d.display.clone(),
-        group,
+        group: None,
+        via: None,
         depth: 1,
         crate_name: d.crate_name.clone(),
         is_test: d.is_test,
     }
 }
 
-fn ref_hit(g: &Graph, r: &Ref, group: Option<String>, depth: u32) -> Hit {
+fn ref_hit(g: &Graph, r: &Ref, via: Option<String>, depth: u32) -> Hit {
     let enc = r.enclosing.as_deref().and_then(|s| g.def(s));
     Hit {
         path: r.loc.path.clone(),
         line: r.loc.line,
         enclosing: enc.map_or_else(|| "-".to_string(), |d| d.display.clone()),
-        group,
+        group: None,
+        via,
         depth,
-        crate_name: enc.map(|d| d.crate_name.clone()).unwrap_or_default(),
+        crate_name: enc.map_or_else(|| "-".to_string(), |d| d.crate_name.clone()),
         is_test: enc.is_some_and(|d| d.is_test),
     }
 }
@@ -103,63 +106,77 @@ fn enclosing_fn<'a>(g: &'a Graph, r: &Ref) -> Option<&'a Def> {
         .filter(|d| d.kind != Kind::Module)
 }
 
-struct Walk<'a> {
+fn via_trait(g: &Graph, tr: &str) -> String {
+    let label = g.def(tr).map_or(tr, |t| short(&t.display));
+    format!("via trait {label} - may dispatch to other impls")
+}
+
+struct Walk<'a, F: Fn(&Hit) -> Option<String>> {
     g: &'a Graph,
+    group: F,
     hits: Vec<Hit>,
     sites: HashSet<(String, u32)>,
     seen: HashSet<&'a str>,
     next: VecDeque<(&'a Def, u32)>,
 }
 
-impl<'a> Walk<'a> {
-    fn new(g: &'a Graph, d: &'a Def) -> Walk<'a> {
-        Walk {
+impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
+    fn run(g: &'a Graph, d: &'a Def, max: u32, group: F) -> Vec<Hit> {
+        let mut w = Walk {
             g,
+            group,
             hits: Vec::new(),
             sites: HashSet::new(),
             seen: HashSet::from([d.symbol.as_str()]),
-            next: VecDeque::new(),
+            next: VecDeque::from([(d, 1)]),
+        };
+        for imp in g.impls_of(&d.symbol).iter().filter_map(|s| g.def(s)) {
+            let mut hit = def_hit(imp);
+            hit.via = Some("impl".to_string());
+            w.push(hit);
+        }
+        while let Some((d, depth)) = w.next.pop_front() {
+            if depth <= max {
+                w.visit(d, depth);
+            }
+        }
+        w.hits
+    }
+
+    fn push(&mut self, mut hit: Hit) {
+        hit.group = (self.group)(&hit);
+        self.hits.push(hit);
+    }
+
+    fn visit(&mut self, d: &Def, depth: u32) {
+        let g = self.g;
+        self.add(&d.symbol, depth, None);
+        for tr in g.traits_of(&d.symbol) {
+            self.add(tr, depth, Some(via_trait(g, tr)));
+        }
+        for imp in g.impls_of(&d.symbol) {
+            self.add(imp, depth, None);
         }
     }
 
-    fn add(&mut self, target: &str, depth: u32, group: impl Fn(&Hit) -> Option<String>) {
-        for r in self.g.refs_to(target) {
+    fn add(&mut self, target: &str, depth: u32, via: Option<String>) {
+        let g = self.g;
+        for r in g.refs_to(target) {
             if !self.sites.insert((r.loc.path.clone(), r.loc.line)) {
                 continue;
             }
-            let mut hit = ref_hit(self.g, r, None, depth);
-            hit.group = group(&hit);
-            self.hits.push(hit);
-            if let Some(enc) = enclosing_fn(self.g, r) {
+            self.push(ref_hit(g, r, via.clone(), depth));
+            if let Some(enc) = enclosing_fn(g, r) {
                 if self.seen.insert(enc.symbol.as_str()) {
                     self.next.push_back((enc, depth + 1));
                 }
             }
         }
     }
-
-    fn run(mut self, max: u32, group: impl Fn(&Hit) -> Option<String>) -> Vec<Hit> {
-        while let Some((d, depth)) = self.next.pop_front() {
-            if depth <= max {
-                self.add(&d.symbol, depth, &group);
-            }
-        }
-        self.hits
-    }
 }
 
 pub fn callers(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
-    let mut w = Walk::new(g, d);
-    w.add(&d.symbol, 1, |_| None);
-    if let Some(tr) = g.trait_of(&d.symbol) {
-        let label = g.def(tr).map_or(tr, |t| short(&t.display));
-        let group = format!("via trait {label} - may dispatch to other impls");
-        w.add(tr, 1, |_| Some(group.clone()));
-    }
-    for imp in g.impls_of(&d.symbol).iter().filter_map(|s| g.def(s)) {
-        w.hits.push(def_hit(imp, Some("impl".to_string())));
-    }
-    w.run(depth, |_| None)
+    Walk::run(g, d, depth, |h| h.via.clone())
 }
 
 pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
@@ -170,18 +187,12 @@ pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
             matches!(t.kind, Kind::Function | Kind::Method).then(|| Hit {
                 path: r.loc.path.clone(),
                 line: r.loc.line,
-                ..def_hit(t, None)
+                ..def_hit(t)
             })
         })
         .collect()
 }
 
 pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
-    let by_crate = |h: &Hit| Some(h.crate_name.clone());
-    let mut w = Walk::new(g, d);
-    w.add(&d.symbol, 1, by_crate);
-    if let Some(tr) = g.trait_of(&d.symbol) {
-        w.add(tr, 1, by_crate);
-    }
-    w.run(depth, by_crate)
+    Walk::run(g, d, depth, |h| Some(h.crate_name.clone()))
 }
