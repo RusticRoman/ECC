@@ -93,3 +93,25 @@ pub fn uses_split() -> u32 {
 }
 
 impl alpha::Mark for alpha::Shown {}
+
+pub mod splitter {
+    #[allow(unused_imports)]
+    use alpha::Gear;
+
+    pub fn spin() -> u32 {
+        alpha::rate() + Gear.teeth()
+    }
+}
+
+#[allow(unused_imports)]
+use splitter::spin as _;
+
+pub mod tally {
+    pub fn sum() -> u32 {
+        alpha::tick()
+    }
+}
+
+#[cfg(test)]
+#[path = "check/tests.rs"]
+mod check;

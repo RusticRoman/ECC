@@ -2,3 +2,6 @@
 name = "gamma-tools"
 version = "0.1.0"
 edition = "2021"
+
+[dev-dependencies]
+beta = { path = "../beta" }

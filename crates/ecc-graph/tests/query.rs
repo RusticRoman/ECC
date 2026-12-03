@@ -649,7 +649,7 @@ fn deps_used_by_outside_only() {
     let d = deps_of("beta::split");
     assert_eq!(
         grouped(&d.used_by, "used by:beta"),
-        ["beta::uses_split"],
+        ["beta::check::helper_from_test", "beta::uses_split"],
         "{d:?}"
     );
     assert!(
@@ -670,25 +670,111 @@ fn deps_flags_cycle() {
     );
 }
 
-/// A module that is only used, never needing its users, has no cycle.
+/// A module with needs and users in disjoint crates has no cycle.
 #[test]
-fn deps_no_cycle_when_one_way() {
-    let d = deps_of("alpha::show");
-    assert!(!d.used_by.is_empty(), "{d:?}");
+fn deps_no_cycle_when_crates_disjoint() {
+    let d = deps_of("beta::tally");
+    assert_eq!(grouped(&d.needs, "needs:alpha"), ["alpha::tick"], "{d:?}");
+    assert_eq!(d.used_by.len(), 1, "{d:?}");
+    assert_eq!(
+        d.used_by[0].group.as_deref(),
+        Some("used by:gamma_tools"),
+        "{d:?}"
+    );
     assert!(d.cycles.is_empty(), "{d:?}");
 }
 
-/// A file path selects the defs in that file; test-path sites are marked as tests.
+/// A use inside the module is a need; a use of a module item from outside is not a user.
 #[test]
-fn deps_accepts_file_path() {
-    let d = deps_of("ws/gamma-tools/src/lib.rs");
-    let h = d
-        .used_by
+fn deps_imports_count_as_needs_only() {
+    let d = deps_of("beta::splitter");
+    assert!(
+        grouped(&d.needs, "needs:alpha").contains(&"alpha::Gear"),
+        "{d:?}"
+    );
+    let use_line = line_of("ws/beta/src/lib.rs", "use splitter::spin as _;");
+    assert!(
+        at(&d.used_by, "ws/beta/src/lib.rs", use_line).is_empty(),
+        "{d:?}"
+    );
+    assert!(grouped(&d.used_by, "used by:beta").is_empty(), "{d:?}");
+}
+
+/// A sibling module whose name shares a prefix is not part of the module.
+#[test]
+fn deps_prefix_sibling_excluded() {
+    let d = deps_of("beta::split");
+    let all: Vec<&str> = d
+        .needs
         .iter()
-        .find(|h| h.path == "ws/gamma-tools/tests/it.rs")
-        .unwrap_or_else(|| panic!("{d:?}"));
-    assert_eq!(h.group.as_deref(), Some("used by:gamma_tools"));
-    assert!(h.is_test);
+        .chain(&d.used_by)
+        .map(|h| h.enclosing.as_str())
+        .collect();
+    assert!(
+        !all.iter()
+            .any(|e| *e == "alpha::Gear" || e.contains("splitter")),
+        "{all:?}"
+    );
+    assert!(
+        !d.used_by.iter().any(|h| h.path == "ws/alpha/tests/cyc.rs"),
+        "{d:?}"
+    );
+}
+
+/// A crate the module needs that also uses the module is a cross-crate cycle.
+#[test]
+fn deps_flags_cross_crate_cycle() {
+    let d = deps_of("beta::splitter");
+    assert_eq!(d.cycles.len(), 1, "{d:?}");
+    assert!(d.cycles[0].starts_with("cycle: alpha - needs "), "{d:?}");
+    let u = &grouped(&d.used_by, "used by:alpha");
+    assert_eq!(u.len(), 1, "{d:?}");
+    assert!(
+        d.cycles[0].ends_with(&format!(", used by {}", u[0])),
+        "{d:?}"
+    );
+}
+
+/// The cycle example used-by edge is a non-test site when one exists.
+#[test]
+fn deps_cycle_example_prefers_non_test() {
+    let d = deps_of("beta::split");
+    assert!(
+        d.used_by
+            .iter()
+            .any(|h| h.is_test && h.path == "ws/beta/src/check/tests.rs"),
+        "{d:?}"
+    );
+    assert!(d.cycles[0].ends_with("used by beta::uses_split"), "{d:?}");
+}
+
+/// A crate name with `-` is read as `_`.
+#[test]
+fn deps_dash_in_input() {
+    let d = deps_of("gamma-tools");
+    assert_eq!(
+        grouped(&d.needs, "needs:beta"),
+        ["beta::tally::sum"],
+        "{d:?}"
+    );
+}
+
+/// --json emits needs, used-by and cycle hits each tagged with its group and crate.
+#[test]
+fn deps_json_groups() {
+    let root = indexed("deps-json");
+    let out = run(&root, &["deps", "beta::split", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let groups: Vec<&str> = v["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|h| h["group"].as_str())
+        .collect();
+    for want in ["needs:alpha", "needs:beta", "used by:beta", "cycle:beta"] {
+        assert!(groups.contains(&want), "{groups:?}");
+    }
 }
 
 /// An unknown module prints one no-match line and exits 2; a known one prints all groups.

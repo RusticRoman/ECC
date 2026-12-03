@@ -389,25 +389,22 @@ fn crate_key(name: &str) -> String {
     name.replace('-', "_")
 }
 
-pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
+fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a str> {
     let want = crate_key(module);
     let prefix = format!("{want}::");
-    let is_file = module.contains('/') || module.ends_with(".rs");
-    let inside = |d: &Def| {
-        if is_file {
-            d.loc.path == module
-        } else {
-            d.display == want || d.display.starts_with(&prefix)
-        }
-    };
-    let members: HashSet<&str> = g
-        .defs()
-        .filter(|d| inside(d))
+    g.defs()
+        .filter(|d| {
+            if is_file {
+                d.loc.path == module
+            } else {
+                (d.kind == Kind::Module && d.display == want) || d.display.starts_with(&prefix)
+            }
+        })
         .map(|d| d.symbol.as_str())
-        .collect();
-    if members.is_empty() {
-        return None;
-    }
+        .collect()
+}
+
+fn deps_refs(g: &Graph, module: &str, is_file: bool, members: &HashSet<&str>) -> Deps {
     let files = file_crates(g);
     let mut out = Deps::default();
     let mut needed = HashSet::new();
@@ -438,19 +435,37 @@ pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
         }
     }
     let key = |h: &Hit| (h.group.clone(), h.path.clone(), h.line);
-    out.needs.sort_by_key(key);
-    out.used_by.sort_by_key(key);
-    for (i, n) in out.needs.iter().enumerate() {
+    out.needs.sort_by_cached_key(key);
+    out.used_by.sort_by_cached_key(key);
+    out
+}
+
+fn deps_cycles(d: &Deps) -> Vec<String> {
+    let mut cycles = Vec::new();
+    for (i, n) in d.needs.iter().enumerate() {
         let c = &n.crate_name;
-        if i > 0 && out.needs[i - 1].crate_name == *c {
+        if i > 0 && d.needs[i - 1].crate_name == *c {
             continue;
         }
-        if let Some(u) = out.used_by.iter().find(|h| h.crate_name == *c) {
-            out.cycles.push(format!(
+        let mut users = d.used_by.iter().filter(|h| h.crate_name == *c);
+        let first = users.clone().next();
+        if let Some(u) = users.find(|h| !h.is_test).or(first) {
+            cycles.push(format!(
                 "cycle: {c} - needs {}, used by {}",
                 n.enclosing, u.enclosing
             ));
         }
     }
+    cycles
+}
+
+pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
+    let is_file = module.contains('/') || module.ends_with(".rs");
+    let members = deps_members(g, module, is_file);
+    if members.is_empty() {
+        return None;
+    }
+    let mut out = deps_refs(g, module, is_file, &members);
+    out.cycles = deps_cycles(&out);
     Some(out)
 }

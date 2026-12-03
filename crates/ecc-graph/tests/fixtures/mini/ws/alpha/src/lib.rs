@@ -99,3 +99,15 @@ impl Mark
 pub struct Commented;
 
 impl Mark for Commented {} // for Other
+
+pub fn tick() -> u32 {
+    3
+}
+
+pub struct Gear;
+
+impl Gear {
+    pub fn teeth(&self) -> u32 {
+        0
+    }
+}

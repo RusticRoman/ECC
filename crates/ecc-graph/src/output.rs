@@ -48,6 +48,13 @@ pub fn render_unused(hits: &[Hit], status: &[String], json: bool) -> String {
     out
 }
 
+fn cycle_crate(line: &str) -> &str {
+    line.trim_start_matches("cycle: ")
+        .split(' ')
+        .next()
+        .unwrap_or_default()
+}
+
 pub fn render_deps(d: &Deps, status: &[String], json: bool) -> String {
     if json {
         let mut hits: Vec<Hit> = d.needs.iter().chain(&d.used_by).cloned().collect();
@@ -55,7 +62,7 @@ pub fn render_deps(d: &Deps, status: &[String], json: bool) -> String {
             path: String::new(),
             line: 0,
             enclosing: c.clone(),
-            group: Some("cycle".to_string()),
+            group: Some(format!("cycle:{}", cycle_crate(c))),
             via: None,
             depth: 1,
             crate_name: String::new(),
