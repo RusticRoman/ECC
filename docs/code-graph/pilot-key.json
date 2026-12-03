@@ -296,6 +296,13 @@
   {
     "question": "Q2",
     "path": "rust/server/wb-views/src/session.rs",
+    "line": 287,
+    "class": "required",
+    "reason": "median, only non-test caller is tools (session.rs:301), dead; median at 444-445 is a local in agg_tools"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
     "line": 292,
     "class": "required",
     "reason": "only caller session::view old tail (session.rs:688); tools at 453-463 is a parameter of agg_permissions"
