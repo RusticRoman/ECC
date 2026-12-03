@@ -1,8 +1,8 @@
 use clap::{Parser, Subcommand};
 use ecc_graph::{
-    callees, callers, check, def_hit, discover, ensure_rebuild, git_root, impact, index, index_dir,
-    refs, render, render_unused, resolve, status_lines, unused, Graph, GraphError, Manifest,
-    Rebuild, Resolved, RootIndex,
+    callees, callers, check, def_hit, deps, discover, ensure_rebuild, git_root, impact, index,
+    index_dir, refs, render, render_deps, render_unused, resolve, status_lines, unused, Graph,
+    GraphError, Manifest, Rebuild, Resolved, RootIndex,
 };
 
 #[derive(Parser)]
@@ -48,9 +48,14 @@ enum Command {
         #[arg(long = "crate")]
         crate_name: Option<String>,
     },
+    Deps {
+        module: String,
+    },
 }
 
 const UNUSED_BLIND: &str = "[ecc-graph] unused cannot see: main/bin entry points, macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos";
+
+const DEPS_BLIND: &str = "[ecc-graph] deps cannot see: macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos; cycles are crate-level only";
 
 fn main() {
     let cli = Cli::parse();
@@ -84,8 +89,10 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         ensure_rebuild(&git_root, &fresh, manifest.as_ref())
     };
     let mut status = status_lines(&fresh, &rebuild, manifest.as_ref());
-    if matches!(cmd, Command::Unused { .. }) {
-        status.insert(0, UNUSED_BLIND.to_string());
+    match cmd {
+        Command::Unused { .. } => status.insert(0, UNUSED_BLIND.to_string()),
+        Command::Deps { .. } => status.insert(0, DEPS_BLIND.to_string()),
+        _ => {}
     }
     let built: Vec<RootIndex> = roots
         .into_iter()
@@ -115,13 +122,22 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         print!("{}", render_unused(&hits, &status, json));
         return 0;
     }
+    if let Command::Deps { module } = cmd {
+        let Some(d) = deps(&g, module) else {
+            print!("{}", render(&[], &status, false));
+            println!("[ecc-graph] no module matches {module}");
+            return 2;
+        };
+        print!("{}", render_deps(&d, &status, json));
+        return 0;
+    }
     let input = match cmd {
         Command::Defs { name } => name,
         Command::Refs { symbol }
         | Command::Callers { symbol, .. }
         | Command::Callees { symbol }
         | Command::Impact { symbol, .. } => symbol,
-        Command::Index { .. } | Command::Unused { .. } => unreachable!(),
+        Command::Index { .. } | Command::Unused { .. } | Command::Deps { .. } => unreachable!(),
     };
     let hits = match (resolve(&g, input), cmd) {
         (Resolved::None, _) => {
@@ -143,7 +159,12 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         (Resolved::One(d), Command::Callers { depth, .. }) => callers(&g, d, *depth),
         (Resolved::One(d), Command::Callees { .. }) => callees(&g, d),
         (Resolved::One(d), Command::Impact { depth, .. }) => impact(&g, d, *depth),
-        (Resolved::One(_), Command::Index { .. } | Command::Unused { .. }) => unreachable!(),
+        (
+            Resolved::One(_),
+            Command::Index { .. } | Command::Unused { .. } | Command::Deps { .. },
+        ) => {
+            unreachable!()
+        }
     };
     print!("{}", render(&hits, &status, json));
     0

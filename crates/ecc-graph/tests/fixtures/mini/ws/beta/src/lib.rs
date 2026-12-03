@@ -77,3 +77,17 @@ mod nested {
 fn lonely_private() -> u32 {
     11
 }
+
+pub fn base() -> u32 {
+    12
+}
+
+pub mod split {
+    pub fn helper() -> u32 {
+        alpha::rate() + super::base()
+    }
+}
+
+pub fn uses_split() -> u32 {
+    split::helper()
+}

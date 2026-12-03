@@ -39,6 +39,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph callees <symbol>` | calls made inside the symbol's body |
 | `ecc-graph impact <symbol> [--depth N]` | transitive callers grouped by crate, default depth 3 |
 | `ecc-graph unused [--crate C]` | `pub` items with no reference outside their own body and tests; test-only ones marked `[tests only]` |
+| `ecc-graph deps <module>` | for a module (`wb_rules::spend`) or file path: `needs:` symbols it uses from outside, `used by:` sites outside that use it, each grouped by crate, and `cycle:` lines when one crate is in both |
 
 - A symbol is a bare name (`reserve`), a qualified path (`inventory::stock::reserve`)
   or a `path:line` inside it (the innermost definition there wins).
@@ -87,6 +88,9 @@ Queries never wait for a rebuild. `ecc-graph index` rebuilds in the foreground i
   impls, serde and other derive-generated use, `extern` and FFI exports, or callers in config,
   shell, JSON or other repos. Grep for the name before deleting. Trait impl methods, private
   items, `main` and `#[test]` functions are never listed.
+- `deps` has the same blind spots as `unused`, so a clean `used by:` is not proof that nothing
+  else uses the module. `needs:` skips std and external crates. `cycle:` is crate-level only: no
+  line means no crate-level cycle, not that the module's internal paths are untangled.
 
 ## Examples
 

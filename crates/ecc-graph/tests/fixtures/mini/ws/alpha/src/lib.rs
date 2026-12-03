@@ -68,3 +68,7 @@ impl std::fmt::Display for A {
         write!(f, "A")
     }
 }
+
+pub fn rate() -> u32 {
+    13
+}

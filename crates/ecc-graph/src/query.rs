@@ -287,7 +287,7 @@ fn test_ref(g: &Graph, r: &Ref) -> bool {
 }
 
 pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, Vec<String>) {
-    let want = crate_filter.map(|c| c.replace('-', "_"));
+    let want = crate_filter.map(crate_key);
     let mut src = Sources {
         root,
         files: HashMap::new(),
@@ -301,7 +301,7 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
             || d.name == "main"
             || want
                 .as_deref()
-                .is_some_and(|c| d.crate_name.replace('-', "_") != c)
+                .is_some_and(|c| crate_key(&d.crate_name) != c)
         {
             continue;
         }
@@ -324,4 +324,92 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
     }
     hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
     (hits, src.unreadable())
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Deps {
+    pub needs: Vec<Hit>,
+    pub used_by: Vec<Hit>,
+    pub cycles: Vec<String>,
+}
+
+fn crate_key(name: &str) -> String {
+    name.replace('-', "_")
+}
+
+pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
+    let want = crate_key(module);
+    let prefix = format!("{want}::");
+    let is_file = module.contains('/') || module.ends_with(".rs");
+    let inside = |d: &Def| {
+        if is_file {
+            d.loc.path == module
+        } else {
+            d.display == want || d.display.starts_with(&prefix)
+        }
+    };
+    let members: HashSet<&str> = g
+        .defs()
+        .filter(|d| inside(d))
+        .map(|d| d.symbol.as_str())
+        .collect();
+    if members.is_empty() {
+        return None;
+    }
+    let file_crate: HashMap<&str, &str> = g
+        .defs()
+        .map(|d| (d.loc.path.as_str(), d.crate_name.as_str()))
+        .collect();
+    let site_crate = |r: &Ref| {
+        r.enclosing
+            .as_deref()
+            .and_then(|s| g.def(s))
+            .map(|d| d.crate_name.as_str())
+            .or_else(|| file_crate.get(r.loc.path.as_str()).copied())
+            .map_or_else(|| "-".to_string(), crate_key)
+    };
+    let mut out = Deps::default();
+    let mut needed = HashSet::new();
+    let mut sites = HashSet::new();
+    for r in g.refs.values().flatten() {
+        let from_inside = r.enclosing.as_deref().is_some_and(|s| members.contains(s))
+            || (is_file && r.loc.path == module);
+        let to_inside = members.contains(r.symbol.as_str());
+        if from_inside && !to_inside {
+            if let Some(t) = g.def(&r.symbol).filter(|t| t.kind != Kind::Module) {
+                if needed.insert(t.symbol.as_str()) {
+                    let mut hit = def_hit(t);
+                    hit.crate_name = crate_key(&t.crate_name);
+                    hit.group = Some(format!("needs:{}", hit.crate_name));
+                    out.needs.push(hit);
+                }
+            }
+        } else if to_inside
+            && !from_inside
+            && !r.import
+            && sites.insert((r.loc.path.as_str(), r.loc.line))
+        {
+            let mut hit = ref_hit(g, r, None, 1);
+            hit.crate_name = site_crate(r);
+            hit.is_test = test_ref(g, r);
+            hit.group = Some(format!("used by:{}", hit.crate_name));
+            out.used_by.push(hit);
+        }
+    }
+    let key = |h: &Hit| (h.group.clone(), h.path.clone(), h.line);
+    out.needs.sort_by_key(key);
+    out.used_by.sort_by_key(key);
+    for (i, n) in out.needs.iter().enumerate() {
+        let c = &n.crate_name;
+        if i > 0 && out.needs[i - 1].crate_name == *c {
+            continue;
+        }
+        if let Some(u) = out.used_by.iter().find(|h| h.crate_name == *c) {
+            out.cycles.push(format!(
+                "cycle: {c} - needs {}, used by {}",
+                n.enclosing, u.enclosing
+            ));
+        }
+    }
+    Some(out)
 }

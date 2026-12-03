@@ -5,7 +5,8 @@ use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
 use ecc_graph::{
-    callers, impact, index, refs, render, resolve, unused, Def, Graph, Hit, Resolved, RootIndex,
+    callers, deps, impact, index, refs, render, resolve, unused, Def, Graph, Hit, Resolved,
+    RootIndex,
 };
 
 fn fixtures() -> PathBuf {
@@ -614,4 +615,97 @@ fn unused_visibility() {
         !names.iter().any(|n| n.ends_with("lonely_private")),
         "{names:?}"
     );
+}
+
+fn deps_of(module: &str) -> ecc_graph::Deps {
+    deps(&load(), module).unwrap_or_else(|| panic!("{module} matches nothing"))
+}
+
+fn grouped<'a>(hits: &'a [Hit], group: &str) -> Vec<&'a str> {
+    hits.iter()
+        .filter(|h| h.group.as_deref() == Some(group))
+        .map(|h| h.enclosing.as_str())
+        .collect()
+}
+
+/// deps lists the symbols a module needs from outside it, grouped by the target's crate.
+#[test]
+fn deps_needs_grouped_by_crate() {
+    let d = deps_of("beta::split");
+    assert_eq!(grouped(&d.needs, "needs:alpha"), ["alpha::rate"], "{d:?}");
+    assert_eq!(grouped(&d.needs, "needs:beta"), ["beta::base"], "{d:?}");
+    let base = d
+        .needs
+        .iter()
+        .find(|h| h.enclosing == "beta::base")
+        .unwrap();
+    assert_eq!(base.path, "ws/beta/src/lib.rs");
+    assert_eq!(base.line, line_of("ws/beta/src/lib.rs", "pub fn base"));
+}
+
+/// deps used-by lists references from outside the module only, grouped by the site's crate.
+#[test]
+fn deps_used_by_outside_only() {
+    let d = deps_of("beta::split");
+    assert_eq!(
+        grouped(&d.used_by, "used by:beta"),
+        ["beta::uses_split"],
+        "{d:?}"
+    );
+    assert!(
+        !d.used_by
+            .iter()
+            .any(|h| h.enclosing.starts_with("beta::split")),
+        "{d:?}"
+    );
+}
+
+/// A crate that both needs and uses the module is reported as a cycle.
+#[test]
+fn deps_flags_cycle() {
+    let d = deps_of("beta::split");
+    assert_eq!(
+        d.cycles,
+        ["cycle: beta - needs beta::base, used by beta::uses_split"]
+    );
+}
+
+/// A module that is only used, never needing its users, has no cycle.
+#[test]
+fn deps_no_cycle_when_one_way() {
+    let d = deps_of("alpha::show");
+    assert!(!d.used_by.is_empty(), "{d:?}");
+    assert!(d.cycles.is_empty(), "{d:?}");
+}
+
+/// A file path selects the defs in that file; test-path sites are marked as tests.
+#[test]
+fn deps_accepts_file_path() {
+    let d = deps_of("ws/gamma-tools/src/lib.rs");
+    let h = d
+        .used_by
+        .iter()
+        .find(|h| h.path == "ws/gamma-tools/tests/it.rs")
+        .unwrap_or_else(|| panic!("{d:?}"));
+    assert_eq!(h.group.as_deref(), Some("used by:gamma_tools"));
+    assert!(h.is_test);
+}
+
+/// An unknown module prints one no-match line and exits 2; a known one prints all groups.
+#[test]
+fn deps_unknown_module_exit_2() {
+    let root = indexed("deps-unknown");
+    let out = run(&root, &["deps", "nope::missing"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stdout(&out).contains("[ecc-graph] no module matches nope::missing"),
+        "{}",
+        stdout(&out)
+    );
+    let out = run(&root, &["deps", "beta::split"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    for want in ["needs:\n", "used by:\n", "cycle: beta - needs beta::base"] {
+        assert!(text.contains(want), "{text}");
+    }
 }
