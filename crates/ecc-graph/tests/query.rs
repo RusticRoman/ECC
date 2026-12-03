@@ -709,3 +709,24 @@ fn deps_unknown_module_exit_2() {
         assert!(text.contains(want), "{text}");
     }
 }
+
+/// A type used in another crate only through a trait impl there is not listed.
+#[test]
+fn unused_cross_crate_impl_counts_as_use() {
+    let names = unused_names(&unused_hits(None)).join(" ");
+    assert!(!names.split(' ').any(|n| n == "alpha::Shown"), "{names}");
+}
+
+/// Impl headers of each supported shape are the type's own refs, so dead types are listed.
+#[test]
+fn unused_impl_header_shapes() {
+    let hits = unused_hits(Some("alpha"));
+    let names = unused_names(&hits);
+    for t in ["Raw", "Lazy", "Qual", "Multi", "Commented"] {
+        assert!(
+            names.contains(&format!("alpha::{t}").as_str()),
+            "{t}: {names:?}"
+        );
+    }
+    assert!(!names.contains(&"alpha::Mark"), "{names:?}");
+}

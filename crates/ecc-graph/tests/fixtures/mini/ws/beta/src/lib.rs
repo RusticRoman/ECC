@@ -91,3 +91,5 @@ pub mod split {
 pub fn uses_split() -> u32 {
     split::helper()
 }
+
+impl alpha::Mark for alpha::Shown {}

@@ -238,6 +238,15 @@ through `dyn Trait` and generic trait impls, serde and other derive-generated us
 FFI exports, and callers in config, shell, JSON or other repos. `main` and `#[test]` functions
 never appear in the list.
 
+A struct, enum or trait's own references are those inside its definition, inside its members,
+and on impl headers whose target is the type, the last two only when the reference sits in the
+type's own crate. An impl in another crate counts as a use. Impl headers are read from source:
+`impl`, `unsafe impl`, generics with `->`, qualified targets, trailing `//` comments, and a
+`for Type` line right after an `impl Trait` line. A dead trait whose only uses are impls is not
+listed, since its impl headers count as uses. An unreadable definition file is reported as
+`cannot read X; its items are skipped`; an unreadable file that only holds references is read
+as plain uses and not reported.
+
 ### `ecc-graph deps <module path>`
 
 `<module path>` is a qualified module (`wb_rules::spend`) or a file path; items are every def

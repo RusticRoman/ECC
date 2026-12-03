@@ -72,3 +72,30 @@ impl std::fmt::Display for A {
 pub fn rate() -> u32 {
     13
 }
+
+pub struct Shown;
+
+pub trait Mark {}
+
+pub struct Raw;
+
+unsafe impl Send for Raw {}
+
+pub struct Lazy<F>(pub F);
+
+impl<F: Fn() -> u32> Mark for Lazy<F> {}
+
+pub struct Qual;
+
+impl Mark for crate::Qual {}
+
+pub struct Multi;
+
+impl Mark
+    for Multi
+{
+}
+
+pub struct Commented;
+
+impl Mark for Commented {} // for Other

@@ -157,7 +157,8 @@ fn import_lines(file: &Path) -> Vec<bool> {
 }
 
 pub(crate) fn is_test_path(path: &str) -> bool {
-    path.split('/').any(|seg| seg == "tests") || path.ends_with("tests.rs")
+    path.split('/')
+        .any(|seg| seg == "tests" || seg == "tests.rs")
 }
 
 pub(crate) fn normalize(dir: &str, rel: &str) -> String {

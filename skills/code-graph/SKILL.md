@@ -87,7 +87,9 @@ Queries never wait for a rebuild. `ecc-graph index` rebuilds in the foreground i
   handlers registered by macros or attributes, calls through `dyn Trait` and generic trait
   impls, serde and other derive-generated use, `extern` and FFI exports, or callers in config,
   shell, JSON or other repos. Grep for the name before deleting. Trait impl methods, private
-  items, `main` and `#[test]` functions are never listed.
+  items, `main` and `#[test]` functions are never listed. A type's own impl headers in its
+  own crate do not count as uses, but impls in other crates do. A dead trait whose only uses
+  are impls is not listed, since its impl headers count as uses.
 - `deps` has the same blind spots as `unused`, so a clean `used by:` is not proof that nothing
   else uses the module. `needs:` skips std and external crates. `cycle:` is crate-level only: no
   line means no crate-level cycle, not that the module's internal paths are untangled.

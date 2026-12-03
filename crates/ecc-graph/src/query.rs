@@ -206,6 +206,7 @@ pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
 struct Sources<'a> {
     root: &'a Path,
     files: HashMap<String, Option<Vec<String>>>,
+    def_files: HashSet<String>,
 }
 
 impl Sources<'_> {
@@ -223,11 +224,25 @@ impl Sources<'_> {
             .map(|l| l.trim_start())
     }
 
+    fn impl_target(&mut self, path: &str, line: u32) -> Option<String> {
+        let text = strip_comment(self.line(path, line)?);
+        if let Some(t) = impl_target(text) {
+            return Some(t.to_string());
+        }
+        let target = type_name(text.strip_prefix("for ")?).to_string();
+        let prev = (1..line)
+            .rev()
+            .find(|&n| self.line(path, n).is_some_and(|l| !l.is_empty()))?;
+        self.line(path, prev)
+            .and_then(|l| impl_target(strip_comment(l)))
+            .map(|_| target)
+    }
+
     fn unreadable(&self) -> Vec<String> {
         let mut missing: Vec<String> = self
             .files
             .iter()
-            .filter(|(_, v)| v.is_none())
+            .filter(|(p, v)| v.is_none() && self.def_files.contains(*p))
             .map(|(p, _)| format!("[ecc-graph] cannot read {p}; its items are skipped"))
             .collect();
         missing.sort();
@@ -235,33 +250,68 @@ impl Sources<'_> {
     }
 }
 
+fn strip_comment(line: &str) -> &str {
+    line.split_once("//")
+        .map_or(line, |(code, _)| code)
+        .trim_end()
+}
+
+fn type_name(target: &str) -> &str {
+    let target = target.trim_start();
+    let end = target
+        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+        .unwrap_or(target.len());
+    target[..end].rsplit("::").next().unwrap_or("")
+}
+
 fn impl_target(line: &str) -> Option<&str> {
+    let line = line.strip_prefix("unsafe ").map_or(line, str::trim_start);
     let rest = line.strip_prefix("impl")?;
     let rest = match rest.strip_prefix('<') {
         Some(generic) => {
             let mut depth = 1;
+            let mut prev = ' ';
             let end = generic.find(|c| {
-                depth += match c {
-                    '<' => 1,
-                    '>' => -1,
+                depth += match (prev, c) {
+                    (_, '<') => 1,
+                    ('-', '>') => 0,
+                    (_, '>') => -1,
                     _ => 0,
                 };
+                prev = c;
                 depth == 0
             })?;
             &generic[end + 1..]
         }
-        None => rest,
+        None if rest.starts_with(char::is_whitespace) => rest,
+        None => return None,
     };
     let target = rest.rsplit_once(" for ").map_or(rest, |(_, t)| t);
-    Some(target.trim_start())
+    Some(type_name(target))
 }
 
-fn own_ref(g: &Graph, d: &Def, r: &Ref, src: &mut Sources) -> bool {
+fn site_crate<'a>(g: &'a Graph, files: &HashMap<&str, &'a str>, r: &Ref) -> Option<&'a str> {
+    r.enclosing
+        .as_deref()
+        .and_then(|s| g.def(s))
+        .map(|d| d.crate_name.as_str())
+        .or_else(|| files.get(r.loc.path.as_str()).copied())
+}
+
+fn file_crates(g: &Graph) -> HashMap<&str, &str> {
+    g.defs()
+        .map(|d| (d.loc.path.as_str(), d.crate_name.as_str()))
+        .collect()
+}
+
+fn own_ref(g: &Graph, d: &Def, r: &Ref, files: &HashMap<&str, &str>, src: &mut Sources) -> bool {
     let (start, end) = d.body.unwrap_or((d.loc.line, d.loc.line));
     if r.loc.path == d.loc.path && (start..=end).contains(&r.loc.line) {
         return true;
     }
-    if !matches!(d.kind, Kind::Struct | Kind::Enum | Kind::Trait) {
+    if !matches!(d.kind, Kind::Struct | Kind::Enum | Kind::Trait)
+        || site_crate(g, files, r) != Some(d.crate_name.as_str())
+    {
         return false;
     }
     let member = format!("{}::", d.display);
@@ -272,10 +322,8 @@ fn own_ref(g: &Graph, d: &Def, r: &Ref, src: &mut Sources) -> bool {
     {
         return true;
     }
-    src.line(&r.loc.path, r.loc.line)
-        .and_then(impl_target)
-        .and_then(|t| t.strip_prefix(d.name.as_str()))
-        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    src.impl_target(&r.loc.path, r.loc.line)
+        .is_some_and(|t| t == d.name)
 }
 
 fn test_ref(g: &Graph, r: &Ref) -> bool {
@@ -291,7 +339,9 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
     let mut src = Sources {
         root,
         files: HashMap::new(),
+        def_files: HashSet::new(),
     };
+    let files = file_crates(g);
     let mut hits = Vec::new();
     for d in g.defs() {
         if !matches!(
@@ -299,6 +349,7 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
             Kind::Function | Kind::Method | Kind::Struct | Kind::Enum | Kind::Trait
         ) || d.is_test
             || d.name == "main"
+            || g.trait_of(&d.symbol).is_some()
             || want
                 .as_deref()
                 .is_some_and(|c| crate_key(&d.crate_name) != c)
@@ -308,11 +359,12 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
         let outside: Vec<&Ref> = g
             .refs_to(&d.symbol)
             .iter()
-            .filter(|r| !own_ref(g, d, r, &mut src))
+            .filter(|r| !own_ref(g, d, r, &files, &mut src))
             .collect();
         if !outside.iter().all(|r| test_ref(g, r)) {
             continue;
         }
+        src.def_files.insert(d.loc.path.clone());
         let is_pub = src
             .line(&d.loc.path, d.loc.line)
             .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("));
@@ -356,18 +408,7 @@ pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
     if members.is_empty() {
         return None;
     }
-    let file_crate: HashMap<&str, &str> = g
-        .defs()
-        .map(|d| (d.loc.path.as_str(), d.crate_name.as_str()))
-        .collect();
-    let site_crate = |r: &Ref| {
-        r.enclosing
-            .as_deref()
-            .and_then(|s| g.def(s))
-            .map(|d| d.crate_name.as_str())
-            .or_else(|| file_crate.get(r.loc.path.as_str()).copied())
-            .map_or_else(|| "-".to_string(), crate_key)
-    };
+    let files = file_crates(g);
     let mut out = Deps::default();
     let mut needed = HashSet::new();
     let mut sites = HashSet::new();
@@ -390,7 +431,7 @@ pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
             && sites.insert((r.loc.path.as_str(), r.loc.line))
         {
             let mut hit = ref_hit(g, r, None, 1);
-            hit.crate_name = site_crate(r);
+            hit.crate_name = site_crate(g, &files, r).map_or_else(|| "-".to_string(), crate_key);
             hit.is_test = test_ref(g, r);
             hit.group = Some(format!("used by:{}", hit.crate_name));
             out.used_by.push(hit);
