@@ -31,3 +31,13 @@ pub(crate) use alpha::{
     dyn_total as _,
     B,
 };
+
+macro_rules! touch {
+    ($e:expr) => {
+        const _: () = {
+            let _ = $e;
+        };
+    };
+}
+
+touch!(alpha::B);

@@ -461,3 +461,18 @@ fn no_index_starts_rebuild_and_exits_2() {
     );
     assert!(!text.contains("old index"), "{text}");
 }
+
+/// Callers and impact keep a module-level macro reference with no enclosing def.
+#[test]
+fn callers_and_impact_keep_item_level_macro_refs() {
+    let g = load();
+    let b = one(&g, "alpha::B");
+    let path = "ws/beta/src/lib.rs";
+    let line = line_of(path, "touch!(alpha::B);");
+    let all = refs(&g, b);
+    let r = at(&all, path, line);
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].enclosing, "beta");
+    assert_eq!(at(&callers(&g, b, 1), path, line).len(), 1);
+    assert_eq!(at(&impact(&g, b, 3), path, line).len(), 1);
+}
