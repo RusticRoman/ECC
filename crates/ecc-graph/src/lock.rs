@@ -69,11 +69,10 @@ impl RebuildLock {
         Some(lock)
     }
 
-    pub(crate) fn holder(git_root: &Path) -> i32 {
+    pub(crate) fn holder(git_root: &Path) -> Option<i32> {
         std::fs::read_to_string(lock_path(git_root))
             .ok()
             .and_then(|s| s.trim().parse().ok())
-            .unwrap_or(0)
     }
 
     pub(crate) fn held_secs(git_root: &Path) -> u64 {

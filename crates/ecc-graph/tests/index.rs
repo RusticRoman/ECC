@@ -5,47 +5,24 @@ use ecc_graph::{
     check, discover, ensure_rebuild, index, index_dir, status_lines, Manifest, Rebuild,
 };
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
-}
+mod common;
+use common::{copy_dir, fixtures, git_init, runner, tmp};
 
-fn copy_dir(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let dest = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &dest);
-        } else {
-            std::fs::copy(entry.path(), dest).unwrap();
-        }
-    }
+fn empty_repo(name: &str) -> PathBuf {
+    let root = tmp("ecc-graph-index", name);
+    git_init(&root);
+    root
 }
 
 fn repo(name: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("ecc-graph-index")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&root);
+    let root = empty_repo(name);
     copy_dir(&fixtures().join("mini"), &root);
-    let ok = Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&root)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "git init");
-    std::env::set_var("ECC_GRAPH_INDEXER", fixtures().join("fake-ra.sh"));
-    std::env::set_var("FAKE_SCIP_DIR", fixtures());
-    std::env::set_var("ECC_GRAPH_BIN", env!("CARGO_BIN_EXE_ecc-graph"));
-    std::env::remove_var("FAKE_SLEEP");
-    std::env::remove_var("FAKE_EXIT");
-    root.canonicalize().unwrap()
+    root
 }
 
 fn indexed(name: &str) -> PathBuf {
     let root = repo(name);
-    index(&root, false).expect("first index succeeds");
+    index(&root, false, &runner(&[])).expect("first index succeeds");
     root
 }
 
@@ -90,7 +67,7 @@ fn discover_finds_workspace_and_standalone() {
 #[test]
 fn index_writes_manifest_and_exclude() {
     let root = indexed("manifest");
-    index(&root, false).unwrap();
+    index(&root, false, &runner(&[])).unwrap();
     let m = manifest(&root);
     for name in ["solo", "ws"] {
         assert!(!m.roots[name].files.is_empty(), "{name} has file hashes");
@@ -125,18 +102,18 @@ fn new_and_deleted_files_make_root_stale() {
 fn stale_query_starts_one_rebuild() {
     let root = indexed("one-rebuild");
     append(&root, "ws/beta/src/lib.rs", "\npub fn added() {}\n");
-    std::env::set_var("FAKE_SLEEP", "3");
+    let slow = runner(&[("FAKE_SLEEP", "3")]);
     let roots = discover(&root).unwrap();
     let m = manifest(&root);
     let f = check(&root, &roots, Some(&m));
-    let first = ensure_rebuild(&root, &f, Some(&m));
+    let first = ensure_rebuild(&root, &f, Some(&m), &slow);
     assert_eq!(first, Rebuild::Started);
     let started = status_lines(&f, &first, Some(&m));
     assert_eq!(
         started,
         ["[ecc-graph] stale: 1 files changed; rebuild started (last took 0 s), answering from old index"]
     );
-    let second = ensure_rebuild(&root, &f, Some(&m));
+    let second = ensure_rebuild(&root, &f, Some(&m), &slow);
     assert!(matches!(second, Rebuild::Running { .. }), "{second:?}");
     let running = status_lines(&f, &second, Some(&m));
     assert_eq!(running.len(), 1);
@@ -153,7 +130,10 @@ fn dead_pid_lock_taken_over() {
     let roots = discover(&root).unwrap();
     let m = manifest(&root);
     let f = check(&root, &roots, Some(&m));
-    assert_eq!(ensure_rebuild(&root, &f, Some(&m)), Rebuild::Started);
+    assert_eq!(
+        ensure_rebuild(&root, &f, Some(&m), &runner(&[])),
+        Rebuild::Started
+    );
 }
 
 /// Two queries racing for a lock left by a dead rebuilder start exactly one rebuild.
@@ -161,7 +141,7 @@ fn dead_pid_lock_taken_over() {
 fn racing_takeover_of_dead_lock_starts_one_rebuild() {
     let root = indexed("dead-lock-race");
     append(&root, "ws/beta/src/lib.rs", "\npub fn added() {}\n");
-    std::env::set_var("FAKE_SLEEP", "3");
+    let slow = runner(&[("FAKE_SLEEP", "3")]);
     dead_pid_lock(&root);
     let roots = discover(&root).unwrap();
     let m = manifest(&root);
@@ -172,7 +152,7 @@ fn racing_takeover_of_dead_lock_starts_one_rebuild() {
             .map(|_| {
                 s.spawn(|| {
                     barrier.wait();
-                    ensure_rebuild(&root, &f, Some(&m))
+                    ensure_rebuild(&root, &f, Some(&m), &slow)
                 })
             })
             .collect();
@@ -193,21 +173,23 @@ fn failed_rebuild_keeps_old_index_and_backs_off() {
     let scip = index_dir(&root).join("ws.scip");
     std::fs::write(&scip, b"old index bytes").unwrap();
     append(&root, "ws/beta/src/lib.rs", "\npub fn added() {}\n");
-    std::env::set_var("FAKE_EXIT", "1");
-    let report = index(&root, true).unwrap();
+    let report = index(&root, true, &runner(&[("FAKE_EXIT", "1")])).unwrap();
     assert_eq!(report.failed, ["ws"]);
     assert_eq!(std::fs::read(&scip).unwrap(), b"old index bytes");
     let roots = discover(&root).unwrap();
     let m = manifest(&root);
     assert!(m.last_failure.is_some());
     let f = check(&root, &roots, Some(&m));
-    let r = ensure_rebuild(&root, &f, Some(&m));
+    let r = ensure_rebuild(&root, &f, Some(&m), &runner(&[]));
     assert_eq!(r, Rebuild::Backoff);
     assert!(status_lines(&f, &r, Some(&m))
         .contains(&"[ecc-graph] last rebuild failed, see .ecc-graph/rebuild.log".to_string()));
     append(&root, "ws/alpha/src/lib.rs", "\npub fn added() {}\n");
     let f = check(&root, &roots, Some(&m));
-    assert_eq!(ensure_rebuild(&root, &f, Some(&m)), Rebuild::Started);
+    assert_eq!(
+        ensure_rebuild(&root, &f, Some(&m), &runner(&[])),
+        Rebuild::Started
+    );
 }
 
 /// A root with no manifest entry is reported as not indexed.
@@ -223,4 +205,22 @@ fn missing_root_reported() {
     assert_eq!(f.missing, ["solo"]);
     assert!(status_lines(&f, &Rebuild::None, Some(&m))
         .contains(&"[ecc-graph] not indexed: solo".to_string()));
+}
+
+/// Roots whose dirs map to the same name (a/b and a-b) get distinct names and index files.
+#[test]
+fn colliding_root_names_stay_distinct() {
+    let root = empty_repo("name-collision");
+    for dir in ["a/b", "a-b"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(
+            root.join(dir).join("Cargo.toml"),
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+    }
+    let roots = discover(&root).unwrap();
+    assert_eq!(roots.len(), 2);
+    assert_ne!(roots[0].name, roots[1].name);
+    assert_ne!(roots[0].scip, roots[1].scip);
 }

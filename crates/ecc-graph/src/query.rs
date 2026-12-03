@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
-use crate::load::is_test_path;
-use crate::model::{Def, Graph, Kind, Ref};
+use crate::load::{is_test_path, normalize, raw_symbol};
+use crate::model::{crate_key, same_crate, Def, Graph, Kind, Ref};
 
 pub enum Resolved<'a> {
     One(&'a Def),
@@ -12,15 +13,41 @@ pub enum Resolved<'a> {
     None,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    Via(String),
+    Crate(String),
+    TestsOnly,
+    Needs(String),
+    UsedBy(String),
+}
+
+impl fmt::Display for Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Group::Via(s) | Group::Crate(s) => f.write_str(s),
+            Group::TestsOnly => f.write_str("tests only"),
+            Group::Needs(c) => write!(f, "needs:{c}"),
+            Group::UsedBy(c) => write!(f, "used by:{c}"),
+        }
+    }
+}
+
+impl Serialize for Group {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hit {
     pub path: String,
     pub line: u32,
-    pub enclosing: String,
-    pub group: Option<String>,
+    pub enclosing: Option<String>,
+    pub group: Option<Group>,
     pub via: Option<String>,
     pub depth: u32,
-    pub crate_name: String,
+    pub crate_name: Option<String>,
     pub is_test: bool,
 }
 
@@ -28,7 +55,7 @@ pub fn resolve<'a>(g: &'a Graph, input: &str) -> Resolved<'a> {
     let mut found: Vec<&Def> = match file_line(input) {
         Some((path, line)) => g
             .defs()
-            .filter(|d| d.loc.path == path)
+            .filter(|d| d.loc.path == path && d.kind != Kind::Module)
             .filter_map(|d| {
                 d.body
                     .filter(|(s, e)| (*s..=*e).contains(&line))
@@ -39,7 +66,7 @@ pub fn resolve<'a>(g: &'a Graph, input: &str) -> Resolved<'a> {
             .into_iter()
             .collect(),
         None if input.contains("::") => {
-            let want = input.replace('-', "_");
+            let want = crate_key(input);
             let suffix = format!("::{want}");
             g.defs()
                 .filter(|d| d.display == want || d.display.ends_with(&suffix))
@@ -63,29 +90,61 @@ fn file_line(input: &str) -> Option<(&str, u32)> {
     Some((path, line.parse().ok()?))
 }
 
+pub fn repo_path(path: &str, cwd: &Path, git_root: &Path) -> String {
+    let root = git_root
+        .canonicalize()
+        .unwrap_or_else(|_| git_root.to_path_buf());
+    [cwd.join(path), git_root.join(path)]
+        .iter()
+        .filter_map(|p| p.canonicalize().ok())
+        .find_map(|p| {
+            p.strip_prefix(&root)
+                .ok()
+                .map(|rel| rel.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| {
+            let base = cwd
+                .strip_prefix(git_root)
+                .ok()
+                .or_else(|| cwd.strip_prefix(&root).ok());
+            match (Path::new(path).strip_prefix(&root), base) {
+                (Ok(rel), _) => normalize("", &rel.to_string_lossy()),
+                (_, Some(base)) => normalize(&base.to_string_lossy(), path),
+                _ => normalize("", path),
+            }
+        })
+}
+
+pub fn locate(input: &str, cwd: &Path, git_root: &Path) -> String {
+    match file_line(input) {
+        Some((path, line)) => format!("{}:{line}", repo_path(path, cwd, git_root)),
+        None => input.to_string(),
+    }
+}
+
 pub fn def_hit(d: &Def) -> Hit {
     Hit {
         path: d.loc.path.clone(),
         line: d.loc.line,
-        enclosing: d.display.clone(),
+        enclosing: Some(d.display.clone()),
         group: None,
         via: None,
         depth: 1,
-        crate_name: d.crate_name.clone(),
+        crate_name: Some(d.crate_name.clone()),
         is_test: d.is_test,
     }
 }
 
 fn ref_hit(g: &Graph, r: &Ref, via: Option<String>, depth: u32) -> Hit {
-    let enc = r.enclosing.as_deref().and_then(|s| g.def(s));
+    let enc = g.enclosing_def(r);
     Hit {
         path: r.loc.path.clone(),
         line: r.loc.line,
-        enclosing: enc.map_or_else(|| "-".to_string(), |d| d.display.clone()),
+        enclosing: enc.map(|d| d.display.clone()),
         group: None,
         via,
         depth,
-        crate_name: enc.map_or_else(|| "-".to_string(), |d| d.crate_name.clone()),
+        crate_name: enc.map(|d| d.crate_name.clone()),
         is_test: enc.is_some_and(|d| d.is_test),
     }
 }
@@ -101,19 +160,12 @@ fn short(display: &str) -> &str {
     display.split_once("::").map_or(display, |(_, rest)| rest)
 }
 
-fn enclosing_fn<'a>(g: &'a Graph, r: &Ref) -> Option<&'a Def> {
-    r.enclosing
-        .as_deref()
-        .and_then(|s| g.def(s))
-        .filter(|d| d.kind != Kind::Module)
-}
-
 fn via_trait(g: &Graph, tr: &str) -> String {
     let label = g.def(tr).map_or(tr, |t| short(&t.display));
     format!("via trait {label} - may dispatch to other impls")
 }
 
-struct Walk<'a, F: Fn(&Hit) -> Option<String>> {
+struct Walk<'a, F: Fn(&Hit) -> Option<Group>> {
     g: &'a Graph,
     group: F,
     expand_impls: bool,
@@ -123,7 +175,7 @@ struct Walk<'a, F: Fn(&Hit) -> Option<String>> {
     next: VecDeque<(&'a Def, u32)>,
 }
 
-impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
+impl<'a, F: Fn(&Hit) -> Option<Group>> Walk<'a, F> {
     fn run(g: &'a Graph, d: &'a Def, max: u32, expand_impls: bool, group: F) -> Vec<Hit> {
         let mut w = Walk {
             g,
@@ -172,7 +224,7 @@ impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
                 continue;
             }
             self.push(ref_hit(g, r, via.clone(), depth));
-            if let Some(enc) = enclosing_fn(g, r) {
+            if let Some(enc) = g.enclosing_def(r).filter(|d| d.kind != Kind::Module) {
                 if self.seen.insert(enc.symbol.as_str()) {
                     self.next.push_back((enc, depth + 1));
                 }
@@ -182,14 +234,14 @@ impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
 }
 
 pub fn callers(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
-    Walk::run(g, d, depth, false, |h| h.via.clone())
+    Walk::run(g, d, depth, false, |h| h.via.clone().map(Group::Via))
 }
 
 pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
     g.refs_in(&d.symbol)
         .into_iter()
-        .filter_map(|r| {
-            let t = g.def(&r.symbol)?;
+        .filter_map(|(target, r)| {
+            let t = g.def(target)?;
             matches!(t.kind, Kind::Function | Kind::Method).then(|| Hit {
                 path: r.loc.path.clone(),
                 line: r.loc.line,
@@ -200,7 +252,9 @@ pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
 }
 
 pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
-    Walk::run(g, d, depth, true, |h| Some(h.crate_name.clone()))
+    Walk::run(g, d, depth, true, |h| {
+        h.crate_name.clone().map(Group::Crate)
+    })
 }
 
 struct Sources<'a> {
@@ -251,9 +305,25 @@ impl Sources<'_> {
 }
 
 fn strip_comment(line: &str) -> &str {
-    line.split_once("//")
-        .map_or(line, |(code, _)| code)
-        .trim_end()
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut prev = ' ';
+    for (i, c) in line.char_indices() {
+        if quoted {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+        } else if c == '"' && prev != '\'' {
+            quoted = true;
+        } else if c == '/' && prev == '/' {
+            return line[..i - 1].trim_end();
+        }
+        prev = if quoted { ' ' } else { c };
+    }
+    line.trim_end()
 }
 
 fn type_name(target: &str) -> &str {
@@ -291,9 +361,7 @@ fn impl_target(line: &str) -> Option<&str> {
 }
 
 fn site_crate<'a>(g: &'a Graph, files: &HashMap<&str, &'a str>, r: &Ref) -> Option<&'a str> {
-    r.enclosing
-        .as_deref()
-        .and_then(|s| g.def(s))
+    g.enclosing_def(r)
         .map(|d| d.crate_name.as_str())
         .or_else(|| files.get(r.loc.path.as_str()).copied())
 }
@@ -315,9 +383,7 @@ fn own_ref(g: &Graph, d: &Def, r: &Ref, files: &HashMap<&str, &str>, src: &mut S
         return false;
     }
     let member = format!("{}::", d.display);
-    if r.enclosing
-        .as_deref()
-        .and_then(|s| g.def(s))
+    if g.enclosing_def(r)
         .is_some_and(|e| e.display.starts_with(&member))
     {
         return true;
@@ -327,15 +393,25 @@ fn own_ref(g: &Graph, d: &Def, r: &Ref, files: &HashMap<&str, &str>, src: &mut S
 }
 
 fn test_ref(g: &Graph, r: &Ref) -> bool {
-    is_test_path(&r.loc.path)
-        || r.enclosing
-            .as_deref()
-            .and_then(|s| g.def(s))
-            .is_some_and(|e| e.is_test)
+    is_test_path(&r.loc.path) || g.enclosing_def(r).is_some_and(|e| e.is_test)
 }
 
-pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, Vec<String>) {
+fn crate_main(d: &Def) -> bool {
+    d.name == "main" && d.display.matches("::").count() == 1
+}
+
+pub struct Unused {
+    pub hits: Vec<Hit>,
+    pub unreadable: Vec<String>,
+}
+
+pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> Option<Unused> {
     let want = crate_filter.map(crate_key);
+    if let Some(c) = &want {
+        if !g.defs().any(|d| same_crate(&d.crate_name, c)) {
+            return None;
+        }
+    }
     let mut src = Sources {
         root,
         files: HashMap::new(),
@@ -348,20 +424,27 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
             d.kind,
             Kind::Function | Kind::Method | Kind::Struct | Kind::Enum | Kind::Trait
         ) || d.is_test
-            || d.name == "main"
-            || g.trait_of(&d.symbol).is_some()
+            || crate_main(d)
+            || !g.traits_of(&d.symbol).is_empty()
             || want
                 .as_deref()
-                .is_some_and(|c| crate_key(&d.crate_name) != c)
+                .is_some_and(|c| !same_crate(&d.crate_name, c))
         {
             continue;
         }
-        let outside: Vec<&Ref> = g
-            .refs_to(&d.symbol)
-            .iter()
-            .filter(|r| !own_ref(g, d, r, &files, &mut src))
-            .collect();
-        if !outside.iter().all(|r| test_ref(g, r)) {
+        let mut tested = false;
+        let mut used = false;
+        for r in g.refs_to(&d.symbol) {
+            if own_ref(g, d, r, &files, &mut src) {
+                continue;
+            }
+            if !test_ref(g, r) {
+                used = true;
+                break;
+            }
+            tested = true;
+        }
+        if used {
             continue;
         }
         src.def_files.insert(d.loc.path.clone());
@@ -370,23 +453,29 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, 
             .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("));
         if is_pub {
             let mut hit = def_hit(d);
-            hit.group = (!outside.is_empty()).then(|| "tests only".to_string());
+            hit.group = tested.then_some(Group::TestsOnly);
             hits.push(hit);
         }
     }
     hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
-    (hits, src.unreadable())
+    Some(Unused {
+        hits,
+        unreadable: src.unreadable(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Cycle {
+    pub crate_name: String,
+    pub needs: String,
+    pub used_by: String,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Deps {
     pub needs: Vec<Hit>,
     pub used_by: Vec<Hit>,
-    pub cycles: Vec<String>,
-}
-
-fn crate_key(name: &str) -> String {
-    name.replace('-', "_")
+    pub cycles: Vec<Cycle>,
 }
 
 fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a str> {
@@ -404,34 +493,49 @@ fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a st
         .collect()
 }
 
+fn owner_type<'a>(g: &'a Graph, t: &'a Def) -> &'a Def {
+    let raw = raw_symbol(&t.symbol);
+    if !matches!(t.kind, Kind::Field | Kind::Other) || !raw.ends_with('.') || raw.ends_with(").") {
+        return t;
+    }
+    let start = raw.rfind('/').map_or(0, |i| i + 1);
+    let at = &t.symbol[raw.len()..];
+    raw[start..]
+        .find('#')
+        .and_then(|i| g.def(&format!("{}{at}", &raw[..start + i + 1])))
+        .filter(|p| matches!(p.kind, Kind::Struct | Kind::Enum))
+        .unwrap_or(t)
+}
+
 fn deps_refs(g: &Graph, module: &str, is_file: bool, members: &HashSet<&str>) -> Deps {
     let files = file_crates(g);
     let mut out = Deps::default();
     let mut needed = HashSet::new();
     let mut sites = HashSet::new();
-    for r in g.refs.values().flatten() {
-        let from_inside = r.enclosing.as_deref().is_some_and(|s| members.contains(s))
-            || (is_file && r.loc.path == module);
-        let to_inside = members.contains(r.symbol.as_str());
-        if from_inside && !to_inside {
-            if let Some(t) = g.def(&r.symbol).filter(|t| t.kind != Kind::Module) {
-                if needed.insert(t.symbol.as_str()) {
-                    let mut hit = def_hit(t);
-                    hit.crate_name = crate_key(&t.crate_name);
-                    hit.group = Some(format!("needs:{}", hit.crate_name));
-                    out.needs.push(hit);
+    for (target, refs) in &g.refs {
+        let to_inside = members.contains(target.as_str());
+        for r in refs {
+            let from_inside = r.enclosing.as_deref().is_some_and(|s| members.contains(s))
+                || (is_file && r.loc.path == module);
+            if from_inside && !to_inside {
+                let Some(t) = g.def(target).filter(|t| t.kind != Kind::Module) else {
+                    continue;
+                };
+                let t = owner_type(g, t);
+                if !members.contains(t.symbol.as_str()) && needed.insert(t.symbol.as_str()) {
+                    out.needs
+                        .push(tag(def_hit(t), crate_key(&t.crate_name), Group::Needs));
                 }
+            } else if to_inside
+                && !from_inside
+                && !r.import
+                && sites.insert((r.loc.path.as_str(), r.loc.line))
+            {
+                let mut hit = ref_hit(g, r, None, 1);
+                hit.is_test = test_ref(g, r);
+                let c = site_crate(g, &files, r).map_or_else(|| "-".to_string(), crate_key);
+                out.used_by.push(tag(hit, c, Group::UsedBy));
             }
-        } else if to_inside
-            && !from_inside
-            && !r.import
-            && sites.insert((r.loc.path.as_str(), r.loc.line))
-        {
-            let mut hit = ref_hit(g, r, None, 1);
-            hit.crate_name = site_crate(g, &files, r).map_or_else(|| "-".to_string(), crate_key);
-            hit.is_test = test_ref(g, r);
-            hit.group = Some(format!("used by:{}", hit.crate_name));
-            out.used_by.push(hit);
         }
     }
     let key = |h: &Hit| (h.group.clone(), h.path.clone(), h.line);
@@ -440,7 +544,13 @@ fn deps_refs(g: &Graph, module: &str, is_file: bool, members: &HashSet<&str>) ->
     out
 }
 
-fn deps_cycles(d: &Deps) -> Vec<String> {
+fn tag(mut hit: Hit, c: String, group: fn(String) -> Group) -> Hit {
+    hit.group = Some(group(c.clone()));
+    hit.crate_name = Some(c);
+    hit
+}
+
+fn deps_cycles(d: &Deps) -> Vec<Cycle> {
     let mut cycles = Vec::new();
     for (i, n) in d.needs.iter().enumerate() {
         let c = &n.crate_name;
@@ -450,17 +560,22 @@ fn deps_cycles(d: &Deps) -> Vec<String> {
         let mut users = d.used_by.iter().filter(|h| h.crate_name == *c);
         let first = users.clone().next();
         if let Some(u) = users.find(|h| !h.is_test).or(first) {
-            cycles.push(format!(
-                "cycle: {c} - needs {}, used by {}",
-                n.enclosing, u.enclosing
-            ));
+            cycles.push(Cycle {
+                crate_name: c.clone().unwrap_or_default(),
+                needs: n.enclosing.clone().unwrap_or_default(),
+                used_by: u.enclosing.clone().unwrap_or_else(|| u.path.clone()),
+            });
         }
     }
     cycles
 }
 
+pub fn is_path_module(module: &str) -> bool {
+    module.contains('/') || module.ends_with(".rs")
+}
+
 pub fn deps(g: &Graph, module: &str) -> Option<Deps> {
-    let is_file = module.contains('/') || module.ends_with(".rs");
+    let is_file = is_path_module(module);
     let members = deps_members(g, module, is_file);
     if members.is_empty() {
         return None;

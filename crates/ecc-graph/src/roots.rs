@@ -1,10 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
 
 use crate::load::normalize;
+use crate::manifest::{sha256_hex, INDEX_DIR};
 use crate::model::{under, GraphError, RootIndex};
 
 pub fn git_root(cwd: &Path) -> Result<PathBuf, GraphError> {
@@ -41,12 +42,26 @@ pub(crate) fn git_files(git_root: &Path) -> Vec<String> {
         ],
     )
     .unwrap_or_default();
-    let files: BTreeSet<String> = listing
-        .split('\0')
-        .filter(|f| !f.is_empty() && !f.split('/').any(|part| part == "target"))
-        .map(str::to_string)
+    let all: BTreeSet<&str> = listing.split('\0').filter(|f| !f.is_empty()).collect();
+    let targets: Vec<String> = all
+        .iter()
+        .filter_map(|f| f.strip_suffix("Cargo.toml"))
+        .filter(|d| d.is_empty() || d.ends_with('/'))
+        .map(|d| format!("{d}target/"))
         .collect();
-    files.into_iter().collect()
+    all.iter()
+        .filter(|f| !targets.iter().any(|t| f.starts_with(t.as_str())))
+        .map(|f| f.to_string())
+        .collect()
+}
+
+fn in_fixtures(path: &str) -> bool {
+    let mut prev = "";
+    path.split('/').any(|p| {
+        let hit = prev == "tests" && p == "fixtures";
+        prev = p;
+        hit
+    })
 }
 
 pub(crate) fn own_files<'a>(
@@ -59,7 +74,8 @@ pub(crate) fn own_files<'a>(
         .filter(|r| r.dir != root.dir && under(&r.dir, &root.dir))
         .map(|r| r.dir.as_str())
         .collect();
-    rust_files_under(files, &root.dir).filter(move |f| !nested.iter().any(|d| under(f, d)))
+    rust_files_under(files, &root.dir)
+        .filter(move |f| !in_fixtures(f) && !nested.iter().any(|d| under(f, d)))
 }
 
 pub(crate) fn rust_files_under<'a>(
@@ -81,6 +97,9 @@ pub fn discover(git_root: &Path) -> Result<Vec<RootIndex>, GraphError> {
         else {
             continue;
         };
+        if in_fixtures(dir) {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(git_root.join(&file)) else {
             continue;
         };
@@ -128,8 +147,22 @@ pub fn discover(git_root: &Path) -> Result<Vec<RootIndex>, GraphError> {
             git_root: git_root.to_path_buf(),
         });
     }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for r in &roots {
+        *seen.entry(r.name.clone()).or_default() += 1;
+    }
+    for r in &mut roots {
+        if seen[&r.name] > 1 {
+            r.name = format!("{}-{}", r.name, &sha256_hex(r.dir.as_bytes())[..8]);
+            r.scip = scip_path(&r.name);
+        }
+    }
     roots.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(roots)
+}
+
+fn scip_path(name: &str) -> PathBuf {
+    PathBuf::from(INDEX_DIR).join(format!("{name}.scip"))
 }
 
 pub(crate) fn shown(dir: &str) -> String {
@@ -151,7 +184,7 @@ fn root_index(dir: String, members: Vec<String>) -> RootIndex {
         dir.replace('/', "-")
     };
     RootIndex {
-        scip: PathBuf::from(".ecc-graph").join(format!("{name}.scip")),
+        scip: scip_path(&name),
         name,
         dir,
         members,

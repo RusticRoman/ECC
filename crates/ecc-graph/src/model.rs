@@ -36,7 +36,6 @@ pub struct Def {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Ref {
-    pub symbol: String,
     pub loc: Loc,
     pub enclosing: Option<String>,
     pub import: bool,
@@ -68,8 +67,8 @@ pub enum GraphError {
     IndexerMissing,
     #[error("indexer failed in {dir}: {message}")]
     Indexer { dir: String, message: String },
-    #[error("rebuild already running (pid {pid})")]
-    Locked { pid: i32 },
+    #[error("rebuild already running{}", pid.map(|p| format!(" (pid {p})")).unwrap_or_default())]
+    Locked { pid: Option<i32> },
 }
 
 #[derive(Debug, Default)]
@@ -95,26 +94,38 @@ impl Graph {
         self.refs.get(symbol).map_or(&[], Vec::as_slice)
     }
 
-    pub fn refs_in(&self, symbol: &str) -> Vec<&Ref> {
+    pub fn refs_in(&self, symbol: &str) -> Vec<(&str, &Ref)> {
         self.inside
             .get(symbol)
             .into_iter()
             .flatten()
-            .map(|(target, i)| &self.refs[target][*i])
+            .map(|(target, i)| (target.as_str(), &self.refs[target][*i]))
             .collect()
+    }
+
+    pub fn enclosing_def(&self, r: &Ref) -> Option<&Def> {
+        r.enclosing.as_deref().and_then(|s| self.def(s))
     }
 
     pub fn impls_of(&self, trait_method: &str) -> &[String] {
         self.impls.get(trait_method).map_or(&[], Vec::as_slice)
     }
 
-    pub fn trait_of(&self, impl_method: &str) -> Option<&str> {
-        self.traits_of(impl_method).first().map(String::as_str)
-    }
-
     pub fn traits_of(&self, impl_method: &str) -> &[String] {
         self.traits.get(impl_method).map_or(&[], Vec::as_slice)
     }
+}
+
+pub(crate) fn crate_key(name: &str) -> String {
+    name.replace('-', "_")
+}
+
+pub(crate) fn same_crate(name: &str, key: &str) -> bool {
+    name.len() == key.len()
+        && name
+            .bytes()
+            .zip(key.bytes())
+            .all(|(a, b)| a == b || (a == b'-' && b == b'_'))
 }
 
 pub fn owner_of<'a>(file: &str, roots: &'a [RootIndex]) -> Option<&'a RootIndex> {

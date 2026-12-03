@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -7,7 +8,7 @@ use scip::types::descriptor::Suffix;
 use scip::types::symbol_information::Kind as ScipKind;
 use scip::types::{Descriptor, Document, Index, SymbolInformation, SymbolRole};
 
-use crate::model::{pick_owner, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex};
+use crate::model::{crate_key, pick_owner, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex};
 use crate::ranges::{innermost, Span};
 
 struct Parsed {
@@ -37,7 +38,7 @@ impl Parsed {
     }
 
     fn display(&self) -> String {
-        let mut parts = vec![self.crate_name.replace('-', "_")];
+        let mut parts = vec![crate_key(&self.crate_name)];
         let mut i = 0;
         while i < self.descriptors.len() {
             let d = &self.descriptors[i];
@@ -48,14 +49,7 @@ impl Parsed {
                 i += 1 + params.len();
                 continue;
             }
-            let named = [
-                Suffix::Namespace,
-                Suffix::Type,
-                Suffix::Term,
-                Suffix::Method,
-                Suffix::Macro,
-            ];
-            if named.contains(&suffix) && !(suffix == Suffix::Namespace && d.name == "crate") {
+            if NAMED.contains(&suffix) && !(suffix == Suffix::Namespace && d.name == "crate") {
                 parts.push(d.name.clone());
             }
             i += 1;
@@ -94,6 +88,14 @@ impl Parsed {
     }
 }
 
+const NAMED: [Suffix; 5] = [
+    Suffix::Namespace,
+    Suffix::Type,
+    Suffix::Term,
+    Suffix::Method,
+    Suffix::Macro,
+];
+
 fn suffix(d: &Descriptor) -> Suffix {
     d.suffix.enum_value_or_default()
 }
@@ -121,11 +123,7 @@ fn kind_of(info: Option<&SymbolInformation>, parsed: &Parsed) -> Kind {
         Some(ScipKind::Field) => Kind::Field,
         Some(ScipKind::Module | ScipKind::Namespace | ScipKind::Package) => Kind::Module,
         Some(_) => Kind::Other,
-        None => match parsed
-            .descriptors
-            .last()
-            .map(|d| d.suffix.enum_value_or_default())
-        {
+        None => match parsed.descriptors.last().map(suffix) {
             Some(Suffix::Method) => Kind::Function,
             Some(Suffix::Namespace) => Kind::Module,
             _ => Kind::Other,
@@ -184,9 +182,85 @@ fn read_index(git_root: &Path, root: &RootIndex) -> Result<Index, GraphError> {
     })
 }
 
+pub(crate) fn raw_symbol(key: &str) -> &str {
+    key.split_once(KEY_SEP).map_or(key, |(raw, _)| raw)
+}
+
+const KEY_SEP: &str = " @ ";
+
+#[derive(Default)]
+struct Keys {
+    shared: HashMap<String, Vec<String>>,
+}
+
+impl Keys {
+    fn of(docs: &[(&str, &Document)]) -> Keys {
+        let mut first: HashMap<&str, &str> = HashMap::new();
+        let mut paths: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (path, doc) in docs {
+            for occ in &doc.occurrences {
+                if !global(&occ.symbol) || !is_def(occ.symbol_roles) {
+                    continue;
+                }
+                let p0 = *first.entry(&occ.symbol).or_insert(path);
+                if p0 != *path {
+                    let v = paths.entry(&occ.symbol).or_insert_with(|| vec![p0]);
+                    if !v.contains(path) {
+                        v.push(path);
+                    }
+                }
+            }
+        }
+        let shared = paths
+            .into_iter()
+            .map(|(s, mut v)| {
+                v.sort_by_key(|p| (is_test_path(p), aux_target(p), *p));
+                (s.to_string(), v.into_iter().map(str::to_string).collect())
+            })
+            .collect();
+        Keys { shared }
+    }
+
+    fn def<'a>(&self, symbol: &'a str, path: &str) -> Cow<'a, str> {
+        if self.shared.contains_key(symbol) {
+            Cow::Owned(format!("{symbol}{KEY_SEP}{path}"))
+        } else {
+            Cow::Borrowed(symbol)
+        }
+    }
+
+    fn target<'a>(&self, symbol: &'a str, from: &str) -> Cow<'a, str> {
+        match self.shared.get(symbol) {
+            Some(paths) if paths.iter().any(|p| p == from) => {
+                Cow::Owned(format!("{symbol}{KEY_SEP}{from}"))
+            }
+            Some(paths) => Cow::Owned(format!("{symbol}{KEY_SEP}{}", paths[0])),
+            None => Cow::Borrowed(symbol),
+        }
+    }
+}
+
+fn aux_target(path: &str) -> bool {
+    let p = format!("/{path}");
+    p.ends_with("/build.rs")
+        || p.ends_with("/src/main.rs")
+        || ["/src/bin/", "/examples/", "/benches/"]
+            .iter()
+            .any(|d| p.contains(d))
+}
+
+fn global(s: &str) -> bool {
+    !s.is_empty() && !is_local_symbol(s)
+}
+
+fn is_def(roles: i32) -> bool {
+    roles & SymbolRole::Definition as i32 != 0
+}
+
 #[derive(Default)]
 struct Builder {
     graph: Graph,
+    keys: Keys,
     seen: HashSet<(String, u32, String)>,
 }
 
@@ -195,13 +269,16 @@ impl Builder {
         let mut imports: Option<Vec<bool>> = None;
         let info: HashMap<&str, &SymbolInformation> =
             doc.symbols.iter().map(|s| (s.symbol.as_str(), s)).collect();
-        let global = |s: &str| !s.is_empty() && !is_local_symbol(s);
-        let is_def = |roles: i32| roles & SymbolRole::Definition as i32 != 0;
-        let bodies: Vec<(Span, &str)> = doc
+        let bodies: Vec<(Span, Cow<str>)> = doc
             .occurrences
             .iter()
             .filter(|o| global(&o.symbol) && is_def(o.symbol_roles))
-            .filter_map(|o| Some((Span::from_scip(&o.enclosing_range)?, o.symbol.as_str())))
+            .filter_map(|o| {
+                Some((
+                    Span::from_scip(&o.enclosing_range)?,
+                    self.keys.def(&o.symbol, path),
+                ))
+            })
             .collect();
         for occ in &doc.occurrences {
             let Some(span) = Span::from_scip(&occ.range) else {
@@ -227,7 +304,7 @@ impl Builder {
                 .seen
                 .insert((loc.path.clone(), loc.line, occ.symbol.clone()))
             {
-                let enclosing = innermost(&bodies, &span).map(|s| s.to_string());
+                let enclosing = innermost(&bodies, &span).map(|c| c.to_string());
                 let import = imports
                     .get_or_insert_with(|| import_lines(&git_root.join(path)))
                     .get(span.start.line as usize)
@@ -235,10 +312,9 @@ impl Builder {
                     .unwrap_or(false);
                 self.graph
                     .refs
-                    .entry(occ.symbol.clone())
+                    .entry(self.keys.target(&occ.symbol, path).into_owned())
                     .or_default()
                     .push(Ref {
-                        symbol: occ.symbol.clone(),
                         loc,
                         enclosing,
                         import,
@@ -254,7 +330,8 @@ impl Builder {
         loc: Loc,
         body: Option<(u32, u32)>,
     ) {
-        if self.graph.def_at.contains_key(symbol) {
+        let key = self.keys.def(symbol, &loc.path);
+        if self.graph.def_at.contains_key(key.as_ref()) {
             return;
         }
         let Some(parsed) = Parsed::of(symbol) else {
@@ -266,7 +343,7 @@ impl Builder {
             .or_else(|| parsed.descriptors.last().map(|d| d.name.clone()))
             .unwrap_or_default();
         let def = Def {
-            symbol: symbol.to_string(),
+            symbol: key.into_owned(),
             name,
             display: parsed.display(),
             crate_name: parsed.crate_name.clone(),
@@ -296,12 +373,12 @@ impl Builder {
                 }
             }
         }
-        link_traits(g);
+        link_traits(g, &self.keys);
         self.graph
     }
 }
 
-fn link_traits(g: &mut Graph) {
+fn link_traits(g: &mut Graph, keys: &Keys) {
     let mut types: HashMap<String, Vec<(&str, String)>> = HashMap::new();
     for s in g
         .defs
@@ -309,7 +386,9 @@ fn link_traits(g: &mut Graph) {
         .map(|d| d.symbol.as_str())
         .chain(g.refs.keys().map(String::as_str))
     {
-        let Some(p) = Parsed::of(s) else { continue };
+        let Some(p) = Parsed::of(raw_symbol(s)) else {
+            continue;
+        };
         if let Some(name) = p.type_name() {
             types
                 .entry(name.to_string())
@@ -319,7 +398,7 @@ fn link_traits(g: &mut Graph) {
     }
     let mut links: Vec<(String, String)> = Vec::new();
     for def in &g.defs {
-        let Some(p) = Parsed::of(&def.symbol) else {
+        let Some(p) = Parsed::of(raw_symbol(&def.symbol)) else {
             continue;
         };
         let Some((name, method)) = p.trait_impl() else {
@@ -350,11 +429,13 @@ fn link_traits(g: &mut Graph) {
         }
         chosen.sort_unstable();
         chosen.dedup();
-        links.extend(
-            chosen
-                .into_iter()
-                .map(|t| (def.symbol.clone(), format!("{t}{method}()."))),
-        );
+        links.extend(chosen.into_iter().map(|t| {
+            let method = format!("{}{method}().", raw_symbol(t));
+            (
+                def.symbol.clone(),
+                keys.target(&method, &def.loc.path).into_owned(),
+            )
+        }));
     }
     for (imp, tr) in links {
         g.impls.entry(tr.clone()).or_default().push(imp.clone());
@@ -362,6 +443,7 @@ fn link_traits(g: &mut Graph) {
     }
     for v in g.impls.values_mut().chain(g.traits.values_mut()) {
         v.sort();
+        v.dedup();
     }
 }
 
@@ -391,14 +473,21 @@ impl Graph {
                 indexed_by.entry(path).or_default().push(root);
             }
         }
-        let mut b = Builder::default();
+        let mut docs: Vec<(&str, &Document)> = Vec::new();
         for ((root, index), root_paths) in roots.iter().zip(&indexes).zip(&paths) {
             for (doc, path) in index.documents.iter().zip(root_paths) {
                 let owner = pick_owner(path, indexed_by[path.as_str()].iter().copied());
                 if owner.is_some_and(|o| std::ptr::eq(o, root)) {
-                    b.add_document(git_root, path, doc);
+                    docs.push((path, doc));
                 }
             }
+        }
+        let mut b = Builder {
+            keys: Keys::of(&docs),
+            ..Builder::default()
+        };
+        for (path, doc) in docs {
+            b.add_document(git_root, path, doc);
         }
         Ok(b.finish())
     }

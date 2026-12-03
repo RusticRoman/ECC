@@ -5,31 +5,12 @@ use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
 use ecc_graph::{
-    callers, deps, impact, index, refs, render, resolve, unused, Def, Graph, Hit, Resolved,
+    callers, deps, impact, index, refs, render, resolve, unused, Cycle, Def, Graph, Hit, Resolved,
     RootIndex,
 };
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
-}
-
-fn ws_root() -> RootIndex {
-    RootIndex {
-        name: "ws".into(),
-        dir: "ws".into(),
-        scip: fixtures().join("mini-ws.scip"),
-        members: vec!["ws/alpha".into(), "ws/beta".into(), "ws/gamma-tools".into()],
-    }
-}
-
-fn solo_root() -> RootIndex {
-    RootIndex {
-        name: "solo".into(),
-        dir: "solo".into(),
-        scip: fixtures().join("mini-solo.scip"),
-        members: vec!["solo".into()],
-    }
-}
+mod common;
+use common::{copy_dir, fixtures, git_init, line_of, runner, solo_root, tmp, ws_root};
 
 fn load() -> Graph {
     Graph::load(&fixtures().join("mini"), &[ws_root(), solo_root()]).expect("fixtures load")
@@ -43,9 +24,12 @@ fn one<'a>(g: &'a Graph, input: &str) -> &'a Def {
     }
 }
 
-fn line_of(file: &str, needle: &str) -> u32 {
-    let text = std::fs::read_to_string(fixtures().join("mini").join(file)).unwrap();
-    text.lines().position(|l| l.contains(needle)).unwrap() as u32 + 1
+fn enc(h: &Hit) -> &str {
+    h.enclosing.as_deref().unwrap_or("-")
+}
+
+fn grp(h: &Hit) -> Option<String> {
+    h.group.as_ref().map(ToString::to_string)
 }
 
 fn at<'a>(hits: &'a [Hit], path: &str, line: u32) -> Vec<&'a Hit> {
@@ -54,61 +38,26 @@ fn at<'a>(hits: &'a [Hit], path: &str, line: u32) -> Vec<&'a Hit> {
         .collect()
 }
 
-fn copy_dir(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let dest = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &dest);
-        } else {
-            std::fs::copy(entry.path(), dest).unwrap();
-        }
-    }
-}
-
-fn tmp(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("ecc-graph-query")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
-}
-
-fn git_init(dir: &Path) {
-    let ok = Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(dir)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "git init");
-}
-
-fn set_env() {
-    std::env::set_var("ECC_GRAPH_INDEXER", fixtures().join("fake-ra.sh"));
-    std::env::set_var("FAKE_SCIP_DIR", fixtures());
-    std::env::set_var("ECC_GRAPH_BIN", env!("CARGO_BIN_EXE_ecc-graph"));
-}
-
 fn indexed(name: &str) -> PathBuf {
-    let root = tmp(name);
+    let root = tmp("ecc-graph-query", name);
     copy_dir(&fixtures().join("mini"), &root);
     git_init(&root);
-    set_env();
-    index(&root, false).expect("index fixture repo");
+    index(&root, false, &runner(&[])).expect("index fixture repo");
     root
 }
 
-fn run(dir: &Path, args: &[&str]) -> Output {
-    set_env();
-    Command::new(env!("CARGO_BIN_EXE_ecc-graph"))
+fn run_in(dir: &Path, args: &[&str], ceiling: &Path) -> Output {
+    runner(&[])
+        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
         .args(args)
         .current_dir(dir)
-        .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+        .env("GIT_CEILING_DIRECTORIES", ceiling)
         .output()
         .unwrap()
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    run_in(dir, args, dir.parent().unwrap())
 }
 
 fn stdout(o: &Output) -> String {
@@ -131,10 +80,10 @@ fn callers_of_impl_split_direct_and_via_trait() {
     let via = at(&hits, "ws/alpha/src/lib.rs", 21);
     assert_eq!(via.len(), 1, "{hits:?}");
     assert_eq!(
-        via[0].group.as_deref(),
+        grp(via[0]).as_deref(),
         Some("via trait Prices::cost - may dispatch to other impls")
     );
-    assert_eq!(via[0].enclosing, "alpha::total");
+    assert_eq!(enc(via[0]), "alpha::total");
 }
 
 /// callers of a trait method list every impl under the "impl" group.
@@ -145,8 +94,8 @@ fn callers_of_trait_method_list_impls() {
     let hits = callers(&g, trait_cost, 1);
     let mut impls: Vec<&str> = hits
         .iter()
-        .filter(|h| h.group.as_deref() == Some("impl"))
-        .map(|h| h.enclosing.as_str())
+        .filter(|h| grp(h).as_deref() == Some("impl"))
+        .map(enc)
         .collect();
     impls.sort_unstable();
     assert_eq!(impls, ["alpha::A::cost", "alpha::B::cost"]);
@@ -233,13 +182,11 @@ fn impact_depth_marks_tests() {
     let hits = impact(&g, total, 3);
     assert!(hits
         .iter()
-        .any(|h| h.path == "solo/src/lib.rs" && h.enclosing == "solo::run" && !h.is_test));
+        .any(|h| h.path == "solo/src/lib.rs" && enc(h) == "solo::run" && !h.is_test));
     assert!(hits
         .iter()
-        .any(|h| h.enclosing == "alpha::tests::total_of_a" && h.is_test));
-    assert!(hits
-        .iter()
-        .any(|h| h.enclosing == "beta::outer" && h.depth == 2));
+        .any(|h| enc(h) == "alpha::tests::total_of_a" && h.is_test));
+    assert!(hits.iter().any(|h| enc(h) == "beta::outer" && h.depth == 2));
     let text = render(&hits, &[], false);
     assert!(
         text.lines()
@@ -287,7 +234,7 @@ fn output_lines_sorted_with_two_spaces() {
 /// No Cargo roots or no git repo: one line, exit 2, and no rebuild is started.
 #[test]
 fn no_roots_and_not_git_messages() {
-    let empty = tmp("empty-repo");
+    let empty = tmp("ecc-graph-query", "empty-repo");
     git_init(&empty);
     let out = run(&empty, &["refs", "anything"]);
     assert_eq!(out.status.code(), Some(2));
@@ -298,7 +245,7 @@ fn no_roots_and_not_git_messages() {
     );
     assert_eq!(text.lines().count(), 1, "{text}");
     assert!(!empty.join(".ecc-graph/rebuild.lock").exists());
-    let plain = tmp("plain-dir");
+    let plain = tmp("ecc-graph-query", "plain-dir");
     let out = run(&plain, &["refs", "anything"]);
     assert_eq!(out.status.code(), Some(2));
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
@@ -339,8 +286,8 @@ fn occ(desc: &str, line: i32, body: Option<[i32; 4]>) -> Occurrence {
 
 const IMPL: &str = "impl#[Rule][Shown]shown().";
 
-fn two_trait_graph() -> Graph {
-    let dir = tmp("two-traits");
+fn two_trait_graph(name: &str) -> Graph {
+    let dir = tmp("ecc-graph-query", name);
     let doc = Document {
         relative_path: "src/lib.rs".into(),
         occurrences: vec![
@@ -385,7 +332,7 @@ fn sites(hits: &[Hit]) -> Vec<(u32, u32, Option<&str>)> {
 /// An impl linked under two same-name traits reaches callers through both, each labeled.
 #[test]
 fn impl_under_two_traits_reaches_callers_through_both() {
-    let g = two_trait_graph();
+    let g = two_trait_graph("two-traits-callers");
     let imp = g.def(&sym(IMPL)).expect("impl def");
     assert_eq!(g.traits_of(&imp.symbol).len(), 2);
     let hits = callers(&g, imp, 1);
@@ -393,7 +340,7 @@ fn impl_under_two_traits_reaches_callers_through_both() {
     let b = "via trait b::Shown::shown - may dispatch to other impls";
     assert_eq!(sites(&hits), [(9, 1, Some(a)), (12, 1, Some(b))]);
     assert_eq!(
-        hits.iter().find(|h| h.line == 9).unwrap().group.as_deref(),
+        grp(hits.iter().find(|h| h.line == 9).unwrap()).as_deref(),
         Some(a)
     );
 }
@@ -401,7 +348,7 @@ fn impl_under_two_traits_reaches_callers_through_both() {
 /// impact at depth 2 follows the enclosing impl method through its traits and keeps the label.
 #[test]
 fn impact_depth_two_through_trait_call() {
-    let g = two_trait_graph();
+    let g = two_trait_graph("two-traits-impact");
     let leaf = g.def(&sym("leaf().")).expect("leaf def");
     let hits = impact(&g, leaf, 2);
     let a = "via trait a::Shown::shown - may dispatch to other impls";
@@ -411,7 +358,7 @@ fn impact_depth_two_through_trait_call() {
         [(6, 1, None), (9, 2, Some(a)), (12, 2, Some(b))]
     );
     assert!(
-        hits.iter().all(|h| h.group.as_deref() == Some("wb-rules")),
+        hits.iter().all(|h| grp(h).as_deref() == Some("wb-rules")),
         "{hits:?}"
     );
     let text = render(&hits, &[], false);
@@ -427,7 +374,7 @@ fn impact_on_trait_method_lists_impls() {
     let mut impls: Vec<&str> = hits
         .iter()
         .filter(|h| h.via.as_deref() == Some("impl"))
-        .map(|h| h.enclosing.as_str())
+        .map(enc)
         .collect();
     impls.sort_unstable();
     assert_eq!(impls, ["alpha::A::cost", "alpha::B::cost"]);
@@ -449,7 +396,7 @@ fn callers_of_trait_method_skip_impl_call_sites() {
 /// With no index the query prints the not-indexed status, starts a rebuild and exits 2.
 #[test]
 fn no_index_starts_rebuild_and_exits_2() {
-    let root = tmp("no-index");
+    let root = tmp("ecc-graph-query", "no-index");
     copy_dir(&fixtures().join("mini"), &root);
     git_init(&root);
     let out = run(&root, &["refs", "alpha::total"]);
@@ -473,19 +420,19 @@ fn callers_and_impact_keep_item_level_macro_refs() {
     let all = refs(&g, b);
     let r = at(&all, path, line);
     assert_eq!(r.len(), 1);
-    assert_eq!(r[0].enclosing, "beta");
+    assert_eq!(enc(r[0]), "beta");
     assert_eq!(at(&callers(&g, b, 1), path, line).len(), 1);
     assert_eq!(at(&impact(&g, b, 3), path, line).len(), 1);
 }
 
 fn unused_hits(filter: Option<&str>) -> Vec<Hit> {
-    let (hits, unreadable) = unused(&load(), filter, &fixtures().join("mini"));
-    assert!(unreadable.is_empty(), "{unreadable:?}");
-    hits
+    let u = unused(&load(), filter, &fixtures().join("mini")).expect("crate exists");
+    assert!(u.unreadable.is_empty(), "{:?}", u.unreadable);
+    u.hits
 }
 
 fn unused_names(hits: &[Hit]) -> Vec<&str> {
-    hits.iter().map(|h| h.enclosing.as_str()).collect()
+    hits.iter().map(enc).collect()
 }
 
 /// unused lists a pub fn nobody calls, and leaves private items to the compiler.
@@ -500,7 +447,7 @@ fn unused_lists_uncalled_pub_fn() {
     );
     let h = hits
         .iter()
-        .find(|h| h.enclosing == "beta::never_called")
+        .find(|h| enc(h) == "beta::never_called")
         .unwrap();
     assert_eq!(h.path, "ws/beta/src/lib.rs");
     assert_eq!(h.line, line_of("ws/beta/src/lib.rs", "pub fn never_called"));
@@ -522,8 +469,8 @@ fn unused_omits_cross_crate_called() {
 #[test]
 fn unused_marks_tests_only() {
     let hits = unused_hits(None);
-    let h = hits.iter().find(|h| h.enclosing == "beta::only_tested");
-    assert_eq!(h.and_then(|h| h.group.as_deref()), Some("tests only"));
+    let h = hits.iter().find(|h| enc(h) == "beta::only_tested");
+    assert_eq!(h.and_then(grp).as_deref(), Some("tests only"));
     assert!(!unused_names(&hits)
         .iter()
         .any(|n| n.ends_with("only_tested_is_six")));
@@ -546,7 +493,10 @@ fn unused_skips_impl_methods_and_main() {
 fn unused_crate_filter() {
     let hits = unused_hits(Some("beta"));
     assert!(!hits.is_empty());
-    assert!(hits.iter().all(|h| h.crate_name == "beta"), "{hits:?}");
+    assert!(
+        hits.iter().all(|h| h.crate_name.as_deref() == Some("beta")),
+        "{hits:?}"
+    );
     let root = indexed("unused");
     let out = run(&root, &["unused", "--crate", "beta"]);
     assert_eq!(out.status.code(), Some(0));
@@ -572,10 +522,8 @@ fn unused_crate_filter() {
 #[test]
 fn unused_crate_filter_hyphenated() {
     for filter in ["gamma-tools", "gamma_tools"] {
-        let names: Vec<String> = unused_hits(Some(filter))
-            .into_iter()
-            .map(|h| h.enclosing)
-            .collect();
+        let hits = unused_hits(Some(filter));
+        let names = unused_names(&hits);
         assert_eq!(
             names,
             [
@@ -590,7 +538,7 @@ fn unused_crate_filter_hyphenated() {
 #[test]
 fn unused_lists_dead_type_with_impl() {
     let hits = unused_hits(None);
-    let h = hits.iter().find(|h| h.enclosing == "alpha::Config");
+    let h = hits.iter().find(|h| enc(h) == "alpha::Config");
     assert_eq!(h.map(|h| h.group.clone()), Some(None), "{hits:?}");
 }
 
@@ -600,8 +548,8 @@ fn unused_integration_test_refs_are_tests_only() {
     let hits = unused_hits(Some("gamma-tools"));
     let h = hits
         .iter()
-        .find(|h| h.enclosing == "gamma_tools::used_by_integration");
-    assert_eq!(h.and_then(|h| h.group.as_deref()), Some("tests only"));
+        .find(|h| enc(h) == "gamma_tools::used_by_integration");
+    assert_eq!(h.and_then(grp).as_deref(), Some("tests only"));
 }
 
 /// pub(crate) and pub(super) items count as pub; an unreferenced private fn is left out.
@@ -623,8 +571,8 @@ fn deps_of(module: &str) -> ecc_graph::Deps {
 
 fn grouped<'a>(hits: &'a [Hit], group: &str) -> Vec<&'a str> {
     hits.iter()
-        .filter(|h| h.group.as_deref() == Some(group))
-        .map(|h| h.enclosing.as_str())
+        .filter(|h| grp(h).as_deref() == Some(group))
+        .map(enc)
         .collect()
 }
 
@@ -634,11 +582,7 @@ fn deps_needs_grouped_by_crate() {
     let d = deps_of("beta::split");
     assert_eq!(grouped(&d.needs, "needs:alpha"), ["alpha::rate"], "{d:?}");
     assert_eq!(grouped(&d.needs, "needs:beta"), ["beta::base"], "{d:?}");
-    let base = d
-        .needs
-        .iter()
-        .find(|h| h.enclosing == "beta::base")
-        .unwrap();
+    let base = d.needs.iter().find(|h| enc(h) == "beta::base").unwrap();
     assert_eq!(base.path, "ws/beta/src/lib.rs");
     assert_eq!(base.line, line_of("ws/beta/src/lib.rs", "pub fn base"));
 }
@@ -653,9 +597,7 @@ fn deps_used_by_outside_only() {
         "{d:?}"
     );
     assert!(
-        !d.used_by
-            .iter()
-            .any(|h| h.enclosing.starts_with("beta::split")),
+        !d.used_by.iter().any(|h| enc(h).starts_with("beta::split")),
         "{d:?}"
     );
 }
@@ -666,7 +608,11 @@ fn deps_flags_cycle() {
     let d = deps_of("beta::split");
     assert_eq!(
         d.cycles,
-        ["cycle: beta - needs beta::base, used by beta::uses_split"]
+        [Cycle {
+            crate_name: "beta".into(),
+            needs: "beta::base".into(),
+            used_by: "beta::uses_split".into(),
+        }]
     );
 }
 
@@ -677,7 +623,7 @@ fn deps_no_cycle_when_crates_disjoint() {
     assert_eq!(grouped(&d.needs, "needs:alpha"), ["alpha::tick"], "{d:?}");
     assert_eq!(d.used_by.len(), 1, "{d:?}");
     assert_eq!(
-        d.used_by[0].group.as_deref(),
+        grp(&d.used_by[0]).as_deref(),
         Some("used by:gamma_tools"),
         "{d:?}"
     );
@@ -704,12 +650,7 @@ fn deps_imports_count_as_needs_only() {
 #[test]
 fn deps_prefix_sibling_excluded() {
     let d = deps_of("beta::split");
-    let all: Vec<&str> = d
-        .needs
-        .iter()
-        .chain(&d.used_by)
-        .map(|h| h.enclosing.as_str())
-        .collect();
+    let all: Vec<&str> = d.needs.iter().chain(&d.used_by).map(enc).collect();
     assert!(
         !all.iter()
             .any(|e| *e == "alpha::Gear" || e.contains("splitter")),
@@ -726,13 +667,10 @@ fn deps_prefix_sibling_excluded() {
 fn deps_flags_cross_crate_cycle() {
     let d = deps_of("beta::splitter");
     assert_eq!(d.cycles.len(), 1, "{d:?}");
-    assert!(d.cycles[0].starts_with("cycle: alpha - needs "), "{d:?}");
+    assert_eq!(d.cycles[0].crate_name, "alpha", "{d:?}");
     let u = &grouped(&d.used_by, "used by:alpha");
     assert_eq!(u.len(), 1, "{d:?}");
-    assert!(
-        d.cycles[0].ends_with(&format!(", used by {}", u[0])),
-        "{d:?}"
-    );
+    assert_eq!(d.cycles[0].used_by, u[0], "{d:?}");
 }
 
 /// The cycle example used-by edge is a non-test site when one exists.
@@ -745,7 +683,7 @@ fn deps_cycle_example_prefers_non_test() {
             .any(|h| h.is_test && h.path == "ws/beta/src/check/tests.rs"),
         "{d:?}"
     );
-    assert!(d.cycles[0].ends_with("used by beta::uses_split"), "{d:?}");
+    assert_eq!(d.cycles[0].used_by, "beta::uses_split", "{d:?}");
 }
 
 /// A crate name with `-` is read as `_`.
@@ -759,7 +697,7 @@ fn deps_dash_in_input() {
     );
 }
 
-/// --json emits needs, used-by and cycle hits each tagged with its group and crate.
+/// --json emits needs and used-by hits tagged with their group, and cycles as their own array.
 #[test]
 fn deps_json_groups() {
     let root = indexed("deps-json");
@@ -772,9 +710,10 @@ fn deps_json_groups() {
         .iter()
         .filter_map(|h| h["group"].as_str())
         .collect();
-    for want in ["needs:alpha", "needs:beta", "used by:beta", "cycle:beta"] {
+    for want in ["needs:alpha", "needs:beta", "used by:beta"] {
         assert!(groups.contains(&want), "{groups:?}");
     }
+    assert_eq!(v["cycles"][0]["crate_name"], "beta", "{v}");
 }
 
 /// An unknown module prints one no-match line and exits 2; a known one prints all groups.

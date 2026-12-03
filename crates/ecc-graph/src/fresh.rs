@@ -4,6 +4,7 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::index::Runner;
 use crate::lock::{keep_open_across_exec, RebuildLock, LOCK_FD_ENV};
 use crate::manifest::{hash_file, index_dir, sha256_hex, Manifest};
 use crate::model::RootIndex;
@@ -23,11 +24,12 @@ impl Freshness {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rebuild {
     Started,
     Running { secs: u64 },
     Backoff,
+    Failed(String),
     None,
 }
 
@@ -83,7 +85,12 @@ pub fn check(git_root: &Path, roots: &[RootIndex], m: Option<&Manifest>) -> Fres
     f
 }
 
-pub fn ensure_rebuild(git_root: &Path, f: &Freshness, m: Option<&Manifest>) -> Rebuild {
+pub fn ensure_rebuild(
+    git_root: &Path,
+    f: &Freshness,
+    m: Option<&Manifest>,
+    runner: &Runner,
+) -> Rebuild {
     if f.is_fresh() {
         return Rebuild::None;
     }
@@ -94,65 +101,80 @@ pub fn ensure_rebuild(git_root: &Path, f: &Freshness, m: Option<&Manifest>) -> R
                 secs: RebuildLock::held_secs(git_root),
             }
         }
-        Err(_) => return Rebuild::None,
+        Err(e) => return Rebuild::Failed(e.to_string()),
     };
     if m.and_then(|m| m.last_failure.as_ref())
         .is_some_and(|fail| fail.fingerprint == f.fingerprint)
     {
         return Rebuild::Backoff;
     }
-    match spawn(git_root, lock) {
-        Some(_) => Rebuild::Started,
-        None => Rebuild::None,
+    match spawn(git_root, lock, runner) {
+        Ok(()) => Rebuild::Started,
+        Err(e) => Rebuild::Failed(e.to_string()),
     }
 }
 
-fn spawn(git_root: &Path, mut lock: RebuildLock) -> Option<u32> {
-    let bin = match std::env::var_os("ECC_GRAPH_BIN") {
-        Some(bin) => bin.into(),
-        None => std::env::current_exe().ok()?,
+fn spawn(git_root: &Path, mut lock: RebuildLock, runner: &Runner) -> std::io::Result<()> {
+    let bin = match &runner.bin {
+        Some(bin) => bin.clone(),
+        None => std::env::current_exe()?,
     };
-    let log = File::create(index_dir(git_root).join("rebuild.log")).ok()?;
+    let log = File::create(index_dir(git_root).join("rebuild.log"))?;
     let fd = lock.fd();
     let mut cmd = Command::new(bin);
-    cmd.args(["index", "--background"])
+    runner
+        .apply(cmd.arg("index"))
         .env(LOCK_FD_ENV, fd.to_string())
         .current_dir(git_root)
         .stdin(Stdio::null())
-        .stdout(log.try_clone().ok()?)
+        .stdout(log.try_clone()?)
         .stderr(log)
         .process_group(0);
     unsafe {
         cmd.pre_exec(move || keep_open_across_exec(fd));
     }
-    let child = cmd.spawn().ok()?;
+    let child = cmd.spawn()?;
     let _ = lock.write_pid(child.id());
-    Some(child.id())
+    Ok(())
 }
 
 pub fn status_lines(f: &Freshness, r: &Rebuild, m: Option<&Manifest>) -> Vec<String> {
     let n = f.changed_files.len();
     let mut lines = Vec::new();
     match r {
-        Rebuild::Started if n > 0 => {
+        Rebuild::Started => {
             let last = m
                 .and_then(|m| m.roots.values().map(|e| e.duration_ms).max())
                 .map(|ms| format!(" (last took {} s)", (ms + 500) / 1000))
                 .unwrap_or_default();
-            lines.push(format!(
-                "[ecc-graph] stale: {n} files changed; rebuild started{last}, answering from old index"
-            ));
+            lines.push(if n > 0 {
+                format!(
+                    "[ecc-graph] stale: {n} files changed; rebuild started{last}, answering from old index"
+                )
+            } else {
+                format!("[ecc-graph] rebuild started{last}")
+            });
         }
         Rebuild::Running { secs } => lines.push(format!(
             "[ecc-graph] stale: rebuild running for {secs} s, answering from old index"
         )),
-        Rebuild::Backoff | Rebuild::None if n > 0 => lines.push(format!(
+        Rebuild::Backoff | Rebuild::Failed(_) | Rebuild::None if n > 0 => lines.push(format!(
             "[ecc-graph] stale: {n} files changed since index (run: ecc-graph index)"
         )),
         _ => {}
     }
-    if *r == Rebuild::Backoff {
-        lines.push("[ecc-graph] last rebuild failed, see .ecc-graph/rebuild.log".to_string());
+    lines.extend(note_lines(f, r));
+    lines
+}
+
+pub fn note_lines(f: &Freshness, r: &Rebuild) -> Vec<String> {
+    let mut lines = Vec::new();
+    match r {
+        Rebuild::Backoff => {
+            lines.push("[ecc-graph] last rebuild failed, see .ecc-graph/rebuild.log".to_string())
+        }
+        Rebuild::Failed(e) => lines.push(format!("[ecc-graph] cannot start rebuild: {e}")),
+        _ => {}
     }
     lines.extend(
         f.missing

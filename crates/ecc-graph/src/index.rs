@@ -1,8 +1,9 @@
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
@@ -28,7 +29,42 @@ pub struct Built {
     pub duration_ms: u64,
 }
 
-pub fn index(git_root: &Path, only_stale: bool) -> Result<IndexReport, GraphError> {
+pub const INDEXER_ENV: &str = "ECC_GRAPH_INDEXER";
+pub const BIN_ENV: &str = "ECC_GRAPH_BIN";
+
+#[derive(Debug, Clone, Default)]
+pub struct Runner {
+    pub indexer: Option<OsString>,
+    pub bin: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+}
+
+impl Runner {
+    pub fn from_env() -> Runner {
+        Runner {
+            indexer: std::env::var_os(INDEXER_ENV),
+            bin: std::env::var_os(BIN_ENV).map(PathBuf::from),
+            env: Vec::new(),
+        }
+    }
+
+    pub fn apply<'c>(&self, cmd: &'c mut Command) -> &'c mut Command {
+        cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
+        if let Some(indexer) = &self.indexer {
+            cmd.env(INDEXER_ENV, indexer);
+        }
+        if let Some(bin) = &self.bin {
+            cmd.env(BIN_ENV, bin);
+        }
+        cmd
+    }
+}
+
+pub fn index(
+    git_root: &Path,
+    only_stale: bool,
+    runner: &Runner,
+) -> Result<IndexReport, GraphError> {
     let roots = discover(git_root)?;
     let dir = index_dir(git_root);
     std::fs::create_dir_all(&dir)?;
@@ -55,7 +91,7 @@ pub fn index(git_root: &Path, only_stale: bool) -> Result<IndexReport, GraphErro
         if only_stale && indexed && !fresh.changed.contains_key(&root.name) {
             continue;
         }
-        match build(git_root, root, &files, &roots) {
+        match build(git_root, root, &files, &roots, runner) {
             Ok(entry) => {
                 report.built.push(Built {
                     name: root.name.clone(),
@@ -89,6 +125,7 @@ fn build(
     root: &RootIndex,
     files: &[String],
     roots: &[RootIndex],
+    runner: &Runner,
 ) -> Result<RootEntry, GraphError> {
     let deps = crates(git_root, &root.dir)?.path_deps;
     let mut hashes: BTreeMap<String, String> = own_files(files, root, roots)
@@ -99,7 +136,7 @@ fn build(
     let scip = git_root.join(&root.scip);
     let tmp = scip.with_extension("scip.tmp");
     let start = Instant::now();
-    let result = run_indexer(git_root, root, &tmp).and_then(|()| {
+    let result = run_indexer(git_root, root, &tmp, runner).and_then(|()| {
         let bytes = std::fs::read(&tmp)?;
         Index::parse_from_bytes(&bytes).map_err(|e| GraphError::Decode {
             path: tmp.clone(),
@@ -133,9 +170,18 @@ fn build(
     })
 }
 
-fn run_indexer(git_root: &Path, root: &RootIndex, tmp: &Path) -> Result<(), GraphError> {
-    let indexer = std::env::var_os("ECC_GRAPH_INDEXER").unwrap_or_else(|| "rust-analyzer".into());
-    let out = match Command::new(indexer)
+fn run_indexer(
+    git_root: &Path,
+    root: &RootIndex,
+    tmp: &Path,
+    runner: &Runner,
+) -> Result<(), GraphError> {
+    let indexer = runner
+        .indexer
+        .clone()
+        .unwrap_or_else(|| "rust-analyzer".into());
+    let out = match runner
+        .apply(&mut Command::new(indexer))
         .args(["scip", "."])
         .arg("--output")
         .arg(tmp)

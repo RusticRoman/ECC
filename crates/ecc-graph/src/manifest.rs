@@ -29,8 +29,10 @@ pub struct Failure {
     pub fingerprint: String,
 }
 
+pub(crate) const INDEX_DIR: &str = ".ecc-graph";
+
 pub fn index_dir(git_root: &Path) -> PathBuf {
-    git_root.join(".ecc-graph")
+    git_root.join(INDEX_DIR)
 }
 
 impl Manifest {

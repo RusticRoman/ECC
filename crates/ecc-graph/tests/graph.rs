@@ -5,27 +5,8 @@ use ecc_graph::{owner_of, Def, Graph, RootIndex};
 use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
-}
-
-fn ws_root() -> RootIndex {
-    RootIndex {
-        name: "ws".into(),
-        dir: "ws".into(),
-        scip: fixtures().join("mini-ws.scip"),
-        members: vec!["ws/alpha".into(), "ws/beta".into(), "ws/gamma-tools".into()],
-    }
-}
-
-fn solo_root() -> RootIndex {
-    RootIndex {
-        name: "solo".into(),
-        dir: "solo".into(),
-        scip: fixtures().join("mini-solo.scip"),
-        members: vec!["solo".into()],
-    }
-}
+mod common;
+use common::{fixtures, line_of, solo_root, ws_root};
 
 fn load(roots: &[RootIndex]) -> Graph {
     Graph::load(&fixtures().join("mini"), roots).expect("fixture indexes load")
@@ -41,12 +22,6 @@ fn by_display<'a>(g: &'a Graph, display: &str) -> &'a Def {
     found[0]
 }
 
-fn line_of(file: &str, needle: &str) -> u32 {
-    let text = std::fs::read_to_string(fixtures().join("mini").join(file)).unwrap();
-    let idx = text.lines().position(|l| l.contains(needle)).unwrap();
-    idx as u32 + 1
-}
-
 /// Calls through a trait and a direct impl call resolve, and impl/trait links come from the index.
 #[test]
 fn direct_and_trait_calls_resolve() {
@@ -59,7 +34,10 @@ fn direct_and_trait_calls_resolve() {
         .refs_to(&a_cost.symbol)
         .iter()
         .any(|r| r.loc.path == "ws/beta/src/lib.rs" && r.loc.line == closure_line));
-    assert_eq!(g.trait_of(&a_cost.symbol), Some(trait_cost.symbol.as_str()));
+    assert_eq!(
+        g.traits_of(&a_cost.symbol),
+        std::slice::from_ref(&trait_cost.symbol)
+    );
     let impls: HashSet<&str> = g
         .impls_of(&trait_cost.symbol)
         .iter()
@@ -95,7 +73,7 @@ fn nested_fn_and_closure_get_innermost_enclosing() {
     assert!(g
         .refs_in(&inner.symbol)
         .iter()
-        .any(|r| r.symbol == total.symbol));
+        .any(|(target, _)| *target == total.symbol));
 }
 
 /// Two functions with the same name in different crates stay separate symbols.
@@ -160,8 +138,8 @@ fn trait_links_cover_generic_and_foreign_traits() {
     let beta_show = by_display(&g, "beta::Show::show");
     let c_show = by_display(&g, "beta::C::show");
     assert_eq!(
-        g.trait_of(&wrap_show.symbol),
-        Some(alpha_show.symbol.as_str())
+        g.traits_of(&wrap_show.symbol),
+        std::slice::from_ref(&alpha_show.symbol)
     );
     assert_eq!(
         g.impls_of(&alpha_show.symbol),
@@ -173,7 +151,8 @@ fn trait_links_cover_generic_and_foreign_traits() {
     );
     let a_fmt = by_display(&g, "alpha::A::fmt");
     let display_fmt = g
-        .trait_of(&a_fmt.symbol)
+        .traits_of(&a_fmt.symbol)
+        .first()
         .expect("Display impl links to core");
     assert!(
         display_fmt.contains(" core ") && display_fmt.ends_with("fmt/Display#fmt()."),
@@ -284,14 +263,95 @@ fn shared_file_normalized_and_taken_from_owner() {
         for r in g
             .defs()
             .flat_map(|d| g.refs_to(&d.symbol))
-            .chain(g.refs_in(&rules.symbol))
+            .chain(g.refs_in(&rules.symbol).into_iter().map(|(_, r)| r))
         {
             assert!(!r.loc.path.contains(".."), "{r:?}");
         }
         let shown = sym("wb-rules", "impl#[Rule][`fmt::Shown`]shown().");
-        assert_eq!(
-            g.trait_of(&shown),
-            Some(sym("wb-rules", "fmt/Shown#shown().").as_str())
-        );
+        assert_eq!(g.traits_of(&shown), [sym("wb-rules", "fmt/Shown#shown().")]);
     }
+}
+
+/// Defs of one symbol in several files of a package (bin, build.rs, tests) stay separate, each with its own refs.
+#[test]
+fn same_symbol_in_several_files_stays_per_file() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ecc-graph-per-file-defs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let main = sym("wb", "main().");
+    let krate = sym("wb", "crate/");
+    let helper = sym("wb", "helper().");
+    let scip = write_index(
+        &dir,
+        "wb.scip",
+        vec![
+            doc(
+                "src/lib.rs",
+                vec![
+                    occ(&krate, [0, 0, 1], Some([0, 0, 9, 0])),
+                    occ(&helper, [2, 7, 13], Some([2, 0, 4, 1])),
+                    occ(&main, [6, 4, 8], None),
+                ],
+            ),
+            doc(
+                "src/main.rs",
+                vec![
+                    occ(&main, [0, 3, 7], Some([0, 0, 3, 1])),
+                    occ(&helper, [1, 4, 10], None),
+                ],
+            ),
+            doc(
+                "src/bin/tool.rs",
+                vec![occ(&main, [0, 3, 7], Some([0, 0, 2, 1]))],
+            ),
+            doc(
+                "tests/it.rs",
+                vec![
+                    occ(&krate, [0, 0, 1], Some([0, 0, 5, 0])),
+                    occ(&helper, [2, 4, 10], None),
+                ],
+            ),
+        ],
+    );
+    let root = RootIndex {
+        name: "wb".into(),
+        dir: "wb".into(),
+        scip,
+        members: vec!["wb".into()],
+    };
+    let g = Graph::load(&dir, &[root]).unwrap();
+    let mains: Vec<&str> = g
+        .defs()
+        .filter(|d| d.name == "main")
+        .map(|d| d.loc.path.as_str())
+        .collect();
+    assert_eq!(mains.len(), 2);
+    assert!(mains.contains(&"wb/src/main.rs") && mains.contains(&"wb/src/bin/tool.rs"));
+    let main_rs = g
+        .defs()
+        .find(|d| d.loc.path == "wb/src/main.rs" && d.name == "main")
+        .unwrap();
+    let callees: Vec<&str> = g
+        .refs_in(&main_rs.symbol)
+        .iter()
+        .map(|(_, r)| r.loc.path.as_str())
+        .collect();
+    assert_eq!(callees, ["wb/src/main.rs"]);
+    let from_lib = g
+        .defs()
+        .filter(|d| d.name == "main")
+        .flat_map(|d| g.refs_to(&d.symbol))
+        .find(|r| r.loc.path == "wb/src/lib.rs")
+        .expect("lib.rs ref to main");
+    let lib_root = g
+        .enclosing_def(from_lib)
+        .expect("enclosed by the crate root");
+    assert_eq!(lib_root.loc.path, "wb/src/lib.rs");
+    assert!(!lib_root.is_test);
+    let helper_def = g.def(&helper).expect("helper keeps its symbol");
+    let test_side: Vec<bool> = g
+        .refs_to(&helper_def.symbol)
+        .iter()
+        .map(|r| g.enclosing_def(r).unwrap().is_test)
+        .collect();
+    assert_eq!(test_side, [false, true]);
 }
