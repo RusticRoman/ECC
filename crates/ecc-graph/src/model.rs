@@ -39,6 +39,7 @@ pub struct Ref {
     pub symbol: String,
     pub loc: Loc,
     pub enclosing: Option<String>,
+    pub import: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

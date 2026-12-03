@@ -23,3 +23,5 @@ impl Show for C {
         4
     }
 }
+
+pub static DYN: fn(&dyn alpha::Prices) -> u32 = alpha::dyn_total;

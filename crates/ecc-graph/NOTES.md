@@ -117,3 +117,7 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
   `~/.local/share/ecc-plugin/target/release/ecc-graph`; `code-graph` added to the keep list skills.
 - Release query time with the installed binary on workboard-pilot, fresh index:
   `refs wb_rules::Prices::cost` 0.41 to 0.45 s over three runs.
+
+## Import references in callers and impact
+
+rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index and on the workboard `rust-server.scip`: no occurrence has role 2). So the loader marks a reference as an import when its source line, trimmed, starts with `use `, `pub use ` or `pub(crate) use `; the file is read once per document at load time. `callers` and `impact` drop only those; other module-level references stay, with the module or `-` as enclosing. Continuation lines of a multi-line `use {...}` are not caught. `refs` is unchanged.

@@ -166,6 +166,17 @@ fn callers_and_impact_skip_use_imports_refs_keeps_them() {
     assert!(at(&impact(&g, prices, 3), path, use_line).is_empty());
 }
 
+/// Callers drop only import references: a module-level static initializer naming the symbol stays.
+#[test]
+fn callers_keep_module_level_non_import_refs() {
+    let g = load();
+    let dyn_total = one(&g, "alpha::dyn_total");
+    let path = "ws/beta/src/lib.rs";
+    let line = line_of(path, "= alpha::dyn_total;");
+    assert_eq!(at(&callers(&g, dyn_total, 1), path, line).len(), 1);
+    assert_eq!(at(&impact(&g, dyn_total, 3), path, line).len(), 1);
+}
+
 /// A bare name shared by two crates is ambiguous; the CLI lists both and exits 2.
 #[test]
 fn bare_name_ambiguous_lists_both() {

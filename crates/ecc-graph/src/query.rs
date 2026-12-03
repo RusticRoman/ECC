@@ -166,15 +166,14 @@ impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
     fn add(&mut self, target: &str, depth: u32, via: Option<String>) {
         let g = self.g;
         for r in g.refs_to(target) {
-            let Some(enc) = enclosing_fn(g, r) else {
-                continue;
-            };
-            if !self.sites.insert((r.loc.path.clone(), r.loc.line)) {
+            if r.import || !self.sites.insert((r.loc.path.clone(), r.loc.line)) {
                 continue;
             }
             self.push(ref_hit(g, r, via.clone(), depth));
-            if self.seen.insert(enc.symbol.as_str()) {
-                self.next.push_back((enc, depth + 1));
+            if let Some(enc) = enclosing_fn(g, r) {
+                if self.seen.insert(enc.symbol.as_str()) {
+                    self.next.push_back((enc, depth + 1));
+                }
             }
         }
     }

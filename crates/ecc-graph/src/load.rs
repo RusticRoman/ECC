@@ -133,6 +133,13 @@ fn kind_of(info: Option<&SymbolInformation>, parsed: &Parsed) -> Kind {
     }
 }
 
+fn is_use_line(line: &str) -> bool {
+    let t = line.trim_start();
+    ["use ", "pub use ", "pub(crate) use "]
+        .iter()
+        .any(|p| t.starts_with(p))
+}
+
 fn is_test_path(path: &str) -> bool {
     path.split('/').any(|seg| seg == "tests") || path.ends_with("tests.rs")
 }
@@ -167,7 +174,8 @@ struct Builder {
 }
 
 impl Builder {
-    fn add_document(&mut self, path: &str, doc: &Document) {
+    fn add_document(&mut self, git_root: &Path, path: &str, doc: &Document) {
+        let mut source: Option<Vec<String>> = None;
         let info: HashMap<&str, &SymbolInformation> =
             doc.symbols.iter().map(|s| (s.symbol.as_str(), s)).collect();
         let global = |s: &str| !s.is_empty() && !is_local_symbol(s);
@@ -203,6 +211,14 @@ impl Builder {
                 .insert((loc.path.clone(), loc.line, occ.symbol.clone()))
             {
                 let enclosing = innermost(&bodies, &span).map(|s| s.to_string());
+                let lines = source.get_or_insert_with(|| {
+                    std::fs::read_to_string(git_root.join(path))
+                        .map(|t| t.lines().map(str::to_string).collect())
+                        .unwrap_or_default()
+                });
+                let import = lines
+                    .get(span.start.line as usize)
+                    .is_some_and(|l| is_use_line(l));
                 self.graph
                     .refs
                     .entry(occ.symbol.clone())
@@ -211,6 +227,7 @@ impl Builder {
                         symbol: occ.symbol.clone(),
                         loc,
                         enclosing,
+                        import,
                     });
             }
         }
@@ -365,7 +382,7 @@ impl Graph {
             for (doc, path) in index.documents.iter().zip(root_paths) {
                 let owner = pick_owner(path, indexed_by[path.as_str()].iter().copied());
                 if owner.is_some_and(|o| std::ptr::eq(o, root)) {
-                    b.add_document(path, doc);
+                    b.add_document(git_root, path, doc);
                 }
             }
         }
