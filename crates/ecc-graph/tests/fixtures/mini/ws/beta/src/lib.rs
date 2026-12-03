@@ -41,3 +41,25 @@ macro_rules! touch {
 }
 
 touch!(alpha::B);
+
+pub fn never_called() -> u32 {
+    never_called_private()
+}
+
+fn never_called_private() -> u32 {
+    5
+}
+
+pub fn only_tested() -> u32 {
+    6
+}
+
+pub fn main() {}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_tested_is_six() {
+        assert_eq!(super::only_tested(), 6);
+    }
+}

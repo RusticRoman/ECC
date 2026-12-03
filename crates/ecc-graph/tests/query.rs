@@ -5,7 +5,7 @@ use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
 use ecc_graph::{
-    callers, impact, index, refs, render, resolve, Def, Graph, Hit, Resolved, RootIndex,
+    callers, impact, index, refs, render, resolve, unused, Def, Graph, Hit, Resolved, RootIndex,
 };
 
 fn fixtures() -> PathBuf {
@@ -475,4 +475,92 @@ fn callers_and_impact_keep_item_level_macro_refs() {
     assert_eq!(r[0].enclosing, "beta");
     assert_eq!(at(&callers(&g, b, 1), path, line).len(), 1);
     assert_eq!(at(&impact(&g, b, 3), path, line).len(), 1);
+}
+
+fn unused_hits(filter: Option<&str>) -> Vec<Hit> {
+    unused(&load(), filter, &fixtures().join("mini"))
+}
+
+fn unused_names(hits: &[Hit]) -> Vec<&str> {
+    hits.iter().map(|h| h.enclosing.as_str()).collect()
+}
+
+/// unused lists a pub fn nobody calls, and leaves private items to the compiler.
+#[test]
+fn unused_lists_uncalled_pub_fn() {
+    let hits = unused_hits(None);
+    let names = unused_names(&hits);
+    assert!(names.contains(&"beta::never_called"), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.ends_with("never_called_private")),
+        "{names:?}"
+    );
+    let h = hits
+        .iter()
+        .find(|h| h.enclosing == "beta::never_called")
+        .unwrap();
+    assert_eq!(h.path, "ws/beta/src/lib.rs");
+    assert_eq!(h.line, line_of("ws/beta/src/lib.rs", "pub fn never_called"));
+    assert_eq!(h.group, None);
+}
+
+/// unused omits a pub fn called from another crate.
+#[test]
+fn unused_omits_cross_crate_called() {
+    let names = unused_names(&unused_hits(None)).join(" ");
+    assert!(
+        !names.split(' ').any(|n| n == "alpha::session_items"),
+        "{names}"
+    );
+    assert!(!names.split(' ').any(|n| n == "alpha::total"), "{names}");
+}
+
+/// unused includes items referenced only from tests, marked tests only.
+#[test]
+fn unused_marks_tests_only() {
+    let hits = unused_hits(None);
+    let h = hits.iter().find(|h| h.enclosing == "beta::only_tested");
+    assert_eq!(h.and_then(|h| h.group.as_deref()), Some("tests only"));
+    assert!(!unused_names(&hits)
+        .iter()
+        .any(|n| n.ends_with("only_tested_is_six")));
+}
+
+/// unused never lists trait impl methods, main or test functions.
+#[test]
+fn unused_skips_impl_methods_and_main() {
+    let names = unused_names(&unused_hits(None)).join(" ");
+    for bad in ["cost", "show", "fmt", "default", "main", "total_of_a"] {
+        assert!(
+            !names.split(' ').any(|n| n.rsplit("::").next() == Some(bad)),
+            "{bad} in {names}"
+        );
+    }
+}
+
+/// `unused --crate` keeps one crate, prints the blind-spot status line first and the header.
+#[test]
+fn unused_crate_filter() {
+    let hits = unused_hits(Some("beta"));
+    assert!(!hits.is_empty());
+    assert!(hits.iter().all(|h| h.crate_name == "beta"), "{hits:?}");
+    let root = indexed("unused");
+    let out = run(&root, &["unused", "--crate", "beta"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("[ecc-graph] unused cannot see: "),
+        "{text}"
+    );
+    let body: Vec<&str> = text
+        .lines()
+        .skip_while(|l| l.starts_with("[ecc-graph]"))
+        .collect();
+    assert_eq!(body[0], "candidates (check before deleting):", "{text}");
+    assert!(
+        body.iter()
+            .any(|l| l.ends_with("beta::only_tested  [tests only]")),
+        "{text}"
+    );
+    assert!(!text.contains("alpha::"), "{text}");
 }

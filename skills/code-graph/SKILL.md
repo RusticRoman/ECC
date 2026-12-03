@@ -1,6 +1,6 @@
 ---
 name: code-graph
-description: Query a compiler-grade call graph of a Rust repo with ecc-graph instead of grepping. Use before renaming, deleting, moving or changing the signature of a Rust symbol, and for questions like what calls X, what does X call, or what breaks if X changes.
+description: Use for ANY question about Rust code relationships, in a repo of any size - what calls X, who uses X, what does X call, what breaks if X changes, is X still used or dead, and before renaming, deleting, moving or changing the signature of a Rust function, method, trait, struct or enum. Run ecc-graph first, then grep only for what it cannot see.
 metadata:
   origin: ECC
 ---
@@ -13,10 +13,15 @@ same-named functions apart.
 
 ## When to Use
 
+Run `ecc-graph` first, before any grep or file read, whenever a Rust question is about how code
+connects. This holds for small repos and one-line questions too.
+
+- "What calls X", "who uses X", "where is X called from", "what does X call".
+- "What breaks if X changes", "which impls change", "which endpoints are affected".
+- "Is X still used", "what becomes dead if I remove Y": `callees` of what you remove, then
+  `callers` of each.
 - Before renaming, deleting, moving or changing the signature of a Rust function, method, trait
   method, struct or enum.
-- For "what calls X", "what does X call", "what breaks if X changes" and "is X still used".
-- To find code left dead by a deletion: `callees` of what you delete, then `callers` of each.
 
 Use grep instead for text, string ids, SQL table names, config, shell scripts, JSON, docs and
 non-Rust code. The graph holds none of them.
@@ -33,6 +38,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph callers <symbol> [--depth N]` | call sites, default depth 1 |
 | `ecc-graph callees <symbol>` | calls made inside the symbol's body |
 | `ecc-graph impact <symbol> [--depth N]` | transitive callers grouped by crate, default depth 3 |
+| `ecc-graph unused [--crate C]` | `pub` items with no reference outside their own body and tests; test-only ones marked `[tests only]` |
 
 - A symbol is a bare name (`reserve`), a qualified path (`inventory::stock::reserve`)
   or a `path:line` inside it (the innermost definition there wins).
@@ -76,6 +82,11 @@ Queries never wait for a rebuild. `ecc-graph index` rebuilds in the foreground i
   method itself. Follow those up with grep.
 - A `via trait` hit may dispatch to other impls. Read the site before counting it as a caller of
   one particular impl.
+- `unused` lists candidates, not dead code. It cannot see `main` and binary entry points,
+  handlers registered by macros or attributes, calls through `dyn Trait` and generic trait
+  impls, serde and other derive-generated use, `extern` and FFI exports, or callers in config,
+  shell, JSON or other repos. Grep for the name before deleting. Trait impl methods, private
+  items, `main` and `#[test]` functions are never listed.
 
 ## Examples
 

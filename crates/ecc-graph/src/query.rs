@@ -1,4 +1,5 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -199,4 +200,55 @@ pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
 
 pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
     Walk::run(g, d, depth, true, |h| Some(h.crate_name.clone()))
+}
+
+fn is_pub(root: &Path, d: &Def, files: &mut HashMap<String, Vec<String>>) -> bool {
+    let lines = files.entry(d.loc.path.clone()).or_insert_with(|| {
+        std::fs::read_to_string(root.join(&d.loc.path))
+            .map(|t| t.lines().map(str::to_string).collect())
+            .unwrap_or_default()
+    });
+    lines
+        .get(d.loc.line.saturating_sub(1) as usize)
+        .map(|l| l.trim_start())
+        .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("))
+}
+
+pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> Vec<Hit> {
+    let want = crate_filter.map(|c| c.replace('-', "_"));
+    let mut files = HashMap::new();
+    let mut hits: Vec<Hit> = g
+        .defs()
+        .filter(|d| {
+            matches!(
+                d.kind,
+                Kind::Function | Kind::Method | Kind::Struct | Kind::Enum | Kind::Trait
+            ) && !d.is_test
+                && d.name != "main"
+                && g.trait_of(&d.symbol).is_none()
+                && want.as_deref().is_none_or(|c| d.crate_name == c)
+        })
+        .filter_map(|d| {
+            let (start, end) = d.body.unwrap_or((d.loc.line, d.loc.line));
+            let outside: Vec<&Ref> = g
+                .refs_to(&d.symbol)
+                .iter()
+                .filter(|r| r.loc.path != d.loc.path || !(start..=end).contains(&r.loc.line))
+                .collect();
+            let tests_only = outside.iter().all(|r| {
+                r.enclosing
+                    .as_deref()
+                    .and_then(|s| g.def(s))
+                    .is_some_and(|e| e.is_test)
+            });
+            if !tests_only || !is_pub(root, d, &mut files) {
+                return None;
+            }
+            let mut hit = def_hit(d);
+            hit.group = (!outside.is_empty()).then(|| "tests only".to_string());
+            Some(hit)
+        })
+        .collect();
+    hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    hits
 }

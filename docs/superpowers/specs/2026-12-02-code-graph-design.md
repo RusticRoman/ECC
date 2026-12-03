@@ -217,3 +217,50 @@ The raw-table drop is not a pilot question: its references are table names in SQ
   budget on workboard.
 - CLI argument library: `clap` unless ECC already standardizes on something else.
 - Test layout under `crates/ecc-graph/tests/`, with a small fixture workspace.
+
+## Addendum 2026-12-03: refactoring queries
+
+Roman approved two queries for dead code and crate splits on 2026-12-03, after the pilot.
+
+### `ecc-graph unused [--crate C]`
+
+Lists `pub` items (functions, methods, structs, enums, traits) with no reference outside their
+own definition range and outside test code. Visibility comes from the definition's source line
+(`pub`, `pub(crate)`, `pub(super)` count; private items are left to the compiler's dead-code
+lint). Trait impl methods are skipped, since a call through the trait reaches them. Output is
+`path:line  display` sorted by path, under the header `candidates (check before deleting):`;
+`--crate` limits to one crate, `-` read as `_`. Items whose only references are in tests are
+included and marked `[tests only]`.
+
+Blind spots, printed as one `[ecc-graph] unused cannot see: ...` status line and listed in the
+skill: `main` and binary entry points, handlers registered by macros or attributes, calls
+through `dyn Trait` and generic trait impls, serde and other derive-generated use, `extern` and
+FFI exports, and callers in config, shell, JSON or other repos. `main` and `#[test]` functions
+never appear in the list.
+
+### `ecc-graph deps <module path>`
+
+`<module path>` is a qualified module (`wb_rules::spend`) or a file path; items are every def
+whose display starts with the module path (or that sits in the file). Three groups:
+
+- `needs:` external symbols referenced from inside the module, grouped by crate: what a new
+  crate built from this module would depend on.
+- `used by:` references to the module's items from outside it, grouped by crate, one
+  `path:line  enclosing` line each: what would depend on the new crate.
+- `cycle:` printed only when some crate appears in both groups (or the module's own crate
+  appears in both, which it does whenever the rest of the crate both uses and is used by the
+  module). Names each crate and one example edge each way. No `cycle:` line means splitting is
+  cycle-free at crate level.
+
+Both commands take `--json` (`{"status": [...], "hits": [...]}`, each hit gains a `group`) and
+the usual status lines, exit codes and stale handling.
+
+### Acceptance
+
+Fixture tests in `crates/ecc-graph/tests/`: `unused` lists an uncalled `pub fn`, omits one
+called from another crate, marks a test-only one, omits trait impl methods and `main`; `deps`
+on a fixture module reports needs and used-by per crate, and a cycle when the module's crate
+both calls into it and is called from it. SKILL.md documents both with their blind spots.
+
+Work breakdown: task 7 `effort: low` (`unused`), task 8 `effort: low` (`deps`), both commands
+over the existing model.

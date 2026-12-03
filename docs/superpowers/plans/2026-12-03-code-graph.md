@@ -243,3 +243,41 @@ Run: `cd crates/ecc-graph/tests/fixtures && sh regen.sh && ls -l mini-*.scip`. D
 ## Final run (after Task 5)
 
 Per `~/.claude/ref/plan-testing.md`: `/simplify` on the branch diff, an adversarial "where does it break" pass, then in parallel with output to files: `tools/gates/cg-t1.sh` to `cg-t5.sh`, `cargo fmt --all --check`, `cargo clippy -p ecc-graph --all-targets -- -D warnings`, one `cargo nextest run --workspace --no-fail-fast`, `npx markdownlint-cli skills/code-graph/SKILL.md docs/code-graph/*.md`. For each red gate, check out that task's checkpoint and rerun its gate to count `late`. Append the result line to `~/.claude/projects/-Users-romankagan-source-products-ECC/testruns.jsonl`. Then copy untracked outputs to `~/work-archive/ECC/code-graph/` and delete the worktree's `target/`.
+
+---
+
+## Addendum 2026-12-03 (spec "Addendum: refactoring queries")
+
+Runs after the pilot round 2 commit. One implementer per task, one review each, then the final run
+above covers both (add `cg-t7.sh` and `cg-t8.sh` to its gate list).
+
+### Task 7: `ecc-graph unused` (`effort: low` - one command over the existing model)
+
+**Files:** modify `src/query.rs`, `src/main.rs`, `src/output.rs` if needed; extend fixture
+`tests/fixtures/mini` (regen via `regen.sh`); test `tests/query.rs`; create `tools/gates/cg-t7.sh`.
+
+**Interfaces:** `pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> Vec<Hit>`
+(root reads definition lines for visibility); hits carry `group: Some("tests only")` when only
+tests refer to them. CLI `unused [--crate C]`; first status line
+`[ecc-graph] unused cannot see: main/bin entry points, macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos`.
+
+- [ ] Step 1: failing tests `unused_lists_uncalled_pub_fn`, `unused_omits_cross_crate_called`,
+  `unused_marks_tests_only`, `unused_skips_impl_methods_and_main`, `unused_crate_filter`.
+- [ ] Step 2: implement; acceptance `cargo test -p ecc-graph --test query unused`.
+- [ ] Step 3: `cg-t7.sh` (do not run): runs `unused --crate wb_rules` in
+  `~/source/products/workboard-pilot`, prints PASS if it exits 0 under 1 s and lists at least one hit.
+- [ ] Step 4: SKILL.md row + blind spots. Commit `feat(ecc-graph): unused query`.
+
+### Task 8: `ecc-graph deps` (`effort: low` - one command over the existing model)
+
+**Files:** as Task 7; `tools/gates/cg-t8.sh`.
+
+**Interfaces:** `pub struct Deps { pub needs: Vec<Hit>, pub used_by: Vec<Hit>, pub cycles: Vec<String> }`,
+`pub fn deps(g: &Graph, module: &str) -> Option<Deps>` (`None` when no def matches). Text output:
+`needs:` then per-crate subgroups, `used by:` likewise, then `cycle: ...` lines if any.
+
+- [ ] Step 1: failing tests `deps_needs_grouped_by_crate`, `deps_used_by_outside_only`,
+  `deps_flags_cycle`, `deps_no_cycle_when_one_way`, `deps_accepts_file_path`, `deps_unknown_module_exit_2`.
+- [ ] Step 2: implement; acceptance `cargo test -p ecc-graph --test query deps`.
+- [ ] Step 3: `cg-t8.sh` (do not run): `deps wb_rules::spend` in workboard-pilot under 1 s, exit 0.
+- [ ] Step 4: SKILL.md row. Commit `feat(ecc-graph): deps query`.

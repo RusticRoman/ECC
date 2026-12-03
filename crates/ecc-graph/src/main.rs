@@ -1,7 +1,8 @@
 use clap::{Parser, Subcommand};
 use ecc_graph::{
     callees, callers, check, def_hit, discover, ensure_rebuild, git_root, impact, index, index_dir,
-    refs, render, resolve, status_lines, Graph, GraphError, Manifest, Rebuild, Resolved, RootIndex,
+    refs, render, render_unused, resolve, status_lines, unused, Graph, GraphError, Manifest,
+    Rebuild, Resolved, RootIndex,
 };
 
 #[derive(Parser)]
@@ -43,7 +44,13 @@ enum Command {
         #[arg(long, default_value_t = 3)]
         depth: u32,
     },
+    Unused {
+        #[arg(long = "crate")]
+        crate_name: Option<String>,
+    },
 }
+
+const UNUSED_BLIND: &str = "[ecc-graph] unused cannot see: main/bin entry points, macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos";
 
 fn main() {
     let cli = Cli::parse();
@@ -76,7 +83,10 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     } else {
         ensure_rebuild(&git_root, &fresh, manifest.as_ref())
     };
-    let status = status_lines(&fresh, &rebuild, manifest.as_ref());
+    let mut status = status_lines(&fresh, &rebuild, manifest.as_ref());
+    if matches!(cmd, Command::Unused { .. }) {
+        status.insert(0, UNUSED_BLIND.to_string());
+    }
     let built: Vec<RootIndex> = roots
         .into_iter()
         .filter(|r| git_root.join(&r.scip).is_file())
@@ -99,13 +109,18 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Ok(g) => g,
         Err(e) => return fail(&e),
     };
+    if let Command::Unused { crate_name } = cmd {
+        let hits = unused(&g, crate_name.as_deref(), &git_root);
+        print!("{}", render_unused(&hits, &status, json));
+        return 0;
+    }
     let input = match cmd {
         Command::Defs { name } => name,
         Command::Refs { symbol }
         | Command::Callers { symbol, .. }
         | Command::Callees { symbol }
         | Command::Impact { symbol, .. } => symbol,
-        Command::Index { .. } => unreachable!(),
+        Command::Index { .. } | Command::Unused { .. } => unreachable!(),
     };
     let hits = match (resolve(&g, input), cmd) {
         (Resolved::None, _) => {
@@ -127,7 +142,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         (Resolved::One(d), Command::Callers { depth, .. }) => callers(&g, d, *depth),
         (Resolved::One(d), Command::Callees { .. }) => callees(&g, d),
         (Resolved::One(d), Command::Impact { depth, .. }) => impact(&g, d, *depth),
-        (Resolved::One(_), Command::Index { .. }) => unreachable!(),
+        (Resolved::One(_), Command::Index { .. } | Command::Unused { .. }) => unreachable!(),
     };
     print!("{}", render(&hits, &status, json));
     0

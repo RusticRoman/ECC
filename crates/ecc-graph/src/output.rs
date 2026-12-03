@@ -30,3 +30,20 @@ pub fn render(hits: &[Hit], status: &[String], json: bool) -> String {
     }
     out
 }
+
+pub fn render_unused(hits: &[Hit], status: &[String], json: bool) -> String {
+    if json {
+        return render(hits, status, true);
+    }
+    let mut out: String = status.iter().map(|l| format!("{l}\n")).collect();
+    out.push_str("candidates (check before deleting):\n");
+    for h in hits {
+        let mark = if h.group.is_some() {
+            "  [tests only]"
+        } else {
+            ""
+        };
+        out.push_str(&format!("{}:{}  {}{mark}\n", h.path, h.line, h.enclosing));
+    }
+    out
+}
