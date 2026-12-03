@@ -128,7 +128,8 @@ tests).
 Which functions are reachable only from the old branches and become dead code? Report the
 line where each item's name is defined, for every item the change deletes or leaves dead: the
 deleted items themselves, and each function whose every caller lies on the old path or in
-other dead code. Callers in unit tests do not keep a function alive.
+other dead code. Callers inside any test do not keep a function alive: unit tests in a
+`mod tests` block, integration tests under a `tests/` directory, and `tests.rs` files.
 ```
 
 ### Q3

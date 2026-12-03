@@ -187,19 +187,19 @@ class Source:
             self.old[k] = 1
 
     def branch(self, line):
-        """Mark the code that can no longer run once on() is always true, for each on() on line."""
+        """Mark code that cannot run once on() is always true; return columns of on() calls left unclassified."""
         a, b = self.line_span(line)
+        unclassified = []
         for m in ON.finditer(self.text, a, b):
             found = self.keyword_before(m.start())
-            if not found:
+            body = found and self.block_after(found[1] + len(found[0]))
+            value = None
+            if body and found[1] < m.start() < body:
+                value = truth(ON.sub("T", self.text[found[1] + len(found[0]) : body]))
+            if value is None:
+                unclassified.append(m.start() - a + 1)
                 continue
             kw, at = found
-            body = self.block_after(at + len(kw))
-            if body is None or not at < m.start() < body:
-                continue
-            value = truth(ON.sub("T", self.text[at + len(kw) : body]))
-            if value is None:
-                continue
             close = self.pair[body]
             if kw == "match":
                 self.match_arm(body, close, "false" if value else "true")
@@ -214,6 +214,7 @@ class Source:
                 outer = self.enclosing(at)
                 if outer:
                     self.mark(end, outer[1])
+        return unclassified
 
     def match_arm(self, body, close, pattern):
         arm = re.compile(rf"(?<![\w]){pattern}\s*=>\s*")
@@ -303,14 +304,24 @@ def main():
 
     sources = {}
     hosts = {}
+    seen = set()
+    unclassified = 0
     for h in g.hits("callers", SEEDS[0]) or []:
         if h["is_test"]:
             continue
+        hosts.setdefault(h["enclosing"], f"{h['path']}:{h['line']}")
+        if (h["path"], h["line"]) in seen:
+            continue
+        seen.add((h["path"], h["line"]))
         src = sources.get(h["path"])
         if src is None:
             src = sources[h["path"]] = Source((args.repo / h["path"]).read_text())
-        src.branch(h["line"])
-        hosts.setdefault(h["enclosing"], f"{h['path']}:{h['line']}")
+        for col in src.branch(h["line"]):
+            unclassified += 1
+            print(
+                f"warning: unclassified on() {h['path']}:{h['line']}:{col}",
+                file=sys.stderr,
+            )
     old = {p: s.old_lines() for p, s in sources.items()}
 
     def on_old_path(h):
@@ -359,7 +370,7 @@ def main():
     print(
         f"old_path_lines={sum(map(len, old.values()))} hosts={len(hosts)} "
         f"candidates={len(candidates)} dead_items={len(dead)} defs_written={defs} "
-        f"queries={g.queries} unresolved={len(g.unresolved)}"
+        f"queries={g.queries} unresolved={len(g.unresolved)} unclassified={unclassified}"
     )
 
 

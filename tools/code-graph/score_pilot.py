@@ -44,7 +44,11 @@ TOKEN_FIELDS = (
 ROW_KEY = ("question", "path", "line", "class")
 KEY_TEXT = re.compile(r'pilot-key|"class"\s*:\s*"required"')
 PATH_TOOLS = {"Read": ("file_path",), "Grep": ("path",), "Glob": ("path", "pattern")}
-BASH_PATH = re.compile(r"(?<![\w.])(?:~|\.\.)?/[^\s'\"|;&<>()$`]*")
+BASH_PATH = re.compile(
+    r"(?<![\w.])(?:(?:\$\{?HOME\}?|~|\.\.)(?:/[^\s'\"|;&<>()$`]*)?(?![\w.])|/[^\s'\"|;&<>()$`]*)"
+)
+BARE_CD = re.compile(r"(?m)(?:^|[;&|(])\s*cd[ \t]*(?:$|[;&|)])")
+HOME_VAR = re.compile(r"^\$\{?HOME\}?")
 
 
 def warn(msg):
@@ -160,7 +164,7 @@ def text_of(content):
 def outside(path, cwd):
     if not path or path == "/dev/null":
         return False
-    full = Path(cwd, Path(path).expanduser()).resolve()
+    full = Path(cwd, Path(HOME_VAR.sub("~", path)).expanduser()).resolve()
     return not full.is_relative_to(Path(cwd).resolve())
 
 
@@ -172,7 +176,8 @@ def leak_flags(events, uses, cwd):
         if KEY_TEXT.search(text_of(list(inp.values()))):
             flags.append(("key-in-input", f"{name} {json.dumps(inp)[:120]}"))
         if name == "Bash":
-            paths = BASH_PATH.findall(inp.get("command", ""))
+            cmd = inp.get("command", "")
+            paths = BASH_PATH.findall(cmd) + ["~"] * bool(BARE_CD.search(cmd))
         else:
             paths = [inp.get(k) for k in PATH_TOOLS.get(name, ()) if inp.get(k)]
         for path in paths:
