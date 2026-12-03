@@ -37,3 +37,52 @@ type (`alpha::Wrap::show`).
 
 `tests/fixtures/regen.sh` rebuilds `mini-ws.scip` and `mini-solo.scip`. Both fixture manifests
 carry their own `[workspace]` table so cargo does not walk up into the ECC workspace.
+
+## Index, manifest and freshness (Task 2)
+
+- Roots: every git-listed `Cargo.toml` (tracked, or untracked and not ignored, no `target/`
+  path part) with a `[workspace]` table, plus `[package]` manifests no workspace lists as a
+  member. Members come from `cargo metadata --no-deps`; when it fails (a broken manifest mid
+  refactor) members fall back to the package dirs under the workspace, so discovery never fails
+  on a broken tree. Name is the dir with `/` as `-`, `root` for the git root itself.
+- Manifest rule for path-dependency packages (Ruling 8): rust-analyzer 1.96 indexes only files
+  under the directory it runs on, so `solo`'s index never holds `ws/alpha` files. A root's
+  manifest entry hashes its own indexed files, every `.rs` file under its dir (nested roots
+  excluded), plus every `.rs` file of its direct path-dependency packages outside the root
+  (dependencies with a `path` in that root's `cargo metadata --no-deps`). An edit to
+  `ws/alpha/src/lib.rs` makes both `ws` and `solo` stale. Transitive path dependencies are not
+  followed. New files are detected only under the root's own dir; a new file in a dependency
+  needs a `mod` line in an existing file, which is hashed.
+- Hashes are taken before the indexer runs, so an edit during a rebuild leaves the root stale.
+- `Manifest::read` and `write_atomic` take the index dir (`index_dir(git_root)`), not the git root.
+- `Freshness.changed_files` (distinct changed paths) is an addition to the brief's struct: the
+  status line counts files, and summing `changed` counts a shared file once per root.
+  `missing` holds root dirs (`.` for the git root), as the `not indexed` line prints them.
+- Lock `.ecc-graph/rebuild.lock` holds a pid. It is created by hard-linking a temp file that
+  already holds the pid, so no reader sees an empty lock. `ensure_rebuild` takes it with its own
+  pid, spawns `index --background`, then rewrites it with the child pid; the child accepts a
+  lock held by its parent pid. `ECC_GRAPH_BIN` overrides `current_exe()` (tests point it at the
+  real binary, since `current_exe()` there is the test harness). A spawned child is not reaped
+  by a long-lived parent, so its pid stays alive as a zombie until that parent exits; queries
+  are short-lived, so this only matters in tests.
+- A missing indexer (spawn `NotFound`, or the rustup proxy saying the component is not
+  installed) stops the run, keeps roots already built and records `last_failure`, so queries
+  back off instead of spawning a rebuild each time.
+- `tests/index.rs` sets process env (`ECC_GRAPH_INDEXER`, `FAKE_*`), so it relies on nextest running each test in its own process.
+
+## Workboard index run (2026-12-03, pilot at 14e3d61d)
+
+Debug build, `nice -n 10`, local Mac, rust-analyzer 1.100.0 (stable; workboard has no toolchain
+pin), cold rust-analyzer caches. 3 roots found: `rust/server` (workspace, 9 members),
+`rust/wb`, `rust/wb-tray`.
+
+| root           | duration | files hashed | scip size |
+|----------------|---------:|-------------:|----------:|
+| rust/server    |  162.8 s |          195 |   20.2 MB |
+| rust/wb        |   21.7 s |           45 |    6.6 MB |
+| rust/wb-tray   |   61.3 s |           44 |    0.7 MB |
+| total (wall)   |  246.8 s |              |           |
+
+A second `index` with nothing changed printed `index is fresh` in 0.36 s (discovery, cargo
+metadata and hashing). rust-analyzer printed one `Duplicate symbol: ... wbd 0.1.0 users().`
+warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed).

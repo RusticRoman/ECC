@@ -137,7 +137,7 @@ fn is_test_path(path: &str) -> bool {
     path.split('/').any(|seg| seg == "tests") || path.ends_with("tests.rs")
 }
 
-fn normalize(dir: &str, rel: &str) -> String {
+pub(crate) fn normalize(dir: &str, rel: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     for part in dir.split('/').chain(rel.split('/')) {
         match part {

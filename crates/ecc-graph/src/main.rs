@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use ecc_graph::{git_root, index, GraphError};
 
 #[derive(Parser)]
 #[command(
@@ -14,7 +15,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    Index,
+    Index {
+        #[arg(long)]
+        all: bool,
+        #[arg(long, hide = true)]
+        background: bool,
+    },
     Defs {
         name: String,
     },
@@ -39,7 +45,7 @@ enum Command {
 impl Command {
     fn name(&self) -> &'static str {
         match self {
-            Command::Index => "index",
+            Command::Index { .. } => "index",
             Command::Defs { .. } => "defs",
             Command::Refs { .. } => "refs",
             Command::Callers { .. } => "callers",
@@ -51,6 +57,44 @@ impl Command {
 
 fn main() {
     let cli = Cli::parse();
-    eprintln!("[ecc-graph] {} is not implemented yet", cli.command.name());
-    std::process::exit(2);
+    let code = match cli.command {
+        Command::Index { all, .. } => run_index(all),
+        other => {
+            eprintln!("[ecc-graph] {} is not implemented yet", other.name());
+            2
+        }
+    };
+    std::process::exit(code);
+}
+
+fn run_index(all: bool) -> i32 {
+    let result = std::env::current_dir()
+        .map_err(GraphError::from)
+        .and_then(|cwd| git_root(&cwd))
+        .and_then(|root| index(&root, !all));
+    match result {
+        Ok(report) => {
+            for b in &report.built {
+                println!(
+                    "[ecc-graph] indexed {} in {:.1} s",
+                    b.name,
+                    b.duration_ms as f64 / 1000.0
+                );
+            }
+            if report.built.is_empty() && report.failed.is_empty() {
+                println!("[ecc-graph] index is fresh");
+            }
+            for name in &report.failed {
+                eprintln!("[ecc-graph] {name} failed to index; old index kept");
+            }
+            i32::from(!report.failed.is_empty())
+        }
+        Err(e) => {
+            eprintln!("[ecc-graph] {e}");
+            match e {
+                GraphError::NotGitRepo | GraphError::NoRoots { .. } => 2,
+                _ => 1,
+            }
+        }
+    }
 }

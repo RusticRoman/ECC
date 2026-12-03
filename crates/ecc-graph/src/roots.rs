@@ -1,0 +1,213 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Deserialize;
+
+use crate::load::normalize;
+use crate::model::{under, GraphError, RootIndex};
+
+pub fn git_root(cwd: &Path) -> Result<PathBuf, GraphError> {
+    let out = Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .current_dir(cwd)
+        .output()?;
+    if !out.status.success() {
+        return Err(GraphError::NotGitRepo);
+    }
+    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
+pub(crate) fn git(git_root: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(git_root)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+pub(crate) fn git_files(git_root: &Path) -> Vec<String> {
+    let listing = git(
+        git_root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    )
+    .unwrap_or_default();
+    let files: BTreeSet<String> = listing
+        .split('\0')
+        .filter(|f| !f.is_empty() && !f.split('/').any(|part| part == "target"))
+        .map(str::to_string)
+        .collect();
+    files.into_iter().collect()
+}
+
+pub(crate) fn own_files<'a>(
+    files: &'a [String],
+    root: &'a RootIndex,
+    roots: &'a [RootIndex],
+) -> impl Iterator<Item = &'a String> {
+    let nested: Vec<&str> = roots
+        .iter()
+        .filter(|r| r.dir != root.dir && under(&r.dir, &root.dir))
+        .map(|r| r.dir.as_str())
+        .collect();
+    rust_files_under(files, &root.dir).filter(move |f| !nested.iter().any(|d| under(f, d)))
+}
+
+pub(crate) fn rust_files_under<'a>(
+    files: &'a [String],
+    dir: &'a str,
+) -> impl Iterator<Item = &'a String> {
+    files
+        .iter()
+        .filter(move |f| f.ends_with(".rs") && under(f, dir))
+}
+
+pub fn discover(git_root: &Path) -> Result<Vec<RootIndex>, GraphError> {
+    let mut workspaces = Vec::new();
+    let mut packages = Vec::new();
+    for file in git_files(git_root) {
+        let Some(dir) = file
+            .strip_suffix("Cargo.toml")
+            .filter(|d| d.is_empty() || d.ends_with('/'))
+        else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(git_root.join(&file)) else {
+            continue;
+        };
+        let dir = dir.trim_end_matches('/').to_string();
+        if has_table(&text, "package") {
+            packages.push(dir.clone());
+        }
+        if has_table(&text, "workspace") {
+            workspaces.push(dir);
+        }
+    }
+    let mut roots = Vec::new();
+    let mut claimed: BTreeSet<String> = workspaces.iter().cloned().collect();
+    for dir in &workspaces {
+        let members = match crates(git_root, dir) {
+            Ok(c) => c.members,
+            Err(_) => packages
+                .iter()
+                .filter(|p| {
+                    under(p, dir)
+                        && !workspaces
+                            .iter()
+                            .any(|w| w != dir && under(w, dir) && under(p, w))
+                })
+                .cloned()
+                .collect(),
+        };
+        claimed.extend(members.iter().cloned());
+        roots.push(root_index(dir.clone(), members));
+    }
+    for dir in packages {
+        if !claimed.contains(&dir) {
+            roots.push(root_index(dir.clone(), vec![dir]));
+        }
+    }
+    if roots.is_empty() {
+        return Err(GraphError::NoRoots {
+            git_root: git_root.to_path_buf(),
+        });
+    }
+    roots.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(roots)
+}
+
+fn has_table(text: &str, table: &str) -> bool {
+    text.lines().map(str::trim).any(|l| {
+        l.strip_prefix('[')
+            .and_then(|l| l.strip_prefix(table))
+            .is_some_and(|rest| rest.starts_with(']') || rest.starts_with('.'))
+    })
+}
+
+fn root_index(dir: String, members: Vec<String>) -> RootIndex {
+    let name = if dir.is_empty() {
+        "root".to_string()
+    } else {
+        dir.replace('/', "-")
+    };
+    RootIndex {
+        scip: PathBuf::from(".ecc-graph").join(format!("{name}.scip")),
+        name,
+        dir,
+        members,
+    }
+}
+
+pub(crate) struct Crates {
+    pub members: Vec<String>,
+    pub path_deps: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+    workspace_members: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    id: String,
+    manifest_path: PathBuf,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    path: Option<PathBuf>,
+}
+
+pub(crate) fn crates(git_root: &Path, dir: &str) -> Result<Crates, GraphError> {
+    let fail = |message: String| GraphError::Metadata {
+        dir: dir.to_string(),
+        message,
+    };
+    let out = Command::new("cargo")
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .current_dir(git_root.join(dir))
+        .output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(fail(stderr.trim().lines().last().unwrap_or("").to_string()));
+    }
+    let meta: Metadata = serde_json::from_slice(&out.stdout).map_err(|e| fail(e.to_string()))?;
+    let base = git_root.canonicalize()?;
+    let rel = |p: &Path| {
+        p.strip_prefix(&base)
+            .ok()
+            .map(|p| normalize("", &p.to_string_lossy()))
+    };
+    let mut members = BTreeSet::new();
+    let mut path_deps = BTreeSet::new();
+    for package in meta
+        .packages
+        .iter()
+        .filter(|p| meta.workspace_members.contains(&p.id))
+    {
+        members.extend(package.manifest_path.parent().and_then(rel));
+        path_deps.extend(
+            package
+                .dependencies
+                .iter()
+                .filter_map(|d| d.path.as_deref().and_then(rel))
+                .filter(|d| !under(d, dir)),
+        );
+    }
+    Ok(Crates {
+        members: members.into_iter().collect(),
+        path_deps: path_deps.into_iter().collect(),
+    })
+}

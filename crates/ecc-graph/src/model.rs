@@ -57,6 +57,18 @@ pub enum GraphError {
     Decode { path: PathBuf, message: String },
     #[error("no SCIP index to load")]
     NoIndex,
+    #[error("not in a git repo")]
+    NotGitRepo,
+    #[error("no Cargo roots under {}", git_root.display())]
+    NoRoots { git_root: PathBuf },
+    #[error("cargo metadata failed in {dir}: {message}")]
+    Metadata { dir: String, message: String },
+    #[error("rust-analyzer missing; run: rustup component add rust-analyzer")]
+    IndexerMissing,
+    #[error("indexer failed in {dir}: {message}")]
+    Indexer { dir: String, message: String },
+    #[error("rebuild already running (pid {pid})")]
+    Locked { pid: i32 },
 }
 
 #[derive(Debug, Default)]
