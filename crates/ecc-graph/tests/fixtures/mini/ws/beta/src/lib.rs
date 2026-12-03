@@ -11,3 +11,15 @@ pub fn outer() -> u32 {
     let f = || alpha::A.cost();
     inner() + f()
 }
+
+pub trait Show {
+    fn show(&self) -> u32;
+}
+
+pub struct C;
+
+impl Show for C {
+    fn show(&self) -> u32 {
+        4
+    }
+}

@@ -2,6 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ecc_graph::{owner_of, Def, Graph, RootIndex};
+use protobuf::Message;
+use scip::types::{Document, Index, Occurrence, SymbolRole};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -111,9 +113,9 @@ fn same_name_functions_stay_distinct() {
     assert_eq!(refs[0].enclosing.as_deref(), Some(beta.symbol.as_str()));
 }
 
-/// Loading two roots that share a package yields one ref per site and git-root paths.
+/// A ref from another root's index lands under the same symbol as the def, with git-root paths.
 #[test]
-fn merge_dedupes_shared_file_across_roots() {
+fn cross_root_ref_shares_symbol() {
     let g = load(&[ws_root(), solo_root()]);
     let total = by_display(&g, "alpha::total");
     let refs = g.refs_to(&total.symbol);
@@ -147,4 +149,149 @@ fn test_module_defs_marked() {
     let g = load(&[ws_root()]);
     assert!(by_display(&g, "alpha::tests::total_of_a").is_test);
     assert!(!by_display(&g, "alpha::total").is_test);
+}
+
+/// Generic impls and impls of a trait from another crate link to the right trait method.
+#[test]
+fn trait_links_cover_generic_and_foreign_traits() {
+    let g = load(&[ws_root()]);
+    let wrap_show = by_display(&g, "alpha::Wrap::show");
+    let alpha_show = by_display(&g, "alpha::show::Show::show");
+    let beta_show = by_display(&g, "beta::Show::show");
+    let c_show = by_display(&g, "beta::C::show");
+    assert_eq!(
+        g.trait_of(&wrap_show.symbol),
+        Some(alpha_show.symbol.as_str())
+    );
+    assert_eq!(
+        g.impls_of(&alpha_show.symbol),
+        std::slice::from_ref(&wrap_show.symbol)
+    );
+    assert_eq!(
+        g.impls_of(&beta_show.symbol),
+        std::slice::from_ref(&c_show.symbol)
+    );
+    let a_fmt = by_display(&g, "alpha::A::fmt");
+    let display_fmt = g
+        .trait_of(&a_fmt.symbol)
+        .expect("Display impl links to core");
+    assert!(
+        display_fmt.contains(" core ") && display_fmt.ends_with("fmt/Display#fmt()."),
+        "{display_fmt}"
+    );
+}
+
+fn sym(pkg: &str, desc: &str) -> String {
+    format!("rust-analyzer cargo {pkg} 0.1.0 {desc}")
+}
+
+fn occ(symbol: &str, range: [i32; 3], def_body: Option<[i32; 4]>) -> Occurrence {
+    Occurrence {
+        range: range.to_vec(),
+        symbol: symbol.to_string(),
+        symbol_roles: if def_body.is_some() {
+            SymbolRole::Definition as i32
+        } else {
+            0
+        },
+        enclosing_range: def_body.map(|b| b.to_vec()).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+fn doc(path: &str, occurrences: Vec<Occurrence>) -> Document {
+    Document {
+        relative_path: path.to_string(),
+        occurrences,
+        ..Default::default()
+    }
+}
+
+fn write_index(dir: &Path, name: &str, documents: Vec<Document>) -> PathBuf {
+    let path = dir.join(name);
+    let index = Index {
+        documents,
+        ..Default::default()
+    };
+    std::fs::write(&path, index.write_to_bytes().unwrap()).unwrap();
+    path
+}
+
+fn rules_doc(path: &str, marker: &str) -> Document {
+    doc(
+        path,
+        vec![
+            occ(&sym("wb-rules", "rules()."), [0, 7, 12], Some([0, 0, 3, 1])),
+            occ(&sym("wb-rules", "helper()."), [1, 4, 10], None),
+            occ(&sym("wb-rules", marker), [2, 4, 10], None),
+            occ(&sym("wb-rules", "fmt/Shown#"), [4, 9, 14], None),
+            occ(
+                &sym("wb-rules", "impl#[Rule][`fmt::Shown`]shown()."),
+                [5, 7, 12],
+                Some([5, 4, 7, 5]),
+            ),
+        ],
+    )
+}
+
+/// A file indexed by two roots through `..` gets one git-root path and its owner's occurrences only.
+#[test]
+fn shared_file_normalized_and_taken_from_owner() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ecc-graph-shared-file");
+    std::fs::create_dir_all(&dir).unwrap();
+    let wb_scip = write_index(
+        &dir,
+        "wb.scip",
+        vec![
+            rules_doc("../server/wb-rules/src/lib.rs", "wb_only()."),
+            doc(
+                "src/main.rs",
+                vec![occ(&sym("wb-rules", "rules()."), [3, 4, 9], None)],
+            ),
+        ],
+    );
+    let server_scip = write_index(
+        &dir,
+        "server.scip",
+        vec![rules_doc("wb-rules/src/lib.rs", "server_only().")],
+    );
+    let wb = RootIndex {
+        name: "wb".into(),
+        dir: "wb".into(),
+        scip: wb_scip,
+        members: vec!["wb".into()],
+    };
+    let server = RootIndex {
+        name: "server".into(),
+        dir: "server".into(),
+        scip: server_scip,
+        members: vec!["server/wb-rules".into()],
+    };
+    for roots in [[wb.clone(), server.clone()], [server.clone(), wb.clone()]] {
+        let g = Graph::load(&dir, &roots).unwrap();
+        let rules = g.def(&sym("wb-rules", "rules().")).expect("rules def");
+        assert_eq!(rules.loc.path, "server/wb-rules/src/lib.rs");
+        assert_eq!(g.defs().count(), 2);
+        assert_eq!(g.refs_to(&sym("wb-rules", "helper().")).len(), 1);
+        assert_eq!(g.refs_to(&sym("wb-rules", "server_only().")).len(), 1);
+        assert!(g.refs_to(&sym("wb-rules", "wb_only().")).is_empty());
+        let callers: Vec<&str> = g
+            .refs_to(&rules.symbol)
+            .iter()
+            .map(|r| r.loc.path.as_str())
+            .collect();
+        assert_eq!(callers, ["wb/src/main.rs"]);
+        for r in g
+            .defs()
+            .flat_map(|d| g.refs_to(&d.symbol))
+            .chain(g.refs_in(&rules.symbol))
+        {
+            assert!(!r.loc.path.contains(".."), "{r:?}");
+        }
+        let shown = sym("wb-rules", "impl#[Rule][`fmt::Shown`]shown().");
+        assert_eq!(
+            g.trait_of(&shown),
+            Some(sym("wb-rules", "fmt/Shown#shown().").as_str())
+        );
+    }
 }

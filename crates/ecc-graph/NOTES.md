@@ -9,8 +9,15 @@
   `inner()` carries `inner`'s own body range). The loader ignores `enclosing_range` on
   references and computes the enclosing def from definition bodies in the same file.
 - `SymbolInformation.relationships` is empty: no `is_implementation` link from impl method to
-  trait method. Trait links come from the descriptor `impl#[Self][Trait]method().`, matched to a
-  `Trait#method().` symbol seen in the graph (defs or ref targets), same crate first.
+  trait method. Trait links come from the descriptor `impl#[Self][Trait]method().`. The trait
+  is the last bracket, reduced to its last `::` segment without generics. Candidate traits are
+  `Trait#` symbols seen in the graph; the loader keeps those referenced in the impl's file, else
+  those in the impl's crate, else all of them, and links the impl to `<trait symbol>method().`
+  for every kept candidate. `trait_of` returns the first, `impls_of` lists the impl under each.
+- Descriptor shapes seen: `impl#[A][Prices]cost().`, `` impl#[`Wrap<T>`][Show]show(). `` for a
+  generic self type and a module-qualified trait (`show::Show`), `impl#[A][Display]fmt().` for
+  `std::fmt::Display`, linked to `core ... fmt/Display#fmt().`. The trait name in the bracket is
+  never path-qualified in rust-analyzer 1.96.1.
 - A nested fn gets a symbol without its parent (`beta 0.1.0 inner().`, not `outer().inner().`).
   Two nested fns with the same name in one module would share a symbol.
 - Closures have no symbol; a call inside a closure is enclosed by the fn around the closure.
@@ -18,12 +25,13 @@
 - `rust-analyzer scip <dir>` drops documents outside `<dir>`: `mini-solo.scip` holds only
   `solo/src/lib.rs`, not the path dependency `ws/alpha`. So `..` paths and a file indexed by two
   roots do not occur with this version; the loader still collapses `..` and keeps each file
-  from its owner root in case another indexer version emits them.
+  from its owner root, covered by the synthetic-index test `shared_file_normalized_and_taken_from_owner`.
 
 ## Display paths
 
 `display` is the crate name (dashes as underscores) plus descriptor names. `crate/` is dropped,
-`impl#[Self][Trait]` becomes `Self`, so `impl#[A][Prices]cost().` displays as `alpha::A::cost`.
+`impl#[Self][Trait]` becomes `Self`, so `impl#[A][Prices]cost().` displays as `alpha::A::cost`; generics are dropped from the self
+type (`alpha::Wrap::show`).
 
 ## Fixture
 

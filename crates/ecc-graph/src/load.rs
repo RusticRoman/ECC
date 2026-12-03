@@ -44,7 +44,7 @@ impl Parsed {
             let suffix = self.suffix(i);
             if suffix == Suffix::Type && d.name == "impl" {
                 let params = self.impl_params(i);
-                parts.extend(params.first().map(|s| s.to_string()));
+                parts.extend(params.first().map(|s| base_name(s)));
                 i += 1 + params.len();
                 continue;
             }
@@ -78,19 +78,19 @@ impl Parsed {
         let i = (0..n)
             .rev()
             .find(|&i| self.suffix(i) == Suffix::Type && self.descriptors[i].name == "impl")?;
-        match self.impl_params(i)[..] {
-            [_, tr] if i + 3 == n - 1 => Some((trait_name(tr), last.name.clone())),
+        let params = self.impl_params(i);
+        match params[..] {
+            [_, .., tr] if i + 1 + params.len() == n - 1 => {
+                Some((base_name(tr), last.name.clone()))
+            }
             _ => None,
         }
     }
 
-    fn trait_method(&self) -> Option<(String, String)> {
+    fn type_name(&self) -> Option<&str> {
         let n = self.descriptors.len();
-        if n < 2 || self.suffix(n - 1) != Suffix::Method || self.suffix(n - 2) != Suffix::Type {
-            return None;
-        }
-        let ty = &self.descriptors[n - 2].name;
-        (ty != "impl").then(|| (ty.clone(), self.descriptors[n - 1].name.clone()))
+        let d = self.descriptors.last()?;
+        (self.suffix(n - 1) == Suffix::Type && d.name != "impl").then_some(d.name.as_str())
     }
 }
 
@@ -98,12 +98,9 @@ fn suffix(d: &Descriptor) -> Suffix {
     d.suffix.enum_value_or_default()
 }
 
-fn trait_name(raw: &str) -> String {
-    raw.trim_matches('`')
-        .split('<')
-        .next()
-        .unwrap_or(raw)
-        .to_string()
+fn base_name(raw: &str) -> String {
+    let path = raw.trim_matches('`').split('<').next().unwrap_or(raw);
+    path.rsplit("::").next().unwrap_or(path).to_string()
 }
 
 fn kind_of(info: Option<&SymbolInformation>, parsed: &Parsed) -> Kind {
@@ -274,35 +271,63 @@ impl Builder {
 }
 
 fn link_traits(g: &mut Graph) {
-    let symbols: HashSet<&str> = g
+    let mut types: HashMap<String, Vec<(&str, String)>> = HashMap::new();
+    for s in g
         .defs
         .iter()
         .map(|d| d.symbol.as_str())
         .chain(g.refs.keys().map(String::as_str))
-        .collect();
-    let mut methods: HashMap<(String, String), Vec<(&str, String)>> = HashMap::new();
-    let mut impls: Vec<(&str, String, (String, String))> = Vec::new();
-    for &s in &symbols {
+    {
         let Some(p) = Parsed::of(s) else { continue };
-        if let Some(key) = p.trait_method() {
-            methods.entry(key).or_default().push((s, p.crate_name));
-        } else if let Some(key) = p.trait_impl() {
-            impls.push((s, p.crate_name, key));
+        if let Some(name) = p.type_name() {
+            types
+                .entry(name.to_string())
+                .or_default()
+                .push((s, p.crate_name));
         }
     }
     let mut links: Vec<(String, String)> = Vec::new();
-    for (imp, krate, key) in impls {
-        let Some(cands) = methods.get(&key) else {
+    for def in &g.defs {
+        let Some(p) = Parsed::of(&def.symbol) else {
             continue;
         };
-        let pick = cands.iter().min_by_key(|(s, c)| (*c != krate, *s));
-        if let Some((tr, _)) = pick {
-            links.push((imp.to_string(), tr.to_string()));
+        let Some((name, method)) = p.trait_impl() else {
+            continue;
+        };
+        let Some(cands) = types.get(&name) else {
+            continue;
+        };
+        let in_file = |t: &str| {
+            g.refs
+                .get(t)
+                .is_some_and(|rs| rs.iter().any(|r| r.loc.path == def.loc.path))
+        };
+        let mut chosen: Vec<&str> = cands
+            .iter()
+            .map(|(t, _)| *t)
+            .filter(|t| in_file(t))
+            .collect();
+        if chosen.is_empty() {
+            chosen = cands
+                .iter()
+                .filter(|(_, c)| *c == def.crate_name)
+                .map(|(t, _)| *t)
+                .collect();
         }
+        if chosen.is_empty() {
+            chosen = cands.iter().map(|(t, _)| *t).collect();
+        }
+        chosen.sort_unstable();
+        chosen.dedup();
+        links.extend(
+            chosen
+                .into_iter()
+                .map(|t| (def.symbol.clone(), format!("{t}{method}()."))),
+        );
     }
     for (imp, tr) in links {
         g.impls.entry(tr.clone()).or_default().push(imp.clone());
-        g.traits.insert(imp, tr);
+        g.traits.entry(imp).or_insert(tr);
     }
     for v in g.impls.values_mut() {
         v.sort();

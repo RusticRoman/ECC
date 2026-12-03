@@ -48,3 +48,23 @@ mod tests {
         assert_eq!(total(&A), 1);
     }
 }
+
+pub mod show {
+    pub trait Show {
+        fn show(&self) -> u32;
+    }
+}
+
+pub struct Wrap<T>(pub T);
+
+impl<T: Prices> show::Show for Wrap<T> {
+    fn show(&self) -> u32 {
+        self.0.cost()
+    }
+}
+
+impl std::fmt::Display for A {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "A")
+    }
+}
