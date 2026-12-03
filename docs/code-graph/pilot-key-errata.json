@@ -1,0 +1,4 @@
+[
+  {"op": "remove", "question": "Q2", "path": "rust/server/wb-views/src/spend.rs", "line": 203, "class": "exclude", "reason": "spend::spend, a different live fn with the same name"},
+  {"op": "add", "question": "Q2", "path": "rust/server/wb-views/src/spend.rs", "line": 203, "class": "allowed", "reason": "erratum 2026-12-03: every non-test caller is on the old path (small.rs:254 after `if agg::on() { return }`) or dead (team::old_items), so the Q2 rule makes spend::spend dead; allowed, not required, because the key author judged it live"}
+]

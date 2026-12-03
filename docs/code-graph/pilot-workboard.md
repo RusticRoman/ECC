@@ -73,8 +73,44 @@ hits: graph 2, 2, 0; grep 1, 2, 1.
 - Three runs per question per arm; the medians on Q1 and Q3 to Q5 rest on runs that never used
   the graph.
 
+## Round 2 (skill trigger rewritten)
+
+After the round-1 results above, the skill's description and When to Use were rewritten to fire
+on any "what calls X", "what breaks if X changes", "is X still used" or rename/delete/move
+question in Rust, whatever the repo size. The skill text changed after seeing round-1 numbers;
+round 2 tests only that wording. Binary, key, prompts, grep arm and tool rows are unchanged.
+Round-1 graph runs are kept in `graph-v1/`, round-1 scores in `pilot-results-r1.csv`. A first
+round-2 batch ran with a broken SKILL.md frontmatter (no `name:`); its 12 runs are in
+`graph-v2-broken-frontmatter/` and are not scored.
+
+| Criterion | Round 1 | Round 2 |
+|---|---|---|
+| C1 tool recall (key) | FAIL, Q2 29/31, 1 exclude | FAIL, same tool rows |
+| C1 with errata | - | FAIL, Q2 29/31, 0 exclude |
+| C2 median tool calls graph vs grep | 5 vs 5, FAIL | 5 vs 5, FAIL |
+| C2 Q2 graph vs grep | 23 vs 42 | 31 vs 42 |
+| Runs that called ecc-graph | 3 of 15 (all Q2) | 2 of 15 (Q2 r2, r3) |
+| C3, C4 | PASS | PASS (query 0.52 s) |
+
+Graph-arm Required found per run in round 2: Q1 5/5 5/5 2/5, Q2 27/31 0/31 28/31 (r2 answered
+in a form the exact path:line rule cannot match), Q3 to Q5 all runs full.
+
+What it says: the rewrite did not change behaviour. Every run had `ecc:code-graph` in its skill
+list, and no run invoked the Skill tool; for Q1 and Q3 to Q5 the agent answered with 2 to 7 grep
+calls and never consulted the skill. On questions this small, grep is already as cheap as the
+graph, so a description alone does not pull the agent to the tool. Getting graph use on small
+questions would need the instruction in an always-loaded place (CLAUDE.md or a rule), which is
+a different experiment.
+
+Erratum (`pilot-key-errata.json`): Q2 key row `spend.rs:203` (`spend::spend`) was class
+exclude, reasoned as "a different live fn with the same name". Its non-test callers are
+`small.rs:254`, after `if agg::on() { return spent_agg(..) }` in `small::spent`, and
+`team::old_items`, which is dead. Under the Q2 rule it is dead, so the erratum makes it
+allowed. That clears the tool's one exclude hit; the two Q2 misses from the unclassified
+`on()` form remain. The earlier note calling this a bare-name lookup bug in `q2_recall.py` was
+wrong: the script asks for the exact path.
+
 ## Next
 
-The open decision is whether to make the skill trigger on "what calls X / what breaks if X
-changes" questions of any size and rerun the graph arm (15 runs, about 10 minutes). Without
-that, criterion 2 says nothing about the graph on small questions.
+Round 2 answered the trigger question: a stronger description does not get the graph used on
+small questions. The refactoring queries (`unused`, `deps`) come next, then the final run.
