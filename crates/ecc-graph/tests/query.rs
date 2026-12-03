@@ -401,3 +401,33 @@ fn impact_on_trait_method_lists_impls() {
     impls.sort_unstable();
     assert_eq!(impls, ["alpha::A::cost", "alpha::B::cost"]);
 }
+
+/// callers on a trait method lists impls but not their direct call sites; impact includes them.
+#[test]
+fn callers_of_trait_method_skip_impl_call_sites() {
+    let g = load();
+    let trait_cost = one(&g, "alpha::Prices::cost");
+    let direct = line_of("ws/beta/src/lib.rs", "let f = ||");
+    assert!(at(&callers(&g, trait_cost, 1), "ws/beta/src/lib.rs", direct).is_empty());
+    assert_eq!(
+        at(&impact(&g, trait_cost, 1), "ws/beta/src/lib.rs", direct).len(),
+        1
+    );
+}
+
+/// With no index the query prints the not-indexed status, starts a rebuild and exits 2.
+#[test]
+fn no_index_starts_rebuild_and_exits_2() {
+    let root = tmp("no-index");
+    copy_dir(&fixtures().join("mini"), &root);
+    git_init(&root);
+    let out = run(&root, &["refs", "alpha::total"]);
+    assert_eq!(out.status.code(), Some(2));
+    let text = stdout(&out);
+    assert!(text.contains("[ecc-graph] not indexed: ws\n"), "{text}");
+    assert!(
+        text.ends_with("[ecc-graph] no index yet; rebuild started, rerun when it finishes\n"),
+        "{text}"
+    );
+    assert!(!text.contains("old index"), "{text}");
+}

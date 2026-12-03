@@ -114,6 +114,7 @@ fn via_trait(g: &Graph, tr: &str) -> String {
 struct Walk<'a, F: Fn(&Hit) -> Option<String>> {
     g: &'a Graph,
     group: F,
+    expand_impls: bool,
     hits: Vec<Hit>,
     sites: HashSet<(String, u32)>,
     seen: HashSet<&'a str>,
@@ -121,10 +122,11 @@ struct Walk<'a, F: Fn(&Hit) -> Option<String>> {
 }
 
 impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
-    fn run(g: &'a Graph, d: &'a Def, max: u32, group: F) -> Vec<Hit> {
+    fn run(g: &'a Graph, d: &'a Def, max: u32, expand_impls: bool, group: F) -> Vec<Hit> {
         let mut w = Walk {
             g,
             group,
+            expand_impls,
             hits: Vec::new(),
             sites: HashSet::new(),
             seen: HashSet::from([d.symbol.as_str()]),
@@ -154,8 +156,10 @@ impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
         for tr in g.traits_of(&d.symbol) {
             self.add(tr, depth, Some(via_trait(g, tr)));
         }
-        for imp in g.impls_of(&d.symbol) {
-            self.add(imp, depth, None);
+        if self.expand_impls {
+            for imp in g.impls_of(&d.symbol) {
+                self.add(imp, depth, None);
+            }
         }
     }
 
@@ -176,7 +180,7 @@ impl<'a, F: Fn(&Hit) -> Option<String>> Walk<'a, F> {
 }
 
 pub fn callers(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
-    Walk::run(g, d, depth, |h| h.via.clone())
+    Walk::run(g, d, depth, false, |h| h.via.clone())
 }
 
 pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
@@ -194,5 +198,5 @@ pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
 }
 
 pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
-    Walk::run(g, d, depth, |h| Some(h.crate_name.clone()))
+    Walk::run(g, d, depth, true, |h| Some(h.crate_name.clone()))
 }

@@ -82,6 +82,10 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         .filter(|r| git_root.join(&r.scip).is_file())
         .collect();
     if built.is_empty() {
+        let status: Vec<String> = status
+            .into_iter()
+            .filter(|l| !l.starts_with("[ecc-graph] stale:"))
+            .collect();
         print!("{}", render(&[], &status, false));
         match rebuild {
             Rebuild::Started | Rebuild::Running { .. } => {

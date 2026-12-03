@@ -18,7 +18,8 @@ for t in callers_of_impl_split_direct_and_via_trait callers_of_trait_method_list
   bare_name_ambiguous_lists_both qualified_path_resolves_one file_line_picks_innermost \
   impact_depth_marks_tests output_lines_sorted_with_two_spaces no_roots_and_not_git_messages \
   json_has_status_and_hits impl_under_two_traits_reaches_callers_through_both \
-  impact_depth_two_through_trait_call impact_on_trait_method_lists_impls; do
+  impact_depth_two_through_trait_call impact_on_trait_method_lists_impls \
+  callers_of_trait_method_skip_impl_call_sites no_index_starts_rebuild_and_exits_2; do
   if grep -Eq "^ *PASS .* ecc-graph::query $t\$" "$out/tests.log"; then
     report "$t" ok "nextest PASS"
   else
