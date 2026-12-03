@@ -106,8 +106,9 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
   `callers` groups by it; `impact` groups by crate and prints it in parentheses after the line.
 - Hit lines are `path:line  enclosing`, with `  [test]` appended for test code; `-` when the ref
   has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
-- `callers --depth N` and `impact` skip module defs when walking up, so top-level refs (whose
-  enclosing def is the crate-root module) end the walk instead of pulling in every ref to the crate.
+- `callers` and `impact` drop refs with no enclosing def or whose enclosing def is a module
+  (`use` lines, other top-level refs): they are not call sites and would pull in every ref to the
+  crate when walking up. `refs` keeps them.
 
 ## Launcher (Task 4)
 

@@ -4,7 +4,9 @@ use std::process::{Command, Output};
 use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
-use ecc_graph::{callers, impact, index, render, resolve, Def, Graph, Hit, Resolved, RootIndex};
+use ecc_graph::{
+    callers, impact, index, refs, render, resolve, Def, Graph, Hit, Resolved, RootIndex,
+};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -150,6 +152,18 @@ fn callers_of_trait_method_list_impls() {
     assert!(hits
         .iter()
         .any(|h| h.group.is_none() && h.path == "ws/alpha/src/lib.rs" && h.line == 21));
+}
+
+/// callers and impact skip module-level references such as use imports; refs keeps them.
+#[test]
+fn callers_and_impact_skip_use_imports_refs_keeps_them() {
+    let g = load();
+    let prices = one(&g, "alpha::Prices");
+    let use_line = line_of("ws/beta/src/lib.rs", "use alpha::Prices;");
+    let path = "ws/beta/src/lib.rs";
+    assert_eq!(at(&refs(&g, prices), path, use_line).len(), 1);
+    assert!(at(&callers(&g, prices, 1), path, use_line).is_empty());
+    assert!(at(&impact(&g, prices, 3), path, use_line).is_empty());
 }
 
 /// A bare name shared by two crates is ambiguous; the CLI lists both and exits 2.
