@@ -58,13 +58,20 @@ carry their own `[workspace]` table so cargo does not walk up into the ECC works
 - `Freshness.changed_files` (distinct changed paths) is an addition to the brief's struct: the
   status line counts files, and summing `changed` counts a shared file once per root.
   `missing` holds root dirs (`.` for the git root), as the `not indexed` line prints them.
-- Lock `.ecc-graph/rebuild.lock` holds a pid. It is created by hard-linking a temp file that
-  already holds the pid, so no reader sees an empty lock. `ensure_rebuild` takes it with its own
-  pid, spawns `index --background`, then rewrites it with the child pid; the child accepts a
-  lock held by its parent pid. `ECC_GRAPH_BIN` overrides `current_exe()` (tests point it at the
-  real binary, since `current_exe()` there is the test harness). A spawned child is not reaped
-  by a long-lived parent, so its pid stays alive as a zombie until that parent exits; queries
-  are short-lived, so this only matters in tests.
+- Lock `.ecc-graph/rebuild.lock` is an `flock(LOCK_EX|LOCK_NB)` held for the whole rebuild;
+  the kernel drops it when the holder dies, so a dead holder needs no pid check and two racers
+  cannot both win. The file is never removed. The pid inside is only informational, and its
+  mtime gives the `running for {s} s` figure. `ensure_rebuild` takes the flock, spawns
+  `index --background` with the locked fd left open across exec and named in
+  `ECC_GRAPH_LOCK_FD`; the child checks that fd is the lock file (dev and inode), relocks it,
+  sets close-on-exec again so rust-analyzer does not inherit it, and writes its pid. The parent
+  closes its copy, so the child alone holds the lock. `ECC_GRAPH_BIN` overrides
+  `current_exe()` (tests point it at the real binary, since `current_exe()` there is the test
+  harness). A spawned child is not reaped by a long-lived parent; queries are short-lived.
+- `cargo metadata` errors: `index` fails that root (old index kept, backoff applies) instead of
+  dropping its path-dependency hashes; `discover` falls back to package dirs only on a
+  metadata failure, printing `[ecc-graph] cargo metadata failed for {dir}; using package dirs`,
+  and returns other errors.
 - A missing indexer (spawn `NotFound`, or the rustup proxy saying the component is not
   installed) stops the run, keeps roots already built and records `last_failure`, so queries
   back off instead of spawning a rebuild each time.

@@ -2,7 +2,7 @@ use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
@@ -11,6 +11,7 @@ use scip::types::Index;
 
 use crate::fresh::check;
 use crate::load::normalize;
+use crate::lock::RebuildLock;
 use crate::manifest::{hash_file, index_dir, now_secs, Failure, Manifest, RootEntry};
 use crate::model::{GraphError, RootIndex};
 use crate::roots::{crates, discover, git, git_files, own_files, rust_files_under};
@@ -32,7 +33,12 @@ pub fn index(git_root: &Path, only_stale: bool) -> Result<IndexReport, GraphErro
     let dir = index_dir(git_root);
     std::fs::create_dir_all(&dir)?;
     add_exclude(git_root)?;
-    let _lock = Lock::acquire(git_root)?;
+    let _lock = match RebuildLock::inherited(git_root) {
+        Some(lock) => lock,
+        None => RebuildLock::try_take(git_root)?.ok_or_else(|| GraphError::Locked {
+            pid: RebuildLock::holder(git_root),
+        })?,
+    };
     let old = Manifest::read(&dir).ok().flatten();
     let fresh = check(git_root, &roots, old.as_ref());
     let mut m = old.unwrap_or_default();
@@ -84,9 +90,7 @@ fn build(
     files: &[String],
     roots: &[RootIndex],
 ) -> Result<RootEntry, GraphError> {
-    let deps = crates(git_root, &root.dir)
-        .map(|c| c.path_deps)
-        .unwrap_or_default();
+    let deps = crates(git_root, &root.dir)?.path_deps;
     let mut hashes: BTreeMap<String, String> = own_files(files, root, roots)
         .chain(deps.iter().flat_map(|d| rust_files_under(files, d)))
         .filter_map(|f| hash_file(&git_root.join(f)).map(|h| (f.clone(), h)))
@@ -185,79 +189,4 @@ fn add_exclude(git_root: &Path) -> Result<(), GraphError> {
     };
     writeln!(file, "{sep}.ecc-graph/")?;
     Ok(())
-}
-
-pub(crate) fn lock_path(git_root: &Path) -> PathBuf {
-    index_dir(git_root).join("rebuild.lock")
-}
-
-pub(crate) fn lock_holder(lock: &Path) -> Option<i32> {
-    std::fs::read_to_string(lock).ok()?.trim().parse().ok()
-}
-
-pub(crate) fn alive(pid: i32) -> bool {
-    pid > 0 && unsafe { libc::kill(pid, 0) == 0 }
-}
-
-fn write_pid_file(lock: &Path, pid: i32) -> std::io::Result<PathBuf> {
-    let tmp = lock.with_extension(format!("lock.{}", std::process::id()));
-    std::fs::write(&tmp, pid.to_string())?;
-    Ok(tmp)
-}
-
-pub(crate) fn set_lock(lock: &Path, pid: i32) -> std::io::Result<()> {
-    let tmp = write_pid_file(lock, pid)?;
-    std::fs::rename(tmp, lock)
-}
-
-pub(crate) fn take_lock(lock: &Path, pid: i32) -> std::io::Result<Option<i32>> {
-    let tmp = write_pid_file(lock, pid)?;
-    let result = link_lock(&tmp, lock, pid);
-    let _ = std::fs::remove_file(&tmp);
-    result
-}
-
-fn link_lock(tmp: &Path, lock: &Path, pid: i32) -> std::io::Result<Option<i32>> {
-    for _ in 0..2 {
-        match std::fs::hard_link(tmp, lock) {
-            Ok(()) => return Ok(None),
-            Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
-            Err(_) => {}
-        }
-        match lock_holder(lock) {
-            Some(h) if h == pid => return Ok(None),
-            Some(h) if alive(h) => return Ok(Some(h)),
-            _ => {
-                let _ = std::fs::remove_file(lock);
-            }
-        }
-    }
-    Ok(Some(lock_holder(lock).unwrap_or(0)))
-}
-
-struct Lock {
-    path: PathBuf,
-    pid: i32,
-}
-
-impl Lock {
-    fn acquire(git_root: &Path) -> Result<Lock, GraphError> {
-        let path = lock_path(git_root);
-        let pid = std::process::id() as i32;
-        let parent = unsafe { libc::getppid() };
-        match take_lock(&path, pid)? {
-            None => {}
-            Some(h) if h == parent => set_lock(&path, pid)?,
-            Some(h) => return Err(GraphError::Locked { pid: h }),
-        }
-        Ok(Lock { path, pid })
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        if lock_holder(&self.path) == Some(self.pid) {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
 }

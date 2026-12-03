@@ -1,6 +1,7 @@
 mod fresh;
 mod index;
 mod load;
+mod lock;
 mod manifest;
 mod model;
 mod ranges;

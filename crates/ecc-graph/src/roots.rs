@@ -97,16 +97,23 @@ pub fn discover(git_root: &Path) -> Result<Vec<RootIndex>, GraphError> {
     for dir in &workspaces {
         let members = match crates(git_root, dir) {
             Ok(c) => c.members,
-            Err(_) => packages
-                .iter()
-                .filter(|p| {
-                    under(p, dir)
-                        && !workspaces
-                            .iter()
-                            .any(|w| w != dir && under(w, dir) && under(p, w))
-                })
-                .cloned()
-                .collect(),
+            Err(GraphError::Metadata { .. }) => {
+                eprintln!(
+                    "[ecc-graph] cargo metadata failed for {}; using package dirs",
+                    shown(dir)
+                );
+                packages
+                    .iter()
+                    .filter(|p| {
+                        under(p, dir)
+                            && !workspaces
+                                .iter()
+                                .any(|w| w != dir && under(w, dir) && under(p, w))
+                    })
+                    .cloned()
+                    .collect()
+            }
+            Err(e) => return Err(e),
         };
         claimed.extend(members.iter().cloned());
         roots.push(root_index(dir.clone(), members));
@@ -123,6 +130,10 @@ pub fn discover(git_root: &Path) -> Result<Vec<RootIndex>, GraphError> {
     }
     roots.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(roots)
+}
+
+pub(crate) fn shown(dir: &str) -> String {
+    if dir.is_empty() { "." } else { dir }.to_string()
 }
 
 fn has_table(text: &str, table: &str) -> bool {

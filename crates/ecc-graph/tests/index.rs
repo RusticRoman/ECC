@@ -68,6 +68,13 @@ fn stale_names(root: &Path) -> Vec<String> {
     check(root, &roots, Some(&m)).changed.into_keys().collect()
 }
 
+fn dead_pid_lock(root: &Path) {
+    let mut child = Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    std::fs::write(index_dir(root).join("rebuild.lock"), pid.to_string()).unwrap();
+}
+
 /// Every workspace and every package outside a workspace is a root, with members from cargo metadata.
 #[test]
 fn discover_finds_workspace_and_standalone() {
@@ -142,14 +149,41 @@ fn stale_query_starts_one_rebuild() {
 fn dead_pid_lock_taken_over() {
     let root = indexed("dead-lock");
     append(&root, "ws/beta/src/lib.rs", "\npub fn added() {}\n");
-    let mut child = Command::new("true").spawn().unwrap();
-    let pid = child.id();
-    child.wait().unwrap();
-    std::fs::write(index_dir(&root).join("rebuild.lock"), pid.to_string()).unwrap();
+    dead_pid_lock(&root);
     let roots = discover(&root).unwrap();
     let m = manifest(&root);
     let f = check(&root, &roots, Some(&m));
     assert_eq!(ensure_rebuild(&root, &f, Some(&m)), Rebuild::Started);
+}
+
+/// Two queries racing for a lock left by a dead rebuilder start exactly one rebuild.
+#[test]
+fn racing_takeover_of_dead_lock_starts_one_rebuild() {
+    let root = indexed("dead-lock-race");
+    append(&root, "ws/beta/src/lib.rs", "\npub fn added() {}\n");
+    std::env::set_var("FAKE_SLEEP", "3");
+    dead_pid_lock(&root);
+    let roots = discover(&root).unwrap();
+    let m = manifest(&root);
+    let f = check(&root, &roots, Some(&m));
+    let barrier = std::sync::Barrier::new(2);
+    let results: Vec<Rebuild> = std::thread::scope(|s| {
+        let racers: Vec<_> = (0..2)
+            .map(|_| {
+                s.spawn(|| {
+                    barrier.wait();
+                    ensure_rebuild(&root, &f, Some(&m))
+                })
+            })
+            .collect();
+        racers.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let started = results.iter().filter(|r| **r == Rebuild::Started).count();
+    let running = results
+        .iter()
+        .filter(|r| matches!(r, Rebuild::Running { .. }))
+        .count();
+    assert_eq!((started, running), (1, 1), "{results:?}");
 }
 
 /// A failed rebuild keeps the old index, says so, and starts no new rebuild until a file changes.

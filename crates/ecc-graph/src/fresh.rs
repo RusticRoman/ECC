@@ -4,10 +4,10 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::index::{alive, lock_holder, lock_path, set_lock, take_lock};
+use crate::lock::{keep_open_across_exec, RebuildLock, LOCK_FD_ENV};
 use crate::manifest::{hash_file, index_dir, sha256_hex, Manifest};
 use crate::model::RootIndex;
-use crate::roots::{git_files, own_files};
+use crate::roots::{git_files, own_files, shown};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Freshness {
@@ -83,73 +83,51 @@ pub fn check(git_root: &Path, roots: &[RootIndex], m: Option<&Manifest>) -> Fres
     f
 }
 
-fn shown(dir: &str) -> String {
-    if dir.is_empty() { "." } else { dir }.to_string()
-}
-
 pub fn ensure_rebuild(git_root: &Path, f: &Freshness, m: Option<&Manifest>) -> Rebuild {
     if f.is_fresh() {
         return Rebuild::None;
     }
-    let lock = lock_path(git_root);
-    if std::fs::create_dir_all(index_dir(git_root)).is_err() {
-        return Rebuild::None;
-    }
-    if let Some(r) = running(&lock) {
-        return r;
-    }
+    let lock = match RebuildLock::try_take(git_root) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            return Rebuild::Running {
+                secs: RebuildLock::held_secs(git_root),
+            }
+        }
+        Err(_) => return Rebuild::None,
+    };
     if m.and_then(|m| m.last_failure.as_ref())
         .is_some_and(|fail| fail.fingerprint == f.fingerprint)
     {
         return Rebuild::Backoff;
     }
-    let me = std::process::id() as i32;
-    match take_lock(&lock, me) {
-        Ok(None) => {}
-        Ok(Some(_)) => return running(&lock).unwrap_or(Rebuild::Running { secs: 0 }),
-        Err(_) => return Rebuild::None,
-    }
-    match spawn(git_root) {
-        Some(pid) => {
-            let _ = set_lock(&lock, pid);
-            Rebuild::Started
-        }
-        None => {
-            let _ = std::fs::remove_file(&lock);
-            Rebuild::None
-        }
+    match spawn(git_root, lock) {
+        Some(_) => Rebuild::Started,
+        None => Rebuild::None,
     }
 }
 
-fn running(lock: &Path) -> Option<Rebuild> {
-    let pid = lock_holder(lock)?;
-    if !alive(pid) {
-        return None;
-    }
-    let secs = std::fs::metadata(lock)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .map_or(0, |d| d.as_secs());
-    Some(Rebuild::Running { secs })
-}
-
-fn spawn(git_root: &Path) -> Option<i32> {
+fn spawn(git_root: &Path, mut lock: RebuildLock) -> Option<u32> {
     let bin = match std::env::var_os("ECC_GRAPH_BIN") {
         Some(bin) => bin.into(),
         None => std::env::current_exe().ok()?,
     };
     let log = File::create(index_dir(git_root).join("rebuild.log")).ok()?;
-    let child = Command::new(bin)
-        .args(["index", "--background"])
+    let fd = lock.fd();
+    let mut cmd = Command::new(bin);
+    cmd.args(["index", "--background"])
+        .env(LOCK_FD_ENV, fd.to_string())
         .current_dir(git_root)
         .stdin(Stdio::null())
         .stdout(log.try_clone().ok()?)
         .stderr(log)
-        .process_group(0)
-        .spawn()
-        .ok()?;
-    Some(child.id() as i32)
+        .process_group(0);
+    unsafe {
+        cmd.pre_exec(move || keep_open_across_exec(fd));
+    }
+    let child = cmd.spawn().ok()?;
+    let _ = lock.write_pid(child.id());
+    Some(child.id())
 }
 
 pub fn status_lines(f: &Freshness, r: &Rebuild, m: Option<&Manifest>) -> Vec<String> {

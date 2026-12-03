@@ -23,6 +23,7 @@ cargo nextest run -p ecc-graph --test index --no-fail-fast >"$out/tests.log" 2>&
 for t in discover_finds_workspace_and_standalone index_writes_manifest_and_exclude \
   shared_file_edit_makes_every_indexing_root_stale new_and_deleted_files_make_root_stale \
   stale_query_starts_one_rebuild dead_pid_lock_taken_over \
+  racing_takeover_of_dead_lock_starts_one_rebuild \
   failed_rebuild_keeps_old_index_and_backs_off missing_root_reported; do
   if grep -Eq "^ *PASS .* ecc-graph::index $t\$" "$out/tests.log"; then
     report "$t" ok "nextest PASS"
