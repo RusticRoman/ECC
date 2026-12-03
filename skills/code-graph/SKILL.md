@@ -34,7 +34,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph callees <symbol>` | calls made inside the symbol's body |
 | `ecc-graph impact <symbol> [--depth N]` | transitive callers grouped by crate, default depth 3 |
 
-- A symbol is a bare name (`totals`), a qualified path (`shop_core::cart::totals`)
+- A symbol is a bare name (`reserve`), a qualified path (`inventory::stock::reserve`)
   or a `path:line` inside it (the innermost definition there wins).
 - Each hit is `path:line  enclosing_symbol`, sorted by path. The line is the call or reference
   site; `enclosing_symbol` is the function holding it. `[test]` marks test code.
@@ -79,49 +79,37 @@ Queries never wait for a rebuild. `ecc-graph index` rebuilds in the foreground i
 
 ## Examples
 
-Who breaks if `shop_core::cart::totals` changes its signature:
-
 ```text
-$ ecc-graph callers totals
-ambiguous: 2 matches
-crates/shop-core/src/cart.rs:41  shop_core::cart::totals
-crates/shop-tax/src/lib.rs:88  shop_tax::totals
-$ ecc-graph callers shop_core::cart::totals
-crates/shop-api/src/checkout.rs:57  shop_api::checkout::confirm
-crates/shop-core/src/cart/tests.rs:3  shop_core::cart::tests  [test]
-crates/shop-core/src/cart/tests.rs:30  shop_core::cart::tests::totals_round_down  [test]
+$ ecc-graph defs reserve
+crates/inventory/src/stock.rs:12  inventory::stock::reserve
 ```
 
-The `cart/tests.rs:3` hit is a `use` line, not a call; it still breaks if the function is
-renamed or moved.
-
-Adding an argument to a trait method:
-
 ```text
-$ ecc-graph defs shop_core::Pricing::price
-crates/shop-core/src/lib.rs:19  shop_core::Pricing::price
-$ ecc-graph callers shop_core::Pricing::price
-crates/shop-core/src/cart.rs:66  shop_core::cart::line_total
-impl:
-crates/shop-api/src/promo.rs:24  shop_api::promo::Promo::price
-crates/shop-core/src/list.rs:31  shop_core::list::ListPrice::price
-$ ecc-graph callers shop_api::promo::Promo::price
-via trait Pricing::price - may dispatch to other impls:
-crates/shop-core/src/cart.rs:66  shop_core::cart::line_total
+$ ecc-graph refs inventory::stock::reserve
+crates/inventory/src/lib.rs:4  inventory
+crates/orders/src/place.rs:38  orders::place::submit
 ```
 
-What a return-type change reaches, three levels up:
-
 ```text
-$ ecc-graph impact shop_tax::rate
-shop-api:
-crates/shop-api/src/routes.rs:140  shop_api::routes::quote
-shop-core:
-crates/shop-core/src/cart.rs:70  shop_core::cart::line_total  (via trait Pricing::price - may dispatch to other impls)
-shop-tax:
-crates/shop-tax/src/lib.rs:52  shop_tax::totals
-crates/shop-tax/src/lib.rs:97  shop_tax::tests::rate_for_zero  [test]
+$ ecc-graph callers inventory::stock::reserve
+crates/orders/src/place.rs:38  orders::place::submit
+crates/inventory/src/stock.rs:90  inventory::stock::tests::reserve_twice  [test]
 ```
 
-A rename needs the definition and every reference: `ecc-graph defs <path>` and
-`ecc-graph refs <path>`, then grep the name in strings, docs and config.
+`callees` lists the call sites inside the body; the symbol after each line is the function
+called:
+
+```text
+$ ecc-graph callees orders::place::submit
+crates/orders/src/place.rs:35  orders::place::validate
+crates/orders/src/place.rs:38  inventory::stock::reserve
+```
+
+```text
+$ ecc-graph impact inventory::stock::reserve --depth 2
+inventory:
+crates/inventory/src/stock.rs:90  inventory::stock::tests::reserve_twice  [test]
+orders:
+crates/orders/src/api.rs:21  orders::api::post_order
+crates/orders/src/place.rs:38  orders::place::submit
+```

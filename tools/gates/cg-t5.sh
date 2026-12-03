@@ -33,8 +33,10 @@ rows = list(csv.DictReader(path.open()))
 
 def recall(rs, tag, label):
     tool = {r["question"]: r for r in rs if r["arm"] == "tool"}
-    ok = all(q in tool and tool[q]["required_found"] == tool[q]["required_total"] for q in qs)
-    found = ", ".join(f"{q} {tool[q]['required_found']}/{tool[q]['required_total']}" for q in qs if q in tool)
+    passed = {q for q, r in tool.items() if r["required_found"] == r["required_total"] and r["exclude_hits"] == "0"}
+    ok = passed >= set(qs)
+    found = ", ".join(f"{q} {'ok' if q in passed else 'bad'} {r['required_found']}/{r['required_total']} exclude {r['exclude_hits']}"
+                      for q, r in sorted(tool.items()))
     print(f"{tag} {'ok' if ok else 'bad'} {label} {found or 'no tool rows'}")
 
 
@@ -70,15 +72,16 @@ fi
 
 rebuild=$(grep -E '^\| total \(wall\)' crates/ecc-graph/NOTES.md | awk -F'|' '{gsub(/ /,"",$3); print $3}')
 if [ -x "$bin" ] && [ -d "$wb/.ecc-graph" ]; then
+  log="$(pwd)/$out/wb.log"
   start=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-  (cd "$wb" && "$bin" callers wb_rules::Prices::cost >"$PWD/$out/wb.log" 2>&1)
+  (cd "$wb" && "$bin" callers wb_rules::Prices::cost >"$log" 2>&1)
   code=$?
   end=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
   secs=$(echo "$end - $start" | bc)
   if [ "$code" -eq 0 ] && [ "$(echo "$secs < 1" | bc)" -eq 1 ] && [ -n "$rebuild" ]; then
     report "criterion 3" ok "query ${secs} s on workboard, full rebuild ${rebuild} (NOTES.md)"
   else
-    report "criterion 3" bad "query exit $code in ${secs} s, rebuild time '${rebuild}' (see $out/wb.log)"
+    report "criterion 3" bad "query exit $code in ${secs} s, rebuild time '${rebuild}' (see $log)"
   fi
 else
   report "criterion 3" bad "$bin or $wb/.ecc-graph missing"

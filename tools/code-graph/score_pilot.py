@@ -25,6 +25,7 @@ COLUMNS = [
     "required_total",
     "exclude_hits",
     "extra_hits",
+    "flags",
 ]
 QUESTIONS = ["Q1", "Q2", "Q3", "Q4", "Q5"]
 ARMS = ["graph", "grep"]
@@ -41,6 +42,9 @@ TOKEN_FIELDS = (
     "cache_read_input_tokens",
 )
 ROW_KEY = ("question", "path", "line", "class")
+KEY_TEXT = re.compile(r'pilot-key|"class"\s*:\s*"required"')
+PATH_TOOLS = {"Read": ("file_path",), "Grep": ("path",), "Glob": ("path", "pattern")}
+BASH_PATH = re.compile(r"(?<![\w.])(?:~|\.\.)?/[^\s'\"|;&<>()$`]*")
 
 
 def warn(msg):
@@ -143,6 +147,50 @@ def tool_uses(events):
     return list(seen.values())
 
 
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(text_of(c) for c in content)
+    if isinstance(content, dict):
+        return text_of(content.get("text") or content.get("content") or "")
+    return ""
+
+
+def outside(path, cwd):
+    if not path or path == "/dev/null":
+        return False
+    full = Path(cwd, Path(path).expanduser()).resolve()
+    return not full.is_relative_to(Path(cwd).resolve())
+
+
+def leak_flags(events, uses, cwd):
+    """Key text in tool inputs or results, and file tools or Bash reaching outside the run cwd."""
+    flags = []
+    for u in uses:
+        name, inp = u.get("name"), u.get("input") or {}
+        if KEY_TEXT.search(text_of(list(inp.values()))):
+            flags.append(("key-in-input", f"{name} {json.dumps(inp)[:120]}"))
+        if name == "Bash":
+            paths = BASH_PATH.findall(inp.get("command", ""))
+        else:
+            paths = [inp.get(k) for k in PATH_TOOLS.get(name, ()) if inp.get(k)]
+        for path in paths:
+            if outside(path, cwd):
+                flags.append((f"outside-cwd:{name}", path))
+    for e in events:
+        if e.get("type") != "user":
+            continue
+        for c in e.get("message", {}).get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "tool_result":
+                m = KEY_TEXT.search(text_of(c.get("content")))
+                if m:
+                    flags.append(
+                        ("key-in-result", f"{c.get('tool_use_id')} {m.group()}")
+                    )
+    return flags
+
+
 def agent_run(arm, run_dir, models):
     """Read stream.jsonl and answer.txt of one agent run."""
     events = read_events(run_dir / "stream.jsonl")
@@ -155,8 +203,10 @@ def agent_run(arm, run_dir, models):
         warn(
             f"{run_dir}: result {result.get('subtype')} is_error={result.get('is_error')}"
         )
+    cwd = PILOT
     for e in events:
         if e.get("type") == "system" and e.get("subtype") == "init":
+            cwd = e.get("cwd") or cwd
             models.add(e.get("model"))
             ecc = [
                 p.get("path") for p in e.get("plugins", []) if p.get("name") == "ecc"
@@ -169,25 +219,24 @@ def agent_run(arm, run_dir, models):
         text = json.dumps(u.get("input", {}))
         if arm == "grep" and "ecc-graph" in text:
             warn(f"{run_dir}: grep arm called ecc-graph")
-        if "pilot-key" in text:
-            warn(f"{run_dir}: run touched the answer key")
+    flags = leak_flags(events, uses, cwd)
     usage = result.get("usage") or {}
     tokens = sum(usage.get(k) or 0 for k in TOKEN_FIELDS)
     wall = round(result["duration_ms"] / 1000, 1) if "duration_ms" in result else ""
     answer = run_dir / "answer.txt"
     text = answer.read_text() if answer.is_file() else result.get("result", "")
     sites = {(norm(p), int(n)) for p, n in SITE.findall(text)}
-    return len(uses), tokens, wall, sites
+    return len(uses), tokens, wall, sites, flags
 
 
 def collect(runs):
-    """Read every tool file and agent run once: (arm, question, run, tool_calls, tokens, wall_s, sites)."""
+    """Read every tool file and agent run once: (arm, question, run, tool_calls, tokens, wall_s, sites, flags)."""
     out = []
     for q in QUESTIONS:
         f = runs / "tool" / f"{q}.json"
         if f.is_file():
             calls, sites = tool_run(f)
-            out.append(("tool", q, 1, calls, "", "", sites))
+            out.append(("tool", q, 1, calls, "", "", sites, []))
         else:
             warn(f"missing {f}")
     models = set()
@@ -198,8 +247,7 @@ def collect(runs):
             m = RUN_DIR.match(d.name)
             if not m or not (d / "stream.jsonl").is_file():
                 continue
-            calls, tokens, wall, sites = agent_run(arm, d, models)
-            out.append((arm, m.group(1), int(m.group(2)), calls, tokens, wall, sites))
+            out.append((arm, m.group(1), int(m.group(2)), *agent_run(arm, d, models)))
     if len(models) > 1:
         warn(f"runs used more than one model: {sorted(models, key=str)}")
     order = {"tool": 0, "graph": 1, "grep": 2}
@@ -211,12 +259,17 @@ def write(path, key, runs, label):
     with path.open("w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(COLUMNS)
-        for arm, q, n, calls, tokens, wall, sites in runs:
+        for arm, q, n, calls, tokens, wall, sites, flags in runs:
             found, total, exc, extra, missed = score(key, q, sites)
-            w.writerow([arm, q, n, calls, tokens, wall, found, total, exc, extra])
+            kinds = ";".join(sorted({f for f, _ in flags}))
+            w.writerow(
+                [arm, q, n, calls, tokens, wall, found, total, exc, extra, kinds]
+            )
             rows.append((arm, q, calls, found, total))
             for p, line in missed:
                 print(f"{label} missed {arm} {q} r{n}: {p}:{line}")
+            for kind, detail in flags:
+                print(f"{label} flag {arm} {q} r{n}: {kind} {detail}")
     print(f"{label}: wrote {path}")
     for arm in ["tool", *ARMS]:
         for q in QUESTIONS:

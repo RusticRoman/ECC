@@ -22,8 +22,15 @@ and are scored both ways.
   `git -C ~/source/products/workboard-pilot ls-files | grep -c pilot-key` prints 0.
 - Prompts never mention the key, ECC or earlier runs.
 - Each run denies reads of the ECC checkouts and the run archive (see the command below).
-- The scorer warns when any tool input in a run names `pilot-key`; such a run is void and is
-  rerun.
+- The scorer flags a run whose tool inputs or tool results hold `pilot-key` or key text
+  (`"class": "required"`), and any Read, Grep, Glob or Bash call that names a path outside the
+  run's cwd. A run flagged `key-in-input` or `key-in-result` is void and is rerun; an
+  `outside-cwd` flag is checked by hand.
+- Auto-memory is off in both arms (`"autoMemoryEnabled":false` in `--settings` and
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), so no run reads or writes
+  `~/.claude/projects/-Users-romankagan-source-products-workboard-pilot/memory/`. The setting is
+  described in the CLI's settings schema (2.1.336): "When false, Claude will not read from or
+  write to the auto-memory directory."
 
 ## Arms
 
@@ -70,8 +77,9 @@ else
   plugin=~/.local/share/ecc-plugin-grep
   path=$(printf %s "$PATH" | tr : '\n' | grep -v '/.local/share/ecc-plugin/bin' | paste -sd: -)
 fi
-PATH="$path" claude -p "$prompt" --output-format stream-json --verbose \
-  --settings '{"enabledPlugins":{"ecc@ecc":false}}' --plugin-dir "$plugin" \
+PATH="$path" CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "$prompt" --output-format stream-json \
+  --verbose --settings '{"enabledPlugins":{"ecc@ecc":false},"autoMemoryEnabled":false}' \
+  --plugin-dir "$plugin" \
   --permission-mode bypassPermissions --no-session-persistence \
   --disallowedTools Edit Write NotebookEdit Agent \
   "Read(//Users/romankagan/source/products/ECC/**)" \
@@ -118,10 +126,9 @@ in 16 wb-views files; `source()` is also used in wbd `main.rs`, `agg_parity.rs` 
 tests).
 
 Which functions are reachable only from the old branches and become dead code? Report the
-definition line (the line holding `fn`, `enum` or `static` and the name) of every item the
-change deletes or leaves dead: the deleted items themselves, and each function or method whose
-every caller lies on the old path or in other dead code. Callers in unit tests do not keep a
-function alive.
+line where each item's name is defined, for every item the change deletes or leaves dead: the
+deleted items themselves, and each function whose every caller lies on the old path or in
+other dead code. Callers in unit tests do not keep a function alive.
 ```
 
 ### Q3
@@ -149,8 +156,8 @@ Planned change: change what `wb_rules::rules::session_items` returns.
 
 Which wbd endpoints and tests are affected, to depth 3? Report the line of every call on a
 call path of length up to 3 that ends at this function: each call to it (depth 1), each call
-to a depth 1 caller (depth 2), and each call to a depth 2 caller (depth 3). Include tests and
-endpoint dispatch lines.
+to a depth 1 caller (depth 2), and each call to a depth 2 caller (depth 3). Include calls in
+tests.
 ```
 
 ## Which line an answer gives
@@ -162,14 +169,34 @@ on exact `path:line`, path relative to the workboard git root; a leading `./` an
 | Q | Required rows point at | Tool queries for `tool/<Q>.json` |
 |---|---|---|
 | Q1 | trait declaration `fn cost` line, each impl's `fn cost` line, each call through the trait | `defs` and `callers --depth 1` of `wb_rules::Prices::cost` |
-| Q2 | definition line of each deleted or dead item | `callees` of each old-path branch function, `callers` of each callee, then `defs` of each item judged dead |
+| Q2 | definition line of each deleted or dead item | `tools/code-graph/q2_recall.py` (below) |
 | Q3 | line of each call | `callers --depth 1` of `wb_views::findings::session_items` |
 | Q4 | definition line and each call line | `defs` and `refs` of `wb_rules::rules::combined` |
 | Q5 | line of each call at depth 1 to 3 | `impact --depth 3` of `wb_rules::rules::session_items` |
 
 `callers` and `refs` print reference sites, never the definition, so Q1 and Q4 add `defs` to
-the brief's `callers --depth 1`. For Q2 only the `defs` hits can match Required rows; the call
-sites from `callees` and `callers` count as extra hits.
+the brief's `callers --depth 1`.
+
+Q2 has no judgment step. `q2_recall.py` reads only `ecc-graph --json` output and the workboard
+source, never the key:
+
+- Seeds: `wb_views::agg::on`, `wb_views::Source` and `wb_views::source`, plus items named under
+  a seed (`Source::parse`).
+- Old-path lines: at each non-test call to `agg::on()`, `on()` is set to true. A governing `if`
+  or `match` condition that becomes constant gives the branch that can no longer run: the
+  `else` of `if on()` or `if x || on()`, the body of `if !on()` or `if !on() && x`, the `false`
+  arm of `match on()`, and the rest of the enclosing block after `if on() { ... return ...; }`.
+  A line counts only when all its code is in such a branch.
+- Candidates: callees on old-path lines, callees of dead items, and non-test callers of seeds.
+- A candidate is dead when it has a non-test caller and every non-test caller (`is_test` false
+  in `callers --json`) is on an old-path line or inside a dead item. Repeat to a fixed point.
+- `tool/Q2.json` holds `defs --json` of each dead item, one per line. Its `tool_calls` counts
+  those `defs` queries; stdout ends with the total query count.
+
+```sh
+uv run tools/code-graph/q2_recall.py --out ~/work-archive/ECC/code-graph-pilot/tool/Q2.json \
+  >target/cg-t5/q2.txt
+```
 
 `tool/<Q>.json` holds the `--json` output of that question's queries: one object, a JSON array
 of objects, or one object per line. Hits from all of them are pooled; `tool_calls` is the
@@ -201,9 +228,11 @@ one row per tool question and agent run:
 - `tokens`: input, output, cache creation and cache read tokens from the last `result` event's
   `usage`. `wall_s`: that event's `duration_ms` in seconds. Both empty for tool rows.
 - `required_found` of `required_total`: distinct Required rows matched.
-- `exclude_hits`: reported sites that match an Exclude row (for Q3 and Q5, the other
-  `session_items`).
+- `exclude_hits`: reported sites that match an Exclude row (for Q3 and Q5 these include the
+  other `session_items`).
 - `extra_hits`: reported sites that match no Required or Exclude row, Allowed rows included.
+- `flags`: `key-in-input`, `key-in-result`, `outside-cwd:<tool>`, joined with `;`; empty for
+  tool rows. Stdout prints each flag with its detail.
 
 Stdout lists every missed Required site per run and a per-question summary; warnings go to
 stderr. `answer.txt` is read for `path:line` tokens; if it is missing, the `result` text is
@@ -215,8 +244,9 @@ read instead.
 criterion (plus `criterion 1 (errata)` when `pilot-results-errata.csv` exists). Set
 `CG_PILOT_RUNS` if the runs are not under `~/work-archive/ECC/code-graph-pilot`.
 
-- 1: every tool row has `required_found` equal to `required_total`, and all five tool files
-  exist.
+- 1: for every question, the tool row has `required_found` equal to `required_total` and
+  `exclude_hits` 0, and all five tool files exist. The line prints found/total and exclude hits
+  for each question.
 - 2: per arm, the median of the five per-question medians of `tool_calls`; the graph arm's is at
   least 40% below the grep arm's. Per-question medians, tokens and wall time are printed too.
 - 3: the installed binary answers `callers wb_rules::Prices::cost` in workboard-pilot in under
