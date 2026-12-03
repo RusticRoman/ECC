@@ -13,7 +13,10 @@
   is the last bracket, reduced to its last `::` segment without generics. Candidate traits are
   `Trait#` symbols seen in the graph; the loader keeps those referenced in the impl's file, else
   those in the impl's crate, else all of them, and links the impl to `<trait symbol>method().`
-  for every kept candidate. `trait_of` returns the first, `impls_of` lists the impl under each.
+  for every kept candidate. `traits_of` returns all of them, `impls_of` lists the impl under each.
+  The all-crates fallback can link an impl to an unrelated trait of the same name in another
+  crate when the trait is neither referenced in the impl's file nor in its crate; fixing that
+  needs the trait's path from the impl header, which the descriptor does not carry.
 - Descriptor shapes seen: `impl#[A][Prices]cost().`, `` impl#[`Wrap<T>`][Show]show(). `` for a
   generic self type and a module-qualified trait (`show::Show`), `impl#[A][Display]fmt().` for
   `std::fmt::Display`, linked to `core ... fmt/Display#fmt().`. The trait name in the bracket is
@@ -26,6 +29,18 @@
   `solo/src/lib.rs`, not the path dependency `ws/alpha`. So `..` paths and a file indexed by two
   roots do not occur with this version; the loader still collapses `..` and keeps each file
   from its owner root, covered by the synthetic-index test `shared_file_normalized_and_taken_from_owner`.
+
+## One symbol in several files
+
+rust-analyzer names every target of a package (lib, `src/main.rs`, `src/bin/*.rs`, `build.rs`,
+`tests/*.rs`) with the package crate name, so `main().` or the crate root `crate/` is defined
+in several documents under one SCIP symbol. The loader keys defs by (symbol, path): a symbol
+defined in more than one file gets the key `{symbol} @ {path}` per file, others keep the bare
+symbol. A ref resolves to the def in its own file when there is one, else to the first
+library file, then the first of `build.rs`, `src/main.rs`, `src/bin/`, `examples/` and
+`benches/`, then the first test file. `raw_symbol` strips the suffix before descriptor
+parsing. Two targets of one package now give two defs with the same display (`wb::main`), so a
+name or `::` query lists both and `path:line` picks one.
 
 ## Display paths
 
@@ -41,10 +56,12 @@ carry their own `[workspace]` table so cargo does not walk up into the ECC works
 ## Index, manifest and freshness (Task 2)
 
 - Roots: every git-listed `Cargo.toml` (tracked, or untracked and not ignored, no `target/`
-  path part) with a `[workspace]` table, plus `[package]` manifests no workspace lists as a
-  member. Members come from `cargo metadata --no-deps`; when it fails (a broken manifest mid
+  path part under a dir that holds a `Cargo.toml`) with a `[workspace]` table, plus `[package]`
+  manifests no workspace lists as a member. Manifests under `tests/fixtures/` are skipped, and
+  their files are left out of every root's hashes. Members come from `cargo metadata --no-deps`; when it fails (a broken manifest mid
   refactor) members fall back to the package dirs under the workspace, so discovery never fails
-  on a broken tree. Name is the dir with `/` as `-`, `root` for the git root itself.
+  on a broken tree. Name is the dir with `/` as `-`, `root` for the git root itself; when two dirs give the
+  same name (`a/b` and `a-b`) each gets `-` plus the first 8 hex digits of the SHA-256 of its dir.
 - Manifest rule for path-dependency packages (Ruling 8): rust-analyzer 1.96 indexes only files
   under the directory it runs on, so `solo`'s index never holds `ws/alpha` files. A root's
   manifest entry hashes its own indexed files, every `.rs` file under its dir (nested roots
@@ -62,7 +79,7 @@ carry their own `[workspace]` table so cargo does not walk up into the ECC works
   the kernel drops it when the holder dies, so a dead holder needs no pid check and two racers
   cannot both win. The file is never removed. The pid inside is only informational, and its
   mtime gives the `running for {s} s` figure. `ensure_rebuild` takes the flock, spawns
-  `index --background` with the locked fd left open across exec and named in
+  `index` with the locked fd left open across exec and named in
   `ECC_GRAPH_LOCK_FD`; the child checks that fd is the lock file (dev and inode), relocks it,
   sets close-on-exec again so rust-analyzer does not inherit it, and writes its pid. The parent
   closes its copy, so the child alone holds the lock. `ECC_GRAPH_BIN` overrides
@@ -75,7 +92,9 @@ carry their own `[workspace]` table so cargo does not walk up into the ECC works
 - A missing indexer (spawn `NotFound`, or the rustup proxy saying the component is not
   installed) stops the run, keeps roots already built and records `last_failure`, so queries
   back off instead of spawning a rebuild each time.
-- `tests/index.rs` sets process env (`ECC_GRAPH_INDEXER`, `FAKE_*`), so it relies on nextest running each test in its own process.
+- `index` and `ensure_rebuild` take a `Runner` (indexer, binary, extra env). The CLI builds it
+  from `ECC_GRAPH_INDEXER` and `ECC_GRAPH_BIN`; tests build their own, so no test sets process env.
+- A lock or spawn error is a `Rebuild::Failed` with a `cannot start rebuild` status line.
 
 ## Workboard index run (2026-12-03, pilot at 14e3d61d)
 
@@ -106,6 +125,14 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
   `callers` groups by it; `impact` groups by crate and prints it in parentheses after the line.
 - Hit lines are `path:line  enclosing`, with `  [test]` appended for test code; `-` when the ref
   has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
+- `--json` errors (no match, ambiguous, no index, not a git repo) print the same object with an
+  `error` string; `hits` holds the candidates of an ambiguous name. `enclosing` and `crate_name`
+  are `null` when the ref has no enclosing def. `deps --json` puts cycles in their own `cycles`
+  array.
+- `path:line` takes a path relative to the git root, to the cwd, `./`-prefixed or absolute. A
+  line inside no fn, method or type body (only a module) is no match.
+- `deps` reports a needed enum variant or struct field as its enum or struct.
+- `--depth` must be at least 1, and `unused --crate` with no such crate exits 2.
 - `callers` and `impact` drop refs with no enclosing def or whose enclosing def is a module
   (`use` lines, other top-level refs): they are not call sites and would pull in every ref to the
   crate when walking up. `refs` keeps them.
@@ -121,3 +148,16 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
 ## Import references in callers and impact
 
 rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index and on the workboard `rust-server.scip`: no occurrence has role 2). So the loader marks a reference as an import when its source line, trimmed, is part of a `use` statement: from a line starting `use ` or `pub use `, `pub(crate) use `, `pub(super) use `, `pub(in ...) use ` through the line holding its `;`. Each file is scanned once at load. `callers` and `impact` drop only those; other module-level references stay, with the module or `-` as enclosing. `refs` is unchanged.
+
+## Later work (speed)
+
+- Every query runs `cargo metadata --no-deps` per workspace and `git ls-files` for discovery and
+  freshness. Caching both in the manifest keyed by the `Cargo.toml` hashes would cut most of the
+  fixed cost.
+- Index load allocates a `String` per occurrence symbol and parses descriptors several times
+  (`Parsed::of` in `add_def`, again in `link_traits` for every def and ref target). Interning
+  symbols and parsing once per symbol would shrink load time and memory.
+- `link_traits` scans all defs and ref targets for type names on every load; it could be stored
+  with the index.
+- The freshness check hashes every indexed file on every query. Comparing size and mtime first
+  and hashing only files that differ would skip most of the work.
