@@ -1,0 +1,1584 @@
+[
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-rules/src/lib.rs",
+    "line": 23,
+    "class": "required",
+    "reason": "Prices::cost trait method declaration gains the plan argument"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 643,
+    "class": "required",
+    "reason": "p.cost(a) in wb_rules::find on p: &impl Prices, the only trait-bound call of cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 85,
+    "class": "required",
+    "reason": "impl Prices for Priced: cost signature must change"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/wb/src/rules.rs",
+    "line": 268,
+    "class": "required",
+    "reason": "impl Prices for Late: cost signature must change"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/wb/src/rules.rs",
+    "line": 280,
+    "class": "required",
+    "reason": "impl Prices for Charged: cost signature must change"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 605,
+    "class": "allowed",
+    "reason": "wb_rules::find, the generic fn holding the trait call; path root"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 80,
+    "class": "allowed",
+    "reason": "impl header of Priced, enclosing the changed method"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 128,
+    "class": "allowed",
+    "reason": "wb_views::findings::find calls wb_rules::find with &Priced, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 697,
+    "class": "allowed",
+    "reason": "found_from calls findings::find with api rows, may reach Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 856,
+    "class": "allowed",
+    "reason": "judge calls findings::find with api rows, may reach Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 276,
+    "class": "allowed",
+    "reason": "test: calls findings::find with live calls, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 463,
+    "class": "allowed",
+    "reason": "test: calls findings::find with non-empty apis, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 468,
+    "class": "allowed",
+    "reason": "test: calls findings::find with non-empty apis, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 471,
+    "class": "allowed",
+    "reason": "test: calls findings::find with non-empty apis, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 480,
+    "class": "allowed",
+    "reason": "test: calls findings::find with non-empty apis, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 485,
+    "class": "allowed",
+    "reason": "test: calls findings::find with non-empty apis, reaches Priced::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/wb/src/rules.rs",
+    "line": 260,
+    "class": "allowed",
+    "reason": "impl header of Late; Late is never passed to find, so its cost is never reached"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/wb/src/rules.rs",
+    "line": 275,
+    "class": "allowed",
+    "reason": "impl header of Charged, enclosing the changed method"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/wb/src/rules.rs",
+    "line": 363,
+    "class": "allowed",
+    "reason": "judged calls loops, reaches Charged::cost"
+  },
+  {
+    "question": "Q1",
+    "path": "rust/wb/src/rules.rs",
+    "line": 378,
+    "class": "allowed",
+    "reason": "loops calls find with &Charged(k), reaches Charged::cost"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/agg.rs",
+    "line": 7,
+    "class": "required",
+    "reason": "deleted directly: agg::on"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 420,
+    "class": "required",
+    "reason": "Q::stored, only caller found_from old path (findings.rs:677)"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 451,
+    "class": "required",
+    "reason": "Q::every, only callers found_from old path (findings.rs:687, 688)"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 526,
+    "class": "required",
+    "reason": "only callers found_from old path (findings.rs:692, 694)"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/lib.rs",
+    "line": 70,
+    "class": "required",
+    "reason": "deleted directly: Source enum"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/lib.rs",
+    "line": 76,
+    "class": "required",
+    "reason": "deleted directly: Source::parse"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/lib.rs",
+    "line": 85,
+    "class": "required",
+    "reason": "deleted directly: static SOURCE"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/lib.rs",
+    "line": 92,
+    "class": "required",
+    "reason": "deleted directly: source()"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 54,
+    "class": "required",
+    "reason": "callers activity.rs:139 old arm and first_day (dead); zone.day_start at filters.rs is Zone::day_start"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 213,
+    "class": "required",
+    "reason": "only caller whole_from old path (overview.rs:384); other callers are overview.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 288,
+    "class": "required",
+    "reason": "only non-test caller open_spans, dead; other callers are overview.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 441,
+    "class": "required",
+    "reason": "Window::open_spans, only callers part (overview.rs:415) and raw_all (overview.rs:497) old paths"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 116,
+    "class": "required",
+    "reason": "callers context, spend and session_row, all dead; rest are session.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 125,
+    "class": "required",
+    "reason": "callers agent_costs, session_row and session::view old tail, all dead"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 129,
+    "class": "required",
+    "reason": "callers turns, session_row and session::view old tail, all dead; rest are unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 139,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:668); other callers are session.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 180,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:670); other callers are session.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 202,
+    "class": "required",
+    "reason": "only callers session::view old tail (session.rs:684, 686); other callers are session.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 221,
+    "class": "required",
+    "reason": "callers turns and agent_costs, both dead"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 225,
+    "class": "required",
+    "reason": "callers turns and agent_costs, both dead; rest are unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 232,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:684); other caller is a session.rs unit test"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 269,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:686); other callers are session.rs unit tests"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 287,
+    "class": "required",
+    "reason": "median, only non-test caller is tools (session.rs:301), dead; median at 444-445 is a local in agg_tools"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 292,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:688); tools at 453-463 is a parameter of agg_permissions"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 308,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:689); other caller is a session.rs unit test"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 323,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:694); permissions at 616 is a local in agg_view"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 359,
+    "class": "required",
+    "reason": "only caller session_row, dead"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 373,
+    "class": "required",
+    "reason": "only caller session::view old tail (session.rs:669); other caller is a session.rs unit test"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/team.rs",
+    "line": 33,
+    "class": "required",
+    "reason": "only caller team_lines old branch (team.rs:80)"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/team.rs",
+    "line": 277,
+    "class": "required",
+    "reason": "only caller month_spend old else arm (team.rs:253)"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/tray.rs",
+    "line": 57,
+    "class": "required",
+    "reason": "only caller summary old else arm (tray.rs:196)"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-core/tests/agg_views.rs",
+    "line": 235,
+    "class": "allowed",
+    "reason": "test: asserts wb_views::source() is Source::Agg"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-core/tests/agg_views.rs",
+    "line": 362,
+    "class": "allowed",
+    "reason": "test: asserts wb_views::source() is Source::Agg"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/activity.rs",
+    "line": 137,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/activity.rs",
+    "line": 157,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/activity.rs",
+    "line": 337,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/agg.rs",
+    "line": 5,
+    "class": "allowed",
+    "reason": "imports Source and source for agg::on"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/agg.rs",
+    "line": 99,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/efficiency.rs",
+    "line": 243,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/efficiency.rs",
+    "line": 529,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/explore.rs",
+    "line": 111,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/explore.rs",
+    "line": 129,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/explore.rs",
+    "line": 141,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/explore.rs",
+    "line": 169,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/explore.rs",
+    "line": 440,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/explore.rs",
+    "line": 597,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/feed_usage.rs",
+    "line": 123,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/feed_usage.rs",
+    "line": 236,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 608,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 674,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/needs.rs",
+    "line": 379,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/needs.rs",
+    "line": 396,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/needs.rs",
+    "line": 408,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 234,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 344,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 357,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 375,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 380,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 412,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 479,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 494,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 616,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 622,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 648,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 653,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 1099,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/reads.rs",
+    "line": 66,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/reads.rs",
+    "line": 156,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/reads.rs",
+    "line": 168,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/reads.rs",
+    "line": 213,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/reads.rs",
+    "line": 246,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/session.rs",
+    "line": 623,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/sessions.rs",
+    "line": 68,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/sessions.rs",
+    "line": 241,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/sessions.rs",
+    "line": 315,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/small.rs",
+    "line": 212,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/team.rs",
+    "line": 79,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/team.rs",
+    "line": 248,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 309,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 361,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 385,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 405,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 449,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 471,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/tray.rs",
+    "line": 193,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage.rs",
+    "line": 76,
+    "class": "allowed",
+    "reason": "dataflow only: off is called only in the reconcile builder whose value is used only when agg::on() is false"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage.rs",
+    "line": 292,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage.rs",
+    "line": 296,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage.rs",
+    "line": 750,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage.rs",
+    "line": 768,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage/work.rs",
+    "line": 59,
+    "class": "allowed",
+    "reason": "dataflow only: secs is called only from computed"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage/work.rs",
+    "line": 135,
+    "class": "allowed",
+    "reason": "agg::on() call site; the branch condition goes away"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/usage/work.rs",
+    "line": 218,
+    "class": "allowed",
+    "reason": "dataflow only: computed handles Fetched::Raw, which only the old arm of fetch builds"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 11,
+    "class": "allowed",
+    "reason": "imports wb_views::Source"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 58,
+    "class": "allowed",
+    "reason": "Parity.render field typed Source"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 87,
+    "class": "allowed",
+    "reason": "calls Source::parse"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 177,
+    "class": "allowed",
+    "reason": "calls wb_views::source() and compares Source::Agg"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 374,
+    "class": "allowed",
+    "reason": "child takes side: Source"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 375,
+    "class": "allowed",
+    "reason": "calls wb_views::source()"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wbd/src/main.rs",
+    "line": 177,
+    "class": "allowed",
+    "reason": "calls wb_views::source() at startup"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 703,
+    "class": "exclude",
+    "reason": "finish stays live through findings/agg.rs"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/needs.rs",
+    "line": 204,
+    "class": "exclude",
+    "reason": "by_session stays live through the agg branch of errors"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 356,
+    "class": "exclude",
+    "reason": "Window::earliest stays live through overview view"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 610,
+    "class": "exclude",
+    "reason": "Window::turns, a different live fn with the same name"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/reads.rs",
+    "line": 28,
+    "class": "exclude",
+    "reason": "before_raw stays live through spend.rs outside"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/spend.rs",
+    "line": 203,
+    "class": "exclude",
+    "reason": "spend::spend, a different live fn with the same name"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/server/wb-views/src/zone.rs",
+    "line": 100,
+    "class": "exclude",
+    "reason": "Zone::day_start, a different live fn with the same name"
+  },
+  {
+    "question": "Q2",
+    "path": "rust/wb/src/transcripts.rs",
+    "line": 517,
+    "class": "exclude",
+    "reason": "rust/wb session_row, a different live fn with the same name"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 698,
+    "class": "required",
+    "reason": "direct call of findings::session_items in found_from"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 852,
+    "class": "required",
+    "reason": "direct call of findings::session_items in judge"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 238,
+    "class": "required",
+    "reason": "test: direct call in f1_the_ten_aggregate_rules_read_from_agg_equal_the_live_rules"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 269,
+    "class": "required",
+    "reason": "test: direct call in f1_sender_rows_read_as_the_cache_ttl_and_loop_findings"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 134,
+    "class": "required",
+    "reason": "test: direct call in cache_misses_fire_over_five_per_cause_from_the_first_source_only"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 137,
+    "class": "required",
+    "reason": "test: direct call in cache_misses_fire_over_five_per_cause_from_the_first_source_only"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 150,
+    "class": "required",
+    "reason": "test: direct call in cold_switch_counts_switches_worth_more_than_five_cents"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 153,
+    "class": "required",
+    "reason": "test: direct call in cold_switch_counts_switches_worth_more_than_five_cents"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 167,
+    "class": "required",
+    "reason": "test: direct call in retries_fire_over_five_percent_of_calls"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 169,
+    "class": "required",
+    "reason": "test: direct call in retries_fire_over_five_percent_of_calls"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 184,
+    "class": "required",
+    "reason": "test: direct call in permission_wait_fires_over_five_minutes_and_targets_the_first_longest_tool_by_name"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 186,
+    "class": "required",
+    "reason": "test: direct call in permission_wait_fires_over_five_minutes_and_targets_the_first_longest_tool_by_name"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 206,
+    "class": "required",
+    "reason": "test: direct call in tool_failures_need_ten_known_calls_and_over_ten_percent_failed_across_sessions"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 230,
+    "class": "required",
+    "reason": "test: direct call in idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 233,
+    "class": "required",
+    "reason": "test: direct call in idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 238,
+    "class": "required",
+    "reason": "test: direct call in idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 243,
+    "class": "required",
+    "reason": "test: direct call in idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 259,
+    "class": "required",
+    "reason": "test: direct call in an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 268,
+    "class": "required",
+    "reason": "test: direct call in an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 271,
+    "class": "required",
+    "reason": "test: direct call in an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 274,
+    "class": "required",
+    "reason": "test: direct call in an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 287,
+    "class": "required",
+    "reason": "test: direct call in an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 515,
+    "class": "required",
+    "reason": "direct call of findings::session_items in recommendations"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 113,
+    "class": "allowed",
+    "reason": "definition of the changed fn"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 3,
+    "class": "allowed",
+    "reason": "use import of findings::session_items"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 19,
+    "class": "allowed",
+    "reason": "use import of findings::session_items"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 202,
+    "class": "exclude",
+    "reason": "wb_rules::session_items, a different fn with the same name"
+  },
+  {
+    "question": "Q3",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 119,
+    "class": "exclude",
+    "reason": "call to wb_rules::session_items inside the changed fn, not a caller of it"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 429,
+    "class": "required",
+    "reason": "call of combined inside wb_rules::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 432,
+    "class": "required",
+    "reason": "definition of wb_rules::rules::combined"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 719,
+    "class": "required",
+    "reason": "call wb_rules::combined(items, &Priced)"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 428,
+    "class": "exclude",
+    "reason": "wb_rules::combine definition, shares the prefix"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 122,
+    "class": "exclude",
+    "reason": "findings::combine definition, shares the prefix"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 123,
+    "class": "exclude",
+    "reason": "call of wb_rules::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/agg.rs",
+    "line": 516,
+    "class": "exclude",
+    "reason": "call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 3,
+    "class": "exclude",
+    "reason": "import of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 252,
+    "class": "exclude",
+    "reason": "local closure named combined calling findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 253,
+    "class": "exclude",
+    "reason": "use of the local closure named combined"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 262,
+    "class": "exclude",
+    "reason": "use of the local closure named combined"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 305,
+    "class": "exclude",
+    "reason": "call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 206,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 259,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 268,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 271,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 274,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 287,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 324,
+    "class": "exclude",
+    "reason": "test: call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 19,
+    "class": "exclude",
+    "reason": "import of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 515,
+    "class": "exclude",
+    "reason": "call of findings::combine"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/wb/src/transcripts.rs",
+    "line": 492,
+    "class": "exclude",
+    "reason": "rust/wb transcripts::combine, a different fn"
+  },
+  {
+    "question": "Q4",
+    "path": "rust/wb/src/transcripts.rs",
+    "line": 970,
+    "class": "exclude",
+    "reason": "call of transcripts::combine"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/efficiency.rs",
+    "line": 565,
+    "class": "required",
+    "reason": "depth 3: found_of calls found_from"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/efficiency.rs",
+    "line": 622,
+    "class": "required",
+    "reason": "depth 3: efficiency::view calls found_from"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 119,
+    "class": "required",
+    "reason": "depth 1: findings::session_items calls wb_rules::session_items"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 669,
+    "class": "required",
+    "reason": "depth 3: found_in calls found_from"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 698,
+    "class": "required",
+    "reason": "depth 2: found_from calls findings::session_items"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 852,
+    "class": "required",
+    "reason": "depth 2: judge calls findings::session_items"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 238,
+    "class": "required",
+    "reason": "test: depth 2, f1_the_ten_aggregate_rules_read_from_agg_equal_the_live_rules"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 269,
+    "class": "required",
+    "reason": "test: depth 2, f1_sender_rows_read_as_the_cache_ttl_and_loop_findings"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 134,
+    "class": "required",
+    "reason": "test: depth 2, cache_misses_fire_over_five_per_cause_from_the_first_source_only"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 137,
+    "class": "required",
+    "reason": "test: depth 2, cache_misses_fire_over_five_per_cause_from_the_first_source_only"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 150,
+    "class": "required",
+    "reason": "test: depth 2, cold_switch_counts_switches_worth_more_than_five_cents"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 153,
+    "class": "required",
+    "reason": "test: depth 2, cold_switch_counts_switches_worth_more_than_five_cents"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 167,
+    "class": "required",
+    "reason": "test: depth 2, retries_fire_over_five_percent_of_calls"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 169,
+    "class": "required",
+    "reason": "test: depth 2, retries_fire_over_five_percent_of_calls"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 184,
+    "class": "required",
+    "reason": "test: depth 2, permission_wait_fires_over_five_minutes_and_targets_the_first_longest_tool_by_name"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 186,
+    "class": "required",
+    "reason": "test: depth 2, permission_wait_fires_over_five_minutes_and_targets_the_first_longest_tool_by_name"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 206,
+    "class": "required",
+    "reason": "test: depth 2, tool_failures_need_ten_known_calls_and_over_ten_percent_failed_across_sessions"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 230,
+    "class": "required",
+    "reason": "test: depth 2, idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 233,
+    "class": "required",
+    "reason": "test: depth 2, idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 238,
+    "class": "required",
+    "reason": "test: depth 2, idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 243,
+    "class": "required",
+    "reason": "test: depth 2, idle_compaction_has_no_prompt_in_the_1800_seconds_before_and_others_need_two"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 259,
+    "class": "required",
+    "reason": "test: depth 2, an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 268,
+    "class": "required",
+    "reason": "test: depth 2, an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 271,
+    "class": "required",
+    "reason": "test: depth 2, an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 274,
+    "class": "required",
+    "reason": "test: depth 2, an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/tests.rs",
+    "line": 287,
+    "class": "required",
+    "reason": "test: depth 2, an_mcp_server_loaded_and_never_called_is_unused_until_a_call_names_it"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 264,
+    "class": "required",
+    "reason": "depth 3: panel dispatches \"recommendations\" to recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 515,
+    "class": "required",
+    "reason": "depth 2: recommendations calls findings::session_items"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wbd/src/flush.rs",
+    "line": 733,
+    "class": "required",
+    "reason": "depth 3: wbd store_batch calls wb_views::findings::judge"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-rules/src/rules.rs",
+    "line": 202,
+    "class": "allowed",
+    "reason": "definition of the changed fn"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/efficiency.rs",
+    "line": 570,
+    "class": "allowed",
+    "reason": "depth 4: caller of found_of"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/efficiency.rs",
+    "line": 578,
+    "class": "allowed",
+    "reason": "depth 4: caller of found_of"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings.rs",
+    "line": 113,
+    "class": "allowed",
+    "reason": "enclosing fn of the depth 1 call"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/lib.rs",
+    "line": 245,
+    "class": "allowed",
+    "reason": "depth 4: route dispatch to efficiency::view"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/overview.rs",
+    "line": 1101,
+    "class": "allowed",
+    "reason": "depth 4: overview view calls found_in"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 104,
+    "class": "allowed",
+    "reason": "depth 4: telemetry route calls Ask::panel, reaches /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 366,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 376,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 383,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 385,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 410,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 437,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/tests/tt4_views/panels.rs",
+    "line": 462,
+    "class": "allowed",
+    "reason": "test: HTTP test hitting /api/telemetry/recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wbd/src/agg_parity.rs",
+    "line": 168,
+    "class": "allowed",
+    "reason": "depth 4: agg_parity calls Ask::panel, which reaches recommendations"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wbd/src/flush.rs",
+    "line": 710,
+    "class": "allowed",
+    "reason": "depth 4: caller of store_batch"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/findings/agg/tests.rs",
+    "line": 3,
+    "class": "exclude",
+    "reason": "use import only, not a call"
+  },
+  {
+    "question": "Q5",
+    "path": "rust/server/wb-views/src/telemetry.rs",
+    "line": 19,
+    "class": "exclude",
+    "reason": "use import only, not a call"
+  }
+]
