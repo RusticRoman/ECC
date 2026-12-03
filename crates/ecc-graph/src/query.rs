@@ -3,6 +3,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::load::is_test_path;
 use crate::model::{Def, Graph, Kind, Ref};
 
 pub enum Resolved<'a> {
@@ -202,53 +203,125 @@ pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
     Walk::run(g, d, depth, true, |h| Some(h.crate_name.clone()))
 }
 
-fn is_pub(root: &Path, d: &Def, files: &mut HashMap<String, Vec<String>>) -> bool {
-    let lines = files.entry(d.loc.path.clone()).or_insert_with(|| {
-        std::fs::read_to_string(root.join(&d.loc.path))
-            .map(|t| t.lines().map(str::to_string).collect())
-            .unwrap_or_default()
-    });
-    lines
-        .get(d.loc.line.saturating_sub(1) as usize)
-        .map(|l| l.trim_start())
-        .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("))
+struct Sources<'a> {
+    root: &'a Path,
+    files: HashMap<String, Option<Vec<String>>>,
 }
 
-pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> Vec<Hit> {
+impl Sources<'_> {
+    fn line(&mut self, path: &str, line: u32) -> Option<&str> {
+        let root = self.root;
+        self.files
+            .entry(path.to_string())
+            .or_insert_with(|| {
+                std::fs::read_to_string(root.join(path))
+                    .ok()
+                    .map(|t| t.lines().map(str::to_string).collect())
+            })
+            .as_ref()?
+            .get(line.checked_sub(1)? as usize)
+            .map(|l| l.trim_start())
+    }
+
+    fn unreadable(&self) -> Vec<String> {
+        let mut missing: Vec<String> = self
+            .files
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(p, _)| format!("[ecc-graph] cannot read {p}; its items are skipped"))
+            .collect();
+        missing.sort();
+        missing
+    }
+}
+
+fn impl_target(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("impl")?;
+    let rest = match rest.strip_prefix('<') {
+        Some(generic) => {
+            let mut depth = 1;
+            let end = generic.find(|c| {
+                depth += match c {
+                    '<' => 1,
+                    '>' => -1,
+                    _ => 0,
+                };
+                depth == 0
+            })?;
+            &generic[end + 1..]
+        }
+        None => rest,
+    };
+    let target = rest.rsplit_once(" for ").map_or(rest, |(_, t)| t);
+    Some(target.trim_start())
+}
+
+fn own_ref(g: &Graph, d: &Def, r: &Ref, src: &mut Sources) -> bool {
+    let (start, end) = d.body.unwrap_or((d.loc.line, d.loc.line));
+    if r.loc.path == d.loc.path && (start..=end).contains(&r.loc.line) {
+        return true;
+    }
+    if !matches!(d.kind, Kind::Struct | Kind::Enum | Kind::Trait) {
+        return false;
+    }
+    let member = format!("{}::", d.display);
+    if r.enclosing
+        .as_deref()
+        .and_then(|s| g.def(s))
+        .is_some_and(|e| e.display.starts_with(&member))
+    {
+        return true;
+    }
+    src.line(&r.loc.path, r.loc.line)
+        .and_then(impl_target)
+        .and_then(|t| t.strip_prefix(d.name.as_str()))
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+}
+
+fn test_ref(g: &Graph, r: &Ref) -> bool {
+    is_test_path(&r.loc.path)
+        || r.enclosing
+            .as_deref()
+            .and_then(|s| g.def(s))
+            .is_some_and(|e| e.is_test)
+}
+
+pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> (Vec<Hit>, Vec<String>) {
     let want = crate_filter.map(|c| c.replace('-', "_"));
-    let mut files = HashMap::new();
-    let mut hits: Vec<Hit> = g
-        .defs()
-        .filter(|d| {
-            matches!(
-                d.kind,
-                Kind::Function | Kind::Method | Kind::Struct | Kind::Enum | Kind::Trait
-            ) && !d.is_test
-                && d.name != "main"
-                && g.trait_of(&d.symbol).is_none()
-                && want.as_deref().is_none_or(|c| d.crate_name == c)
-        })
-        .filter_map(|d| {
-            let (start, end) = d.body.unwrap_or((d.loc.line, d.loc.line));
-            let outside: Vec<&Ref> = g
-                .refs_to(&d.symbol)
-                .iter()
-                .filter(|r| r.loc.path != d.loc.path || !(start..=end).contains(&r.loc.line))
-                .collect();
-            let tests_only = outside.iter().all(|r| {
-                r.enclosing
-                    .as_deref()
-                    .and_then(|s| g.def(s))
-                    .is_some_and(|e| e.is_test)
-            });
-            if !tests_only || !is_pub(root, d, &mut files) {
-                return None;
-            }
+    let mut src = Sources {
+        root,
+        files: HashMap::new(),
+    };
+    let mut hits = Vec::new();
+    for d in g.defs() {
+        if !matches!(
+            d.kind,
+            Kind::Function | Kind::Method | Kind::Struct | Kind::Enum | Kind::Trait
+        ) || d.is_test
+            || d.name == "main"
+            || want
+                .as_deref()
+                .is_some_and(|c| d.crate_name.replace('-', "_") != c)
+        {
+            continue;
+        }
+        let outside: Vec<&Ref> = g
+            .refs_to(&d.symbol)
+            .iter()
+            .filter(|r| !own_ref(g, d, r, &mut src))
+            .collect();
+        if !outside.iter().all(|r| test_ref(g, r)) {
+            continue;
+        }
+        let is_pub = src
+            .line(&d.loc.path, d.loc.line)
+            .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("));
+        if is_pub {
             let mut hit = def_hit(d);
             hit.group = (!outside.is_empty()).then(|| "tests only".to_string());
-            Some(hit)
-        })
-        .collect();
+            hits.push(hit);
+        }
+    }
     hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
-    hits
+    (hits, src.unreadable())
 }

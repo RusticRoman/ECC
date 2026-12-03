@@ -14,7 +14,7 @@ fn ws_root() -> RootIndex {
         name: "ws".into(),
         dir: "ws".into(),
         scip: fixtures().join("mini-ws.scip"),
-        members: vec!["ws/alpha".into(), "ws/beta".into()],
+        members: vec!["ws/alpha".into(), "ws/beta".into(), "ws/gamma-tools".into()],
     }
 }
 

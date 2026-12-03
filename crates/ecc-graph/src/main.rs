@@ -110,7 +110,8 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Err(e) => return fail(&e),
     };
     if let Command::Unused { crate_name } = cmd {
-        let hits = unused(&g, crate_name.as_deref(), &git_root);
+        let (hits, unreadable) = unused(&g, crate_name.as_deref(), &git_root);
+        status.extend(unreadable);
         print!("{}", render_unused(&hits, &status, json));
         return 0;
     }

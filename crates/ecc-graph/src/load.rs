@@ -156,7 +156,7 @@ fn import_lines(file: &Path) -> Vec<bool> {
         .collect()
 }
 
-fn is_test_path(path: &str) -> bool {
+pub(crate) fn is_test_path(path: &str) -> bool {
     path.split('/').any(|seg| seg == "tests") || path.ends_with("tests.rs")
 }
 

@@ -83,7 +83,7 @@ fn discover_finds_workspace_and_standalone() {
     let names: Vec<&str> = roots.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["solo", "ws"]);
     let ws = roots.iter().find(|r| r.name == "ws").unwrap();
-    assert_eq!(ws.members, ["ws/alpha", "ws/beta"]);
+    assert_eq!(ws.members, ["ws/alpha", "ws/beta", "ws/gamma-tools"]);
 }
 
 /// Indexing writes per-root file hashes and adds .ecc-graph/ to .git/info/exclude once.

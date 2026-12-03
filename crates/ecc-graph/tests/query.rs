@@ -17,7 +17,7 @@ fn ws_root() -> RootIndex {
         name: "ws".into(),
         dir: "ws".into(),
         scip: fixtures().join("mini-ws.scip"),
-        members: vec!["ws/alpha".into(), "ws/beta".into()],
+        members: vec!["ws/alpha".into(), "ws/beta".into(), "ws/gamma-tools".into()],
     }
 }
 
@@ -478,7 +478,9 @@ fn callers_and_impact_keep_item_level_macro_refs() {
 }
 
 fn unused_hits(filter: Option<&str>) -> Vec<Hit> {
-    unused(&load(), filter, &fixtures().join("mini"))
+    let (hits, unreadable) = unused(&load(), filter, &fixtures().join("mini"));
+    assert!(unreadable.is_empty(), "{unreadable:?}");
+    hits
 }
 
 fn unused_names(hits: &[Hit]) -> Vec<&str> {
@@ -563,4 +565,53 @@ fn unused_crate_filter() {
         "{text}"
     );
     assert!(!text.contains("alpha::"), "{text}");
+}
+
+/// `--crate` matches a hyphenated package written with `-` or `_`.
+#[test]
+fn unused_crate_filter_hyphenated() {
+    for filter in ["gamma-tools", "gamma_tools"] {
+        let names: Vec<String> = unused_hits(Some(filter))
+            .into_iter()
+            .map(|h| h.enclosing)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "gamma_tools::gamma_dead",
+                "gamma_tools::used_by_integration"
+            ]
+        );
+    }
+}
+
+/// A dead pub struct is listed even though its own impl and constructor refer to it.
+#[test]
+fn unused_lists_dead_type_with_impl() {
+    let hits = unused_hits(None);
+    let h = hits.iter().find(|h| h.enclosing == "alpha::Config");
+    assert_eq!(h.map(|h| h.group.clone()), Some(None), "{hits:?}");
+}
+
+/// A ref from a file under tests/ outside any test function still counts as test-only use.
+#[test]
+fn unused_integration_test_refs_are_tests_only() {
+    let hits = unused_hits(Some("gamma-tools"));
+    let h = hits
+        .iter()
+        .find(|h| h.enclosing == "gamma_tools::used_by_integration");
+    assert_eq!(h.and_then(|h| h.group.as_deref()), Some("tests only"));
+}
+
+/// pub(crate) and pub(super) items count as pub; an unreferenced private fn is left out.
+#[test]
+fn unused_visibility() {
+    let hits = unused_hits(Some("beta"));
+    let names = unused_names(&hits);
+    assert!(names.contains(&"beta::crate_dead"), "{names:?}");
+    assert!(names.contains(&"beta::nested::super_dead"), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.ends_with("lonely_private")),
+        "{names:?}"
+    );
 }

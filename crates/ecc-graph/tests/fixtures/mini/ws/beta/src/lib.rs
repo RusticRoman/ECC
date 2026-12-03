@@ -63,3 +63,17 @@ mod tests {
         assert_eq!(super::only_tested(), 6);
     }
 }
+
+pub(crate) fn crate_dead() -> u32 {
+    9
+}
+
+mod nested {
+    pub(super) fn super_dead() -> u32 {
+        10
+    }
+}
+
+fn lonely_private() -> u32 {
+    11
+}
