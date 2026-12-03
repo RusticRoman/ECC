@@ -6,3 +6,15 @@ members = ["ecc2", "crates/ecc-hook", "crates/ecc-graph"]
 lto = true
 codegen-units = 1
 strip = true
+
+[profile.dev.package.protobuf]
+opt-level = 3
+
+[profile.dev.package.scip]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.ecc-graph]
+opt-level = 3

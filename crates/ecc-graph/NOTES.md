@@ -93,3 +93,15 @@ pin), cold rust-analyzer caches. 3 roots found: `rust/server` (workspace, 9 memb
 A second `index` with nothing changed printed `index is fresh` in 0.36 s (discovery, cargo
 metadata and hashing). rust-analyzer printed one `Duplicate symbol: ... wbd 0.1.0 users().`
 warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed).
+
+## Queries (Task 3)
+
+- Query latency on workboard-pilot (3 roots, 27 MB of SCIP, 4290 git files), debug build,
+  `refs wb_rules::Prices::cost`: 0.61 to 0.97 s (first run cold). An unoptimized debug build took
+  2.1 to 3.3 s, almost all in protobuf decode, symbol parsing and file hashing, so the workspace
+  `Cargo.toml` sets dev `opt-level = 3` for `ecc-graph`, `protobuf`, `scip` and `sha2`. Release
+  build: 0.50 to 0.65 s. The index was fresh, no rebuild started.
+- Hit lines are `path:line  enclosing`, with `  [test]` appended for test code; `-` when the ref
+  has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
+- `callers --depth N` and `impact` skip module defs when walking up, so top-level refs (whose
+  enclosing def is the crate-root module) end the walk instead of pulling in every ref to the crate.

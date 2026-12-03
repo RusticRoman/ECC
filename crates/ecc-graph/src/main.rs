@@ -1,5 +1,8 @@
 use clap::{Parser, Subcommand};
-use ecc_graph::{git_root, index, GraphError};
+use ecc_graph::{
+    callees, callers, check, def_hit, discover, ensure_rebuild, git_root, impact, index, index_dir,
+    refs, render, resolve, status_lines, Graph, GraphError, Manifest, Rebuild, Resolved, RootIndex,
+};
 
 #[derive(Parser)]
 #[command(
@@ -42,29 +45,92 @@ enum Command {
     },
 }
 
-impl Command {
-    fn name(&self) -> &'static str {
-        match self {
-            Command::Index { .. } => "index",
-            Command::Defs { .. } => "defs",
-            Command::Refs { .. } => "refs",
-            Command::Callers { .. } => "callers",
-            Command::Callees { .. } => "callees",
-            Command::Impact { .. } => "impact",
-        }
-    }
-}
-
 fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Index { all, .. } => run_index(all),
-        other => {
-            eprintln!("[ecc-graph] {} is not implemented yet", other.name());
-            2
-        }
+        query => run_query(&query, cli.json),
     };
     std::process::exit(code);
+}
+
+fn run_query(cmd: &Command, json: bool) -> i32 {
+    let git_root = match std::env::current_dir()
+        .map_err(GraphError::from)
+        .and_then(|cwd| git_root(&cwd))
+    {
+        Ok(root) => root,
+        Err(e) => return fail(&e),
+    };
+    let roots = match discover(&git_root) {
+        Ok(roots) => roots,
+        Err(e) => return fail(&e),
+    };
+    let manifest = match Manifest::read(&index_dir(&git_root)) {
+        Ok(m) => m,
+        Err(e) => return fail(&e),
+    };
+    let fresh = check(&git_root, &roots, manifest.as_ref());
+    let rebuild = if fresh.is_fresh() {
+        Rebuild::None
+    } else {
+        ensure_rebuild(&git_root, &fresh, manifest.as_ref())
+    };
+    let status = status_lines(&fresh, &rebuild, manifest.as_ref());
+    let built: Vec<RootIndex> = roots
+        .into_iter()
+        .filter(|r| git_root.join(&r.scip).is_file())
+        .collect();
+    if built.is_empty() {
+        println!("[ecc-graph] no index yet; rebuild started, rerun when it finishes");
+        return 2;
+    }
+    let g = match Graph::load(&git_root, &built) {
+        Ok(g) => g,
+        Err(e) => return fail(&e),
+    };
+    let input = match cmd {
+        Command::Defs { name } => name,
+        Command::Refs { symbol }
+        | Command::Callers { symbol, .. }
+        | Command::Callees { symbol }
+        | Command::Impact { symbol, .. } => symbol,
+        Command::Index { .. } => unreachable!(),
+    };
+    let hits = match (resolve(&g, input), cmd) {
+        (Resolved::None, _) => {
+            print!("{}", render(&[], &status, false));
+            println!("[ecc-graph] no symbol matches {input}");
+            return 2;
+        }
+        (Resolved::Many(defs), Command::Defs { .. }) => {
+            defs.into_iter().map(|d| def_hit(d, None)).collect()
+        }
+        (Resolved::Many(defs), _) => {
+            print!("{}", render(&[], &status, false));
+            println!("ambiguous: {} matches", defs.len());
+            for d in defs {
+                println!("{}:{}  {}", d.loc.path, d.loc.line, d.display);
+            }
+            return 2;
+        }
+        (Resolved::One(d), Command::Defs { .. }) => vec![def_hit(d, None)],
+        (Resolved::One(d), Command::Refs { .. }) => refs(&g, d),
+        (Resolved::One(d), Command::Callers { depth, .. }) => callers(&g, d, *depth),
+        (Resolved::One(d), Command::Callees { .. }) => callees(&g, d),
+        (Resolved::One(d), Command::Impact { depth, .. }) => impact(&g, d, *depth),
+        (Resolved::One(_), Command::Index { .. }) => unreachable!(),
+    };
+    print!("{}", render(&hits, &status, json));
+    0
+}
+
+fn fail(e: &GraphError) -> i32 {
+    eprintln!("[ecc-graph] {e}");
+    match e {
+        GraphError::NotGitRepo | GraphError::NoRoots { .. } => 2,
+        _ => 1,
+    }
 }
 
 fn run_index(all: bool) -> i32 {
@@ -89,12 +155,6 @@ fn run_index(all: bool) -> i32 {
             }
             i32::from(!report.failed.is_empty())
         }
-        Err(e) => {
-            eprintln!("[ecc-graph] {e}");
-            match e {
-                GraphError::NotGitRepo | GraphError::NoRoots { .. } => 2,
-                _ => 1,
-            }
-        }
+        Err(e) => fail(&e),
     }
 }
