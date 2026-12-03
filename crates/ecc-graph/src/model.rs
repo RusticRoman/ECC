@@ -1,0 +1,131 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+pub struct Loc {
+    pub path: String,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Function,
+    Method,
+    Struct,
+    Enum,
+    Trait,
+    Field,
+    Module,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Def {
+    pub symbol: String,
+    pub name: String,
+    pub display: String,
+    pub crate_name: String,
+    pub kind: Kind,
+    pub loc: Loc,
+    pub body: Option<(u32, u32)>,
+    pub is_test: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Ref {
+    pub symbol: String,
+    pub loc: Loc,
+    pub enclosing: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootIndex {
+    pub name: String,
+    pub dir: String,
+    pub scip: PathBuf,
+    pub members: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum GraphError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("cannot decode SCIP index {}: {message}", path.display())]
+    Decode { path: PathBuf, message: String },
+    #[error("no SCIP index to load")]
+    NoIndex,
+}
+
+#[derive(Debug, Default)]
+pub struct Graph {
+    pub(crate) defs: Vec<Def>,
+    pub(crate) def_at: HashMap<String, usize>,
+    pub(crate) refs: HashMap<String, Vec<Ref>>,
+    pub(crate) inside: HashMap<String, Vec<(String, usize)>>,
+    pub(crate) impls: HashMap<String, Vec<String>>,
+    pub(crate) traits: HashMap<String, String>,
+}
+
+impl Graph {
+    pub fn def(&self, symbol: &str) -> Option<&Def> {
+        self.def_at.get(symbol).map(|&i| &self.defs[i])
+    }
+
+    pub fn defs(&self) -> impl Iterator<Item = &Def> {
+        self.defs.iter()
+    }
+
+    pub fn refs_to(&self, symbol: &str) -> &[Ref] {
+        self.refs.get(symbol).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn refs_in(&self, symbol: &str) -> Vec<&Ref> {
+        self.inside
+            .get(symbol)
+            .into_iter()
+            .flatten()
+            .map(|(target, i)| &self.refs[target][*i])
+            .collect()
+    }
+
+    pub fn impls_of(&self, trait_method: &str) -> &[String] {
+        self.impls.get(trait_method).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn trait_of(&self, impl_method: &str) -> Option<&str> {
+        self.traits.get(impl_method).map(String::as_str)
+    }
+}
+
+pub fn owner_of<'a>(file: &str, roots: &'a [RootIndex]) -> Option<&'a RootIndex> {
+    pick_owner(
+        file,
+        roots
+            .iter()
+            .filter(|r| under(file, &r.dir) || r.members.iter().any(|m| under(file, m))),
+    )
+}
+
+pub(crate) fn pick_owner<'a>(
+    file: &str,
+    candidates: impl Iterator<Item = &'a RootIndex>,
+) -> Option<&'a RootIndex> {
+    let rank = |a: &&RootIndex, b: &&RootIndex| (a.dir.len(), &a.dir).cmp(&(b.dir.len(), &b.dir));
+    let candidates: Vec<&RootIndex> = candidates.collect();
+    candidates
+        .iter()
+        .copied()
+        .filter(|r| r.members.iter().any(|m| under(file, m)))
+        .min_by(rank)
+        .or_else(|| candidates.iter().copied().min_by(rank))
+}
+
+pub(crate) fn under(file: &str, dir: &str) -> bool {
+    dir.is_empty()
+        || file
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}

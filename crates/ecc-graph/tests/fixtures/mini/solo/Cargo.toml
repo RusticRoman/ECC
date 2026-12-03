@@ -1,0 +1,9 @@
+[package]
+name = "solo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+alpha = { path = "../ws/alpha" }
+
+[workspace]

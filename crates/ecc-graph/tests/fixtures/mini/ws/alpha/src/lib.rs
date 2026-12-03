@@ -1,0 +1,50 @@
+pub trait Prices {
+    fn cost(&self) -> u32;
+}
+
+pub struct A;
+pub struct B;
+
+impl Prices for A {
+    fn cost(&self) -> u32 {
+        1
+    }
+}
+
+impl Prices for B {
+    fn cost(&self) -> u32 {
+        2
+    }
+}
+
+pub fn total<P: Prices>(p: &P) -> u32 {
+    p.cost()
+}
+
+pub fn dyn_total(p: &dyn Prices) -> u32 {
+    p.cost()
+}
+
+pub fn session_items() -> u32 {
+    3
+}
+
+pub struct Config {
+    pub a: u32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { a: 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn total_of_a() {
+        assert_eq!(total(&A), 1);
+    }
+}
