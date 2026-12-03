@@ -331,7 +331,7 @@ def main():
     candidates = set()
     for seed in SEEDS:
         for h in g.hits("callers", seed) or []:
-            if h["is_test"]:
+            if h["is_test"] or h["enclosing"] is None:
                 continue
             if h["enclosing"].startswith(seed + "::"):
                 dead.add(h["enclosing"])

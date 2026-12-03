@@ -7,12 +7,18 @@
 import argparse
 import csv
 import json
+import os
 import re
 import statistics
 import sys
 from pathlib import Path
 
-PILOT = "/Users/romankagan/source/products/workboard-pilot/"
+PILOT = (
+    os.environ.get(
+        "ECC_PILOT_REPO", str(Path.home() / "source/products/workboard-pilot")
+    ).rstrip("/")
+    + "/"
+)
 PREFIXES = (PILOT, "~/source/products/workboard-pilot/")
 COLUMNS = [
     "arm",
