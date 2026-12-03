@@ -25,3 +25,9 @@ impl Show for C {
 }
 
 pub static DYN: fn(&dyn alpha::Prices) -> u32 = alpha::dyn_total;
+
+#[allow(unused_imports)]
+pub(crate) use alpha::{
+    dyn_total as _,
+    B,
+};

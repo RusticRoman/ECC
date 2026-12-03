@@ -164,6 +164,11 @@ fn callers_and_impact_skip_use_imports_refs_keeps_them() {
     assert_eq!(at(&refs(&g, prices), path, use_line).len(), 1);
     assert!(at(&callers(&g, prices, 1), path, use_line).is_empty());
     assert!(at(&impact(&g, prices, 3), path, use_line).is_empty());
+    let b = one(&g, "alpha::B");
+    let cont = line_of(path, "    B,");
+    assert_eq!(at(&refs(&g, b), path, cont).len(), 1);
+    assert!(at(&callers(&g, b, 1), path, cont).is_empty());
+    assert!(at(&impact(&g, b, 3), path, cont).is_empty());
 }
 
 /// Callers drop only import references: a module-level static initializer naming the symbol stays.
