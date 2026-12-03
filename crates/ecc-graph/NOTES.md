@@ -108,3 +108,11 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
   has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
 - `callers --depth N` and `impact` skip module defs when walking up, so top-level refs (whose
   enclosing def is the crate-root module) end the walk instead of pulling in every ref to the crate.
+
+## Launcher (Task 4)
+
+- `bin/ecc-graph` is `bin/ecc-hook` with the name swapped. Installed on mac1 at
+  `~/.local/share/ecc-plugin/bin/ecc-graph` with the release binary at
+  `~/.local/share/ecc-plugin/target/release/ecc-graph`; `code-graph` added to the keep list skills.
+- Release query time with the installed binary on workboard-pilot, fresh index:
+  `refs wb_rules::Prices::cost` 0.41 to 0.45 s over three runs.
