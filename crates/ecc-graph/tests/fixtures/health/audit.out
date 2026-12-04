@@ -1,0 +1,1 @@
+{"database":{"advisory-count":900},"lockfile":{"dependency-count":120},"settings":{},"vulnerabilities":{"found":true,"count":1,"list":[{"advisory":{"id":"RUSTSEC-2099-0001","package":"oldcrate","title":"Example advisory"},"versions":{"patched":[">=1.2.0"]},"package":{"name":"oldcrate","version":"1.0.0"}}]},"warnings":{}}

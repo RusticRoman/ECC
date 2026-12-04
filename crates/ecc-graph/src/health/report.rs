@@ -3,8 +3,8 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::collect::{StepRun, DUPS, TEST_BINS, TIMINGS};
-use super::parse::{dups, test_bins, timings, total_seconds};
+use super::collect::{StepRun, AUDIT, CLIPPY, DUPS, TEST_BINS, TIMINGS, UNSAFE, UNSAFE_COUNTS};
+use super::parse::{audit, dups, lints, test_bins, timings, total_seconds};
 use crate::manifest::INDEX_DIR;
 use crate::model::GraphError;
 use crate::roots::shown;
@@ -35,10 +35,38 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
     } else {
         Vec::new()
     };
+    let metadata = [UNSAFE, TEST_BINS]
+        .into_iter()
+        .map(|s| read(&format!("{s}.out")))
+        .find(|t| !t.trim().is_empty())
+        .unwrap_or_default();
+    let lints = if ran(CLIPPY) {
+        lints(&read(&format!("{CLIPPY}.out")), &metadata)
+    } else {
+        Vec::new()
+    };
+    let vulns = ran(AUDIT)
+        .then(|| audit(&read(&format!("{AUDIT}.out"))))
+        .flatten();
+    let unsafe_counts: Option<Vec<(String, usize)>> =
+        std::fs::read_to_string(raw.join(UNSAFE_COUNTS))
+            .ok()
+            .filter(|_| ran(UNSAFE))
+            .map(|text| {
+                text.lines()
+                    .filter_map(|l| {
+                        let (name, n) = l.split_once('\t')?;
+                        Some((name.to_string(), n.parse().ok()?))
+                    })
+                    .collect()
+            });
     let usable = |step: &str| match step {
         TIMINGS => units.is_some(),
         DUPS => !dups.is_empty(),
         TEST_BINS => !bins.is_empty(),
+        CLIPPY => !lints.is_empty(),
+        AUDIT => vulns.is_some(),
+        UNSAFE => unsafe_counts.is_some(),
         _ => false,
     };
     let skipped: Vec<&StepRun> = runs.iter().filter(|r| r.skipped.is_some()).collect();
@@ -97,7 +125,30 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
             format!("- {package}: {count} test {noun}{flag}")
         }),
     );
-    md.push_str(&format!("## Robustness\n\n{NOT_RUN}\n\n"));
+    md.push_str("## Robustness\n\n### Lints\n\n");
+    block(
+        &mut md,
+        state(CLIPPY, lints.is_empty()),
+        lints
+            .iter()
+            .map(|l| format!("- {}: {} {}", l.package, l.lint, l.count)),
+    );
+    md.push_str("### Vulnerabilities\n\n");
+    let (count, ids) = vulns.unwrap_or_default();
+    block(
+        &mut md,
+        state(AUDIT, count == 0),
+        std::iter::once(format!("count: {count}\n")).chain(ids.iter().map(|id| format!("- {id}"))),
+    );
+    md.push_str("### Unsafe code\n\n");
+    block(
+        &mut md,
+        state(UNSAFE, unsafe_counts.as_ref().is_none_or(Vec::is_empty)),
+        unsafe_counts.iter().flatten().map(|(package, n)| {
+            let noun = if *n == 1 { "line" } else { "lines" };
+            format!("- {package}: {n} {noun}")
+        }),
+    );
     md.push_str(&format!("## Runtime and size\n\n{NOT_RUN}\n\n"));
     md.push_str("## Skipped\n\n");
     block(
@@ -130,7 +181,11 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
             "llvm_lines": [],
             "machete": [],
         },
-        "robust": Value::Null,
+        "robust": {
+            "lints": lints.iter().map(|l| json!({"package": l.package, "lint": l.lint, "count": l.count})).collect::<Vec<_>>(),
+            "vulnerabilities": {"count": count, "ids": ids},
+            "unsafe": unsafe_counts.iter().flatten().map(|(p, n)| json!({"package": p, "lines": n})).collect::<Vec<_>>(),
+        },
         "speed": Value::Null,
         "skipped": skipped.iter().map(|r| json!({"step": r.step, "install": r.skipped})).collect::<Vec<_>>(),
         "failed": failed.iter().map(|r| json!({"step": r.step, "exit": r.exit, "err": err_path(&r.step)})).collect::<Vec<_>>(),

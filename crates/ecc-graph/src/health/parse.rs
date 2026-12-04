@@ -78,6 +78,10 @@ struct Metadata {
 #[derive(Deserialize)]
 struct Package {
     name: String,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    manifest_path: String,
     targets: Vec<Target>,
 }
 
@@ -105,4 +109,87 @@ pub fn test_bins(metadata: &str) -> Vec<(String, usize)> {
         .collect();
     bins.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     bins
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lint {
+    pub package: String,
+    pub lint: String,
+    pub count: usize,
+}
+
+pub(crate) fn package_dirs(metadata: &str) -> Vec<(String, String)> {
+    serde_json::from_str::<Metadata>(metadata)
+        .map(|m| {
+            m.packages
+                .into_iter()
+                .filter_map(|p| {
+                    let dir = p.manifest_path.strip_suffix("Cargo.toml")?.to_string();
+                    Some((p.name, dir))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn lints(lines: &str, metadata: &str) -> Vec<Lint> {
+    let names: BTreeMap<String, String> = serde_json::from_str::<Metadata>(metadata)
+        .map(|m| m.packages.into_iter().map(|p| (p.id, p.name)).collect())
+        .unwrap_or_default();
+    let mut counts: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for line in lines.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if v["reason"] != "compiler-message" {
+            continue;
+        }
+        let Some(code) = v["message"]["code"]["code"]
+            .as_str()
+            .filter(|c| c.starts_with("clippy::"))
+        else {
+            continue;
+        };
+        let id = v["package_id"].as_str().unwrap_or_default();
+        let package = names.get(id).cloned().unwrap_or_else(|| id.to_string());
+        *counts.entry((package, code.to_string())).or_default() += 1;
+    }
+    let mut found: Vec<Lint> = counts
+        .into_iter()
+        .map(|((package, lint), count)| Lint {
+            package,
+            lint,
+            count,
+        })
+        .collect();
+    found.sort_by(|a, b| {
+        a.package
+            .cmp(&b.package)
+            .then_with(|| b.count.cmp(&a.count))
+            .then_with(|| a.lint.cmp(&b.lint))
+    });
+    found
+}
+
+pub fn audit(json: &str) -> Option<(usize, Vec<String>)> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let vulns = v.get("vulnerabilities")?;
+    let count = usize::try_from(vulns.get("count")?.as_u64()?).ok()?;
+    let ids = vulns["list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["advisory"]["id"].as_str().map(str::to_string))
+        .collect();
+    Some((count, ids))
+}
+
+pub fn unsafe_lines(text: &str) -> usize {
+    text.lines()
+        .filter(|line| {
+            let code = line.find("//").map_or(*line, |i| &line[..i]);
+            code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|w| w == "unsafe")
+        })
+        .count()
 }

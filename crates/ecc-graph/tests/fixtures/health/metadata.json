@@ -3,6 +3,7 @@
     {
       "name": "alpha",
       "version": "0.1.0",
+      "id": "path+file:///ws/alpha#0.1.0",
       "targets": [
         {"kind": ["lib"], "name": "alpha"},
         {"kind": ["test"], "name": "smoke"}

@@ -1,0 +1,6 @@
+{"reason":"compiler-artifact","package_id":"path+file:///ws/alpha#0.1.0","target":{"name":"alpha"}}
+{"reason":"compiler-message","package_id":"path+file:///ws/alpha#0.1.0","message":{"level":"warning","message":"used `unwrap()` on a `Result` value","code":{"code":"clippy::unwrap_used","explanation":null}}}
+{"reason":"compiler-message","package_id":"path+file:///ws/alpha#0.1.0","message":{"level":"warning","message":"used `unwrap()` on an `Option` value","code":{"code":"clippy::unwrap_used","explanation":null}}}
+{"reason":"compiler-message","package_id":"path+file:///ws/alpha#0.1.0","message":{"level":"warning","message":"used `expect()` on a `Result` value","code":{"code":"clippy::expect_used","explanation":null}}}
+{"reason":"compiler-message","package_id":"path+file:///ws/alpha#0.1.0","message":{"level":"warning","message":"unused variable: `x`","code":{"code":"unused_variables","explanation":null}}}
+{"reason":"build-finished","success":true}

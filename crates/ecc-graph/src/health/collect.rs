@@ -6,13 +6,33 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeMap;
+
+use super::parse::{package_dirs, unsafe_lines};
 use super::Section;
+use crate::load::is_test_path;
+use crate::model::under;
+use crate::roots::{git_files, rust_files_under};
 
 pub(crate) const TIMINGS: &str = "timings";
 pub(crate) const DUPS: &str = "dups";
 pub(crate) const TEST_BINS: &str = "test-bins";
+pub(crate) const CLIPPY: &str = "clippy";
+pub(crate) const AUDIT: &str = "audit";
+pub(crate) const UNSAFE: &str = "unsafe";
+pub(crate) const UNSAFE_COUNTS: &str = "unsafe.tsv";
+
+pub const ROBUST_LINTS: &[&str] = &[
+    "clippy::unwrap_used",
+    "clippy::expect_used",
+    "clippy::indexing_slicing",
+    "clippy::panic",
+    "clippy::await_holding_lock",
+    "clippy::await_holding_refcell_ref",
+];
 
 const COMPILE: &[Section] = &[Section::Compile];
+const ROBUST: &[Section] = &[Section::Robust];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepRun {
@@ -91,7 +111,64 @@ pub(crate) fn steps(ctx: &Ctx) -> Vec<StepSpec> {
             compiles: false,
             argv: cargo(&["metadata", "--no-deps", "--format-version", "1"]),
         },
+        StepSpec {
+            name: CLIPPY,
+            sections: ROBUST,
+            needs: None,
+            compiles: true,
+            argv: cargo(&["clippy", "--workspace", "--message-format=json", "--"])
+                .into_iter()
+                .chain(
+                    ROBUST_LINTS
+                        .iter()
+                        .flat_map(|l| ["-W".to_string(), l.to_string()]),
+                )
+                .collect(),
+        },
+        StepSpec {
+            name: AUDIT,
+            sections: ROBUST,
+            needs: Some("audit"),
+            compiles: false,
+            argv: cargo(&["audit", "--json"]),
+        },
+        StepSpec {
+            name: UNSAFE,
+            sections: ROBUST,
+            needs: None,
+            compiles: false,
+            argv: cargo(&["metadata", "--no-deps", "--format-version", "1"]),
+        },
     ]
+}
+
+pub(crate) fn scan_unsafe(git_root: &Path, raw: &Path) -> io::Result<()> {
+    let metadata = std::fs::read_to_string(raw.join(format!("{UNSAFE}.out")))?;
+    let base = git_root.canonicalize()?;
+    let mut dirs: Vec<(String, String)> = package_dirs(&metadata)
+        .into_iter()
+        .filter_map(|(name, dir)| {
+            let dir = Path::new(&dir).canonicalize().ok()?;
+            let rel = dir.strip_prefix(&base).ok()?.to_string_lossy().into_owned();
+            Some((name, rel))
+        })
+        .collect();
+    dirs.sort_by_key(|(_, d)| std::cmp::Reverse(d.len()));
+    let files = git_files(git_root);
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for file in rust_files_under(&files, "").filter(|f| !is_test_path(f)) {
+        let Some((name, _)) = dirs.iter().find(|(_, d)| under(file, d)) else {
+            continue;
+        };
+        let text = std::fs::read_to_string(git_root.join(file)).unwrap_or_default();
+        *counts.entry(name.as_str()).or_default() += unsafe_lines(&text);
+    }
+    let text: String = counts
+        .iter()
+        .filter(|(_, n)| **n > 0)
+        .map(|(name, n)| format!("{name}\t{n}\n"))
+        .collect();
+    std::fs::write(raw.join(UNSAFE_COUNTS), text)
 }
 
 fn quote(s: &str) -> String {

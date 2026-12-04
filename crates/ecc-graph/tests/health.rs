@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ecc_graph::discover;
-use ecc_graph::health::parse::{dups, test_bins, timings, total_seconds};
+use ecc_graph::health::parse::{
+    audit, dups, lints, test_bins, timings, total_seconds, unsafe_lines, Lint,
+};
 use ecc_graph::health::{
     health, render, run_step, tool_names, Ctx, HealthArgs, Section, StepSpec, CARGO_ENV,
 };
@@ -205,4 +207,71 @@ fn several_roots_need_a_choice() {
         err.to_string(),
         "health needs a Cargo root: cd into one or pass --root (roots: solo, ws)"
     );
+}
+
+/// B1: clippy JSON lines give a count per package and clippy lint; other diagnostics are ignored.
+#[test]
+fn robust_lints_count() {
+    let found = lints(
+        &read(&health_fixture("clippy.out")),
+        &read(&health_fixture("metadata.json")),
+    );
+    let lint = |lint: &str, count| Lint {
+        package: "alpha".into(),
+        lint: lint.into(),
+        count,
+    };
+    assert_eq!(
+        found,
+        [
+            lint("clippy::unwrap_used", 2),
+            lint("clippy::expect_used", 1)
+        ]
+    );
+}
+
+/// B1: cargo audit --json gives the count and ids, and its exit 1 is not a failed step.
+#[test]
+fn robust_audit_parse() {
+    assert_eq!(
+        audit(&read(&health_fixture("audit.out"))),
+        Some((1, vec!["RUSTSEC-2099-0001".to_string()]))
+    );
+    let root = repo("robust-audit");
+    let fake = fake_dir(&root, false);
+    std::fs::copy(health_fixture("audit.out"), fake.join("audit.out")).unwrap();
+    std::fs::copy(health_fixture("clippy.out"), fake.join("clippy.out")).unwrap();
+    let out = run_health(
+        &root,
+        &fake_cargo(),
+        &["--only", "robust"],
+        &[
+            ("FAKE_CARGO_DIR", fake.to_str().unwrap()),
+            ("FAKE_CARGO_LIST", "build tree metadata clippy audit"),
+            ("FAKE_CARGO_EXIT_audit", "1"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let md = read(&report_path(&out));
+    assert!(
+        md.contains("### Vulnerabilities\n\ncount: 1\n\n- RUSTSEC-2099-0001\n"),
+        "{md}"
+    );
+    assert!(md.contains("## Failed\n\nNone.\n"), "{md}");
+    let json: serde_json::Value =
+        serde_json::from_str(&read(&root.join(".ecc-graph/health/ws/health.json"))).unwrap();
+    assert_eq!(json["robust"]["vulnerabilities"]["count"], 1);
+    assert_eq!(
+        json["robust"]["vulnerabilities"]["ids"][0],
+        "RUSTSEC-2099-0001"
+    );
+    assert_eq!(json["robust"]["lints"][0]["lint"], "clippy::unwrap_used");
+    assert_eq!(json["failed"], serde_json::json!([]));
+}
+
+/// B: lines holding the unsafe keyword are counted; comments and longer words are not.
+#[test]
+fn robust_unsafe_lines() {
+    let text = "unsafe {\n    x\n}\nunsafe fn f() {}\n// unsafe\nlet s = \"unsafely\";\n";
+    assert_eq!(unsafe_lines(text), 2);
 }
