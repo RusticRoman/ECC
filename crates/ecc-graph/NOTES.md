@@ -133,7 +133,7 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
   `Trait::method` is the last two segments of the trait method's display, so two same-name traits
   in different modules share one label and one `callers` group.
   `callers` groups by it; `impact` groups by crate and prints it in parentheses after the line.
-- Hit lines are `path:line  enclosing`, with `  [test]` appended for test code; `-` when the ref
+- Hit lines are `path:line  enclosing`, with two spaces and `[test]` appended for test code; `-` when the ref
   has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
 - `--json` errors (no match, ambiguous, no index, not a git repo) print the same object with an
   `error` string; `hits` holds the candidates of an ambiguous name. `enclosing` and `crate_name`
@@ -170,7 +170,7 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
 
 ## Import references in callers and impact
 
-rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index and on the workboard `rust-server.scip`: no occurrence has role 2). So the loader marks a reference as an import when its source line, trimmed, is part of a `use` statement: from a line starting `use ` or `pub use `, `pub(crate) use `, `pub(super) use `, `pub(in ...) use ` through the line holding its `;`. Each file is scanned once at load. `callers` and `impact` drop only those; other module-level references stay, with the module or `-` as enclosing. `refs` is unchanged.
+rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index and on the workboard `rust-server.scip`: no occurrence has role 2). So the loader marks a reference as an import when its source line, trimmed, is part of a `use` statement: from a line starting with `use`, `pub use`, `pub(crate) use`, `pub(super) use` or `pub(in ...) use` and a space, through the line holding its `;`. Each file is scanned once at load. `callers` and `impact` drop only those; other module-level references stay, with the module or `-` as enclosing. `refs` is unchanged.
 
 ## Later work (speed)
 
