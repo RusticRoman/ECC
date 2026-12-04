@@ -63,8 +63,13 @@ carry their own `[workspace]` table so cargo does not walk up into the ECC works
   manifests no workspace lists as a member. Manifests under `tests/fixtures/` are skipped, and
   their files are left out of every root's hashes. Members come from `cargo metadata --no-deps`; when it fails (a broken manifest mid
   refactor) members fall back to the package dirs under the workspace, so discovery never fails
-  on a broken tree. Name is the dir with `/` as `-`, `root` for the git root itself; when two dirs give the
-  same name (`a/b` and `a-b`) each gets `-` plus the first 8 hex digits of the SHA-256 of its dir.
+  on a broken tree. Name is `root` for the git root and the dir with `/` as `-` when no dir
+  part holds a `-` (`rust/server` is `rust-server`). A dir with a `-` in a part, or the dir
+  `root`, gets `--` plus the first 8 hex digits of the SHA-256 of its dir (`rust/wb-tray` is
+  `rust-wb-tray--<hash>`). Plain names never hold `--`, so a name depends only on its own dir
+  and adding `a-b` next to `a/b` does not rename `a/b`. Names from before this scheme that had a
+  `-` in a dir part come up `not indexed` once and are rebuilt. A manifest entry whose `dir`
+  differs from the root's dir counts as not indexed, and its `.scip` is not loaded.
 - Manifest rule for path-dependency packages (Ruling 8): rust-analyzer 1.96 indexes only files
   under the directory it runs on, so `solo`'s index never holds `ws/alpha` files. A root's
   manifest entry hashes its own indexed files, every `.rs` file under its dir (nested roots

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::model::GraphError;
+use crate::model::{GraphError, RootIndex};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -60,6 +60,12 @@ impl Manifest {
         )?;
         std::fs::rename(tmp, dir.join("manifest.json"))?;
         Ok(())
+    }
+}
+
+impl RootEntry {
+    pub(crate) fn built_for(&self, git_root: &Path, root: &RootIndex) -> bool {
+        self.dir == root.dir && git_root.join(&self.scip).is_file()
     }
 }
 

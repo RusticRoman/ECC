@@ -98,7 +98,13 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     let rebuild = ensure_rebuild(&git_root, &fresh, manifest.as_ref(), &Runner::from_env());
     let built: Vec<RootIndex> = roots
         .into_iter()
-        .filter(|r| git_root.join(&r.scip).is_file())
+        .filter(|r| {
+            git_root.join(&r.scip).is_file()
+                && manifest
+                    .as_ref()
+                    .and_then(|m| m.roots.get(&r.name))
+                    .is_none_or(|e| e.dir == r.dir)
+        })
         .collect();
     let mut out = Out {
         status: if built.is_empty() {

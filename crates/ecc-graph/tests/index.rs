@@ -207,20 +207,25 @@ fn missing_root_reported() {
         .contains(&"[ecc-graph] not indexed: solo".to_string()));
 }
 
-/// Roots whose dirs map to the same name (a/b and a-b) get distinct names and index files.
+/// Roots whose dirs map to the same name (a/b and a-b) get distinct names, and adding a-b leaves a/b's name unchanged.
 #[test]
 fn colliding_root_names_stay_distinct() {
     let root = empty_repo("name-collision");
-    for dir in ["a/b", "a-b"] {
+    let add = |dir: &str| {
         std::fs::create_dir_all(root.join(dir)).unwrap();
         std::fs::write(
             root.join(dir).join("Cargo.toml"),
             "[package]\nname = \"x\"\nversion = \"0.1.0\"\n",
         )
         .unwrap();
-    }
+    };
+    add("a/b");
+    let before = discover(&root).unwrap();
+    add("a-b");
     let roots = discover(&root).unwrap();
     assert_eq!(roots.len(), 2);
     assert_ne!(roots[0].name, roots[1].name);
     assert_ne!(roots[0].scip, roots[1].scip);
+    let ab = roots.iter().find(|r| r.dir == "a/b").unwrap();
+    assert_eq!((&ab.name, &ab.scip), (&before[0].name, &before[0].scip));
 }

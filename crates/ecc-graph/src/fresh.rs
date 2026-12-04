@@ -47,7 +47,7 @@ pub fn check(git_root: &Path, roots: &[RootIndex], m: Option<&Manifest>) -> Fres
     for root in roots {
         let entry = m
             .and_then(|m| m.roots.get(&root.name))
-            .filter(|e| git_root.join(&e.scip).is_file());
+            .filter(|e| e.built_for(git_root, root));
         let Some(entry) = entry else {
             f.missing.push(shown(&root.dir));
             continue;

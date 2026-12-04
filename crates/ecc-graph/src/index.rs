@@ -87,7 +87,7 @@ pub fn index(
         let indexed = m
             .roots
             .get(&root.name)
-            .is_some_and(|e| git_root.join(&e.scip).is_file());
+            .is_some_and(|e| e.built_for(git_root, root));
         if only_stale && indexed && !fresh.changed.contains_key(&root.name) {
             continue;
         }

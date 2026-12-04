@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -147,16 +147,6 @@ pub fn discover(git_root: &Path) -> Result<Vec<RootIndex>, GraphError> {
             git_root: git_root.to_path_buf(),
         });
     }
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for r in &roots {
-        *seen.entry(r.name.clone()).or_default() += 1;
-    }
-    for r in &mut roots {
-        if seen[&r.name] > 1 {
-            r.name = format!("{}-{}", r.name, &sha256_hex(r.dir.as_bytes())[..8]);
-            r.scip = scip_path(&r.name);
-        }
-    }
     roots.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(roots)
 }
@@ -177,12 +167,22 @@ fn has_table(text: &str, table: &str) -> bool {
     })
 }
 
-fn root_index(dir: String, members: Vec<String>) -> RootIndex {
-    let name = if dir.is_empty() {
+fn root_name(dir: &str) -> String {
+    if dir.is_empty() {
         "root".to_string()
+    } else if dir == "root" || dir.split('/').any(|p| p.contains('-')) {
+        format!(
+            "{}--{}",
+            dir.replace('/', "-"),
+            &sha256_hex(dir.as_bytes())[..8]
+        )
     } else {
         dir.replace('/', "-")
-    };
+    }
+}
+
+fn root_index(dir: String, members: Vec<String>) -> RootIndex {
+    let name = root_name(&dir);
     RootIndex {
         scip: scip_path(&name),
         name,
