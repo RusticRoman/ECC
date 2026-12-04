@@ -45,6 +45,34 @@ also has a library at the same depth resolves to the library. `raw_symbol` strip
 before descriptor parsing. Two targets of one package now give two defs with the same display (`wb::main`), so a
 name or `::` query lists both and `path:line` picks one.
 
+## Library and test-target twins (Rust inspection Task 1)
+
+`Document.position_encoding` is `1`, `UTF8CodeUnitOffsetFromLineStart`, on every document of
+`mini-ws.scip` (rust-analyzer 1.96.1), so an occurrence column is a byte offset into its line. A
+column that is not a char boundary reads as a `crate::` lead.
+
+For a reference to a symbol defined in more than one file, the loader reads the path text at
+the reference (`lead` in `load.rs`). A reference from another package, or one whose path starts
+with the package's lib name (dashes as underscores), goes to the lowest-rank def file when that
+file is the library (rank 0), also when the reference file holds its own copy. A `crate`,
+`self` or `super` lead keeps the rule above. A token on a `use` line takes the first segment of
+its `use` statement; a bare name takes the first segment of the `use` statement in the same file
+that names it, else the rule above. Only shared symbols are read this way. `resolve` picks the
+one def outside test paths when the others are all under test paths, and `deps` on a module path
+(one holding `::`) drops members under test paths when the module also has members outside
+them. A crate-level `deps gamma-tools` keeps the crate's integration-test items as members, as
+before: they are the crate's own items, not twins of a library module. A `.scip` file is loaded only
+when the manifest holds an entry of that name with the same dir.
+
+Limits kept:
+
+- a package whose `[lib] name` differs from its package name: its lib-name lead is not
+  recognised, so such references fall back to the `crate::` rule;
+- a glob import (`use p::*;`): a bare name it brings in has no `use` statement naming it, so it
+  falls back to the `crate::` rule;
+- a tie between `src/lib.rs` and `src/main.rs` for a `crate::` path: the rule above picks the
+  library.
+
 ## Display paths
 
 `display` is the crate name (dashes as underscores) plus descriptor names. `crate/` is dropped,

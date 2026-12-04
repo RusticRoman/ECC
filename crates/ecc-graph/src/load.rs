@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -10,7 +11,7 @@ use scip::types::symbol_information::Kind as ScipKind;
 use scip::types::{Descriptor, Document, Index, SymbolInformation, SymbolRole};
 
 use crate::model::{
-    crate_key, pick_owner, under, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex,
+    crate_key, pick_owner, same_crate, under, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex,
 };
 use crate::ranges::{innermost, Span};
 
@@ -134,20 +135,27 @@ fn kind_of(info: Option<&SymbolInformation>, parsed: &Parsed) -> Kind {
     }
 }
 
-fn import_lines(file: &Path) -> Vec<bool> {
-    let text = std::fs::read_to_string(file).unwrap_or_default();
+fn use_body(line: &str) -> Option<&str> {
+    let t = line.trim_start();
+    if let Some(r) = t.strip_prefix("use ") {
+        return Some(r);
+    }
+    let r = t.strip_prefix("pub")?;
+    let r = match r.strip_prefix('(') {
+        Some(r) => r.split_once(')')?.1,
+        None => r,
+    };
+    if !r.starts_with(char::is_whitespace) {
+        return None;
+    }
+    r.trim_start().strip_prefix("use ")
+}
+
+fn import_lines(text: &[&str]) -> Vec<bool> {
     let mut open = false;
-    text.lines()
+    text.iter()
         .map(|line| {
-            let t = line.trim_start();
-            let starts = t.starts_with("use ")
-                || t.strip_prefix("pub").is_some_and(|r| {
-                    let r = r
-                        .strip_prefix('(')
-                        .map_or(r, |r| r.split_once(')').map_or("", |p| p.1));
-                    r.trim_start().starts_with("use ") && r.starts_with(char::is_whitespace)
-                });
-            open |= starts;
+            open |= use_body(line).is_some();
             let hit = open;
             if open && line.contains(';') {
                 open = false;
@@ -155,6 +163,103 @@ fn import_lines(file: &Path) -> Vec<bool> {
             hit
         })
         .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lead {
+    Lib,
+    Own,
+}
+
+fn is_ident(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn first_segment(body: &str) -> &str {
+    let body = body.trim_start();
+    let body = body.strip_prefix("::").unwrap_or(body).trim_start();
+    let end = body.find(|c: char| !is_ident(c)).unwrap_or(body.len());
+    &body[..end]
+}
+
+fn use_at<'t>(text: &[&'t str], line: usize) -> Option<&'t str> {
+    for i in (0..=line).rev() {
+        let l = text.get(i)?;
+        if i < line && l.contains(';') {
+            return None;
+        }
+        if let Some(body) = use_body(l) {
+            return Some(body);
+        }
+    }
+    None
+}
+
+fn names(statement: &str, name: &str) -> bool {
+    statement.split(|c: char| !is_ident(c)).any(|w| w == name)
+}
+
+fn use_naming<'t>(text: &[&'t str], name: &str) -> Option<&'t str> {
+    let mut i = 0;
+    while i < text.len() {
+        let Some(body) = use_body(text[i]) else {
+            i += 1;
+            continue;
+        };
+        let mut statement = body.to_string();
+        while !text[i].contains(';') && i + 1 < text.len() {
+            i += 1;
+            statement.push(' ');
+            statement.push_str(text[i]);
+        }
+        let statement = statement.split(';').next().unwrap_or_default();
+        if names(statement, name) {
+            return Some(body);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn path_lead(before: &str) -> Option<&str> {
+    let mut first = None;
+    let mut rest = before;
+    while let Some(r) = rest.strip_suffix("::") {
+        let prefix = r.trim_end_matches(is_ident);
+        if prefix.len() == r.len() {
+            break;
+        }
+        first = Some(&r[prefix.len()..]);
+        rest = prefix;
+    }
+    first
+}
+
+pub(crate) fn lead(text: &[&str], line: u32, col: u32, name: &str, lib: &str) -> Lead {
+    let line = line as usize;
+    let Some(l) = text.get(line) else {
+        return Lead::Own;
+    };
+    let col = col as usize;
+    if !l.is_char_boundary(col) {
+        return Lead::Own;
+    }
+    let first = match use_at(text, line) {
+        Some(body) => Some(first_segment(body)),
+        None => match path_lead(&l[..col]) {
+            Some(seg)
+                if !matches!(seg, "crate" | "self" | "super" | "Self") && !same_crate(lib, seg) =>
+            {
+                use_naming(text, seg).map(first_segment)
+            }
+            Some(seg) => Some(seg),
+            None => use_naming(text, name).map(first_segment),
+        },
+    };
+    match first {
+        Some(seg) if same_crate(lib, seg) => Lead::Lib,
+        _ => Lead::Own,
+    }
 }
 
 pub(crate) fn is_test_path(path: &str) -> bool {
@@ -232,20 +337,28 @@ impl Keys {
         }
     }
 
-    fn target<'a>(&self, symbol: &'a str, from: &str) -> Cow<'a, str> {
-        match self.shared.get(symbol) {
-            Some(paths) if paths.iter().any(|p| p == from) => {
-                Cow::Owned(format!("{symbol}{KEY_SEP}{from}"))
-            }
-            Some(paths) => {
-                let near = paths
-                    .iter()
-                    .min_by_key(|p| Reverse(ancestor_depth(p, from)))
-                    .map_or("", String::as_str);
-                Cow::Owned(format!("{symbol}{KEY_SEP}{near}"))
-            }
-            None => Cow::Borrowed(symbol),
-        }
+    fn target<'a>(
+        &self,
+        symbol: &'a str,
+        from: &str,
+        lead: Lead,
+        same_package: bool,
+    ) -> Cow<'a, str> {
+        let Some(paths) = self.shared.get(symbol) else {
+            return Cow::Borrowed(symbol);
+        };
+        let lib = paths
+            .first()
+            .filter(|p| (!same_package || lead == Lead::Lib) && target_rank(p) == 0);
+        let pick = match lib {
+            Some(p) => p.as_str(),
+            None if paths.iter().any(|p| p == from) => from,
+            None => paths
+                .iter()
+                .min_by_key(|p| Reverse(ancestor_depth(p, from)))
+                .map_or("", String::as_str),
+        };
+        Cow::Owned(format!("{symbol}{KEY_SEP}{pick}"))
     }
 }
 
@@ -290,7 +403,15 @@ struct Builder {
 
 impl Builder {
     fn add_document(&mut self, git_root: &Path, path: &str, doc: &Document) {
+        let source: OnceCell<String> = OnceCell::new();
+        let mut text: Option<Vec<&str>> = None;
         let mut imports: Option<Vec<bool>> = None;
+        let own_crate = doc
+            .occurrences
+            .iter()
+            .filter(|o| global(&o.symbol) && is_def(o.symbol_roles))
+            .find_map(|o| Parsed::of(&o.symbol))
+            .map(|p| p.crate_name);
         let info: HashMap<&str, &SymbolInformation> =
             doc.symbols.iter().map(|s| (s.symbol.as_str(), s)).collect();
         let bodies: Vec<(Span, Cow<str>)> = doc
@@ -329,14 +450,37 @@ impl Builder {
                 .insert((loc.path.clone(), loc.line, occ.symbol.clone()))
             {
                 let enclosing = innermost(&bodies, &span).map(|c| c.to_string());
+                let lines = text.get_or_insert_with(|| {
+                    source
+                        .get_or_init(|| {
+                            std::fs::read_to_string(git_root.join(path)).unwrap_or_default()
+                        })
+                        .lines()
+                        .collect()
+                });
                 let import = imports
-                    .get_or_insert_with(|| import_lines(&git_root.join(path)))
+                    .get_or_insert_with(|| import_lines(lines))
                     .get(span.start.line as usize)
                     .copied()
                     .unwrap_or(false);
+                let shared = self.keys.shared.contains_key(&occ.symbol);
+                let (how, same_package) = match shared.then(|| Parsed::of(&occ.symbol)).flatten() {
+                    Some(p) => {
+                        let name = p.descriptors.last().map_or("", |d| d.name.as_str());
+                        (
+                            lead(lines, span.start.line, span.start.col, name, &p.crate_name),
+                            own_crate.as_ref().is_none_or(|c| *c == p.crate_name),
+                        )
+                    }
+                    None => (Lead::Own, true),
+                };
                 self.graph
                     .refs
-                    .entry(self.keys.target(&occ.symbol, path).into_owned())
+                    .entry(
+                        self.keys
+                            .target(&occ.symbol, path, how, same_package)
+                            .into_owned(),
+                    )
                     .or_default()
                     .push(Ref {
                         loc,
@@ -457,7 +601,8 @@ fn link_traits(g: &mut Graph, keys: &Keys) {
             let method = format!("{}{method}().", raw_symbol(t));
             (
                 def.symbol.clone(),
-                keys.target(&method, &def.loc.path).into_owned(),
+                keys.target(&method, &def.loc.path, Lead::Own, true)
+                    .into_owned(),
             )
         }));
     }

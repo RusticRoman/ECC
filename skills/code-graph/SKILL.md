@@ -105,6 +105,8 @@ Queries never wait for a rebuild. `ecc-graph index` rebuilds in the foreground i
 - `deps` has the same blind spots as `unused`, so a clean `used by:` is not proof that nothing
   else uses the module. `needs:` skips std and external crates. `cycle:` is crate-level only: no
   line means no crate-level cycle, not that the module's internal paths are untangled.
+- A name that a library and a test target under `tests/` both define resolves to the library
+  copy; reach the test-target copy by `path:line`.
 
 ## Examples
 

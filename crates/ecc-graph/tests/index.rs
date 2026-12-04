@@ -229,3 +229,43 @@ fn colliding_root_names_stay_distinct() {
     let ab = roots.iter().find(|r| r.dir == "a/b").unwrap();
     assert_eq!((&ab.name, &ab.scip), (&before[0].name, &before[0].scip));
 }
+
+fn defs_total(root: &Path) -> String {
+    let out = runner(&[])
+        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
+        .args(["defs", "total"])
+        .current_dir(root)
+        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn rewrite_ws_entry(root: &Path, edit: impl FnOnce(&mut Manifest)) {
+    let mut m = manifest(root);
+    edit(&mut m);
+    m.write_atomic(&index_dir(root)).unwrap();
+    assert!(index_dir(root).join("ws.scip").is_file());
+}
+
+/// A .scip file whose name has no manifest entry is not loaded.
+#[test]
+fn scip_without_manifest_entry_is_not_loaded() {
+    let root = indexed("no-entry-not-loaded");
+    rewrite_ws_entry(&root, |m| {
+        m.roots.remove("ws");
+    });
+    let text = defs_total(&root);
+    assert!(!text.lines().any(|l| l.starts_with("ws/")), "{text}");
+}
+
+/// A .scip file whose manifest entry names another dir is not loaded.
+#[test]
+fn manifest_entry_for_other_dir_is_not_loaded() {
+    let root = indexed("other-dir-not-loaded");
+    rewrite_ws_entry(&root, |m| {
+        m.roots.get_mut("ws").expect("ws entry").dir = "elsewhere".into();
+    });
+    let text = defs_total(&root);
+    assert!(!text.lines().any(|l| l.starts_with("ws/")), "{text}");
+}

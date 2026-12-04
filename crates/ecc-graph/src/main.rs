@@ -103,7 +103,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 && manifest
                     .as_ref()
                     .and_then(|m| m.roots.get(&r.name))
-                    .is_none_or(|e| e.dir == r.dir)
+                    .is_some_and(|e| e.dir == r.dir)
         })
         .collect();
     let mut out = Out {

@@ -273,3 +273,200 @@ both calls into it and is called from it. SKILL.md documents both with their bli
 
 Work breakdown: task 7 `effort: low` (`unused`), task 8 `effort: low` (`deps`), both commands
 over the existing model.
+
+## Addendum 2026-12-03: Rust inspection
+
+Roman asked on 2026-12-03 for a plan covering three additions: queries over a diff (A), a health
+report from cargo tools (B), and reachability queries (C). A fourth item (T) comes from the
+verification of the code-graph final run and is a precondition for A and C. Plan:
+`docs/superpowers/plans/2026-12-03-rust-inspection.md`.
+
+### T: library and test-target twins
+
+A SCIP symbol is the same string for every target of a package, so `wb_views::filters` names
+both the library module and the `filters` module of the test target `tests/tt4_views.rs`. On
+workboard at 14e3d61d this gives wrong answers today: `tests/tt4_views/serve.rs:169`
+(`wb_views::filters::VIEWS`) is filed under the test-target module, `deps wb_views::filters`
+counts the test file's items as module members (2 `needs:` lines under `tests/`), and
+`wb_views::overview::view` is ambiguous between the library function and a test helper.
+
+- **Reference target.** For a reference to a symbol defined in more than one file:
+  1. the reference file belongs to another package: the library's definition (lowest target rank);
+  2. the path text at the reference starts with the package's lib name (`-` read as `_`): the
+     library's definition, also when the reference file holds its own copy;
+  3. the path starts with `crate`, `self` or `super`: the rule in force today (own file, then the
+     closest ancestor dir);
+  4. a bare name: the `use` statement in the same file that names it decides by its first
+     segment under rules 2 and 3; with no such `use`, rule 3.
+  A token on a `use` line is read from the first segment of its `use` statement.
+- **Resolve.** A name or path that matches one definition outside test paths and one or more
+  inside them resolves to the one outside. The others stay reachable by `path:line`.
+- **`deps` members.** When a module path matches definitions both outside and inside test paths,
+  only those outside are members.
+- **Load filter.** A `.scip` file is loaded only when the manifest holds an entry of that name
+  with the same dir.
+
+Limits kept and listed in NOTES.md: a package whose `[lib] name` differs from its package name,
+a glob import, and a tie between `src/lib.rs` and `src/main.rs` for a `crate::` path.
+
+Done =
+
+- T1: on workboard-pilot `refs wb_views::filters` exits 0 and lists
+  `rust/server/wb-views/tests/tt4_views/serve.rs:169` and
+  `rust/server/wb-views/tests/tt4_views/filters.rs:76`.
+- T2: `deps wb_views::filters` has no line under a `tests/` dir in its `needs:` group.
+- T3: `callers wb_views::overview::view` exits 0 (no `ambiguous:` line). All three under 1 s.
+
+### A: queries over a diff
+
+**Changed set.** `--base REV` (default `HEAD`) is compared with the working tree:
+`git diff -U0 <merge-base of REV and HEAD> -- '*.rs'`, plus untracked `.rs` files as whole-file
+changes. Per file the index decides which side of the diff its line numbers belong to: the
+working file's SHA-256 equals the manifest hash - new-side ranges; else the base blob's SHA-256
+equals it - old-side ranges; else the file is unmapped, as is a file the manifest does not list.
+A deleted file counts every function the index holds for it. A definition is changed when a changed
+line is its own definition line, or lies in its body and in no smaller function body. Modules
+and the crate root never count. A hunk with no lines on the mapped side counts as its anchor line.
+
+Status lines, in this order after the freshness lines:
+
+- `[ecc-graph] changed: {n} defs in {f} files against {base}`
+- `[ecc-graph] unmapped: {path}` once per file whose index is from another version
+- `[ecc-graph] {n} changed lines outside any function (types, consts, impl headers, macros): {files}`
+
+**`ecc-graph diff-impact [--base REV] [--depth N]`** (depth default 1). For each changed
+definition, its callers whose enclosing definition is not itself changed. Output: one group per
+changed definition, header `{display} ({path}:{line}):`, then the usual hit lines. Changed
+definitions with no such caller go on one status line
+`[ecc-graph] no callers outside the change: {display}, {display}`. No changed definition:
+`[ecc-graph] changed: 0 defs in 0 files against {base}`, exit 0.
+
+**`ecc-graph tests-for [--base REV] [--nextest] [SYMBOL...]`.** Test functions that reach the
+changed definitions (or the given symbols) through any number of calls, trait dispatch included
+as in `impact`. A test function is a function whose attribute lines, directly above its
+definition, hold an attribute whose last path segment is `test`, `rstest` or `test_case`.
+Output: `path:line  display` of each test function, grouped by package. Targets no test reaches:
+`[ecc-graph] no test reaches: {display}, {display}`.
+
+With `--nextest` stdout holds, after the status lines, one line per Cargo root:
+`cargo nextest run --manifest-path {root dir}/Cargo.toml -E '{expr}'`, where `{expr}` joins
+`(package(={package}) & ({tests}))` with ` | `, `{tests}` joins `test(={name})` with ` | `, and
+`{name}` is the display after the first `::`. An `rstest` or `test_case` function is written
+`test(/^{name}::/)`. More than 40 tests in a package collapse to `package(={package})`. No test
+at all: no command line, exit 0.
+
+Blind spot line for both: `[ecc-graph] diff queries cannot see: callers through macros or
+attributes that register handlers, dyn dispatch on traits from other crates, doctests, callers in
+other repos`.
+
+`commands/rust-review.md` and `agents/rust-reviewer.md` gain one step that runs `diff-impact`
+and `tests-for` and reads the callers the diff did not touch. The Tier 1 line in Roman's global
+rules changes only on his word; the proposed text is in the plan.
+
+Done =
+
+- A1: fixture tests for the three hash cases (new side, old side, unmapped), an untracked file,
+  and a deleted file pass.
+- A2: on workboard-pilot with one function body line edited in
+  `rust/server/wb-views/src/spend.rs`, `diff-impact` exits 0 under 1 s and prints a `changed: 1 defs`
+  line; `tests-for --nextest` prints one `cargo nextest run` line or the `no test reaches` line.
+  The edit is reverted by the gate.
+- A3: `rust-review` command and agent name both commands; SKILL.md has both rows.
+
+### B: `ecc-graph health`
+
+`ecc-graph health [--root DIR] [--only compile|robust|speed]... [--report-only] [--runner CMD]`
+runs cargo tools on one Cargo root (the root holding the cwd, or `--root`; with several roots and
+none chosen: `[ecc-graph] health needs a Cargo root: cd into one or pass --root (roots: {dirs})`,
+exit 2). Collection and report are separate: each step writes `raw/{step}.out`, `raw/{step}.err`
+and `raw/{step}.json` (`step, argv, exit, seconds, skipped`) under
+`<git root>/.ecc-graph/health/{root name}/`; `report.md` and `health.json` are rendered from those
+files, and `--report-only` renders without running anything. `--runner` (or `ECC_HEALTH_RUNNER`)
+is a command prefix for the steps that compile (`timings`, `clippy`, `llvm-lines`, `bloat`), with
+`{out}` replaced by the health dir relative to the git root (`heavy -p {out} --`). `ECC_HEALTH_CARGO`
+names the cargo binary (default `cargo`). Health has no time limit and exits 0 once the report is
+written, whatever the steps returned.
+
+| Step | Group | Needs | Command | Report |
+|---|---|---|---|---|
+| `timings` | compile | cargo | `cargo build --timings --target-dir target/health` | total seconds, 10 slowest units |
+| `dups` | compile | cargo | `cargo tree -d --prefix depth --format {p}` | packages built in 2+ versions |
+| `test-bins` | compile | cargo | `cargo metadata --no-deps --format-version 1` | `test` targets per package, more than 3 flagged |
+| `llvm-lines` | compile | `cargo-llvm-lines` | `cargo llvm-lines -p {package} --lib` for the 3 slowest workspace libs | first 15 lines each |
+| `machete` | compile | `cargo-machete` | `cargo machete` | output as is |
+| `clippy` | robust, speed | cargo | `cargo clippy --workspace --message-format=json -- {lints}` | count per package and lint |
+| `audit` | robust | `cargo-audit` | `cargo audit --json` | vulnerability count and ids |
+| `unsafe` | robust | - | source scan | lines holding the `unsafe` keyword per package, test paths excluded |
+| `bloat` | speed | `cargo-bloat` | `cargo bloat --release --crates -n 15 --message-format json -p {package}` for up to 3 packages with a `bin` target | 15 largest crates each |
+
+Clippy lints, all as `-W`: robust `clippy::unwrap_used`, `clippy::expect_used`,
+`clippy::indexing_slicing`, `clippy::panic`, `clippy::await_holding_lock`,
+`clippy::await_holding_refcell_ref`; speed `clippy::perf`, `clippy::large_enum_variant`,
+`clippy::redundant_clone`, `clippy::needless_collect`. No `--all-targets`, so test code is not
+counted. The counts are a report; nothing fails on them.
+
+A tool that is not installed is a skipped step with its install command
+(`cargo install --locked cargo-llvm-lines`), listed under `## Skipped`. A step that exits
+non-zero without usable output is listed under `## Failed` with its exit code and `.err` path.
+The `timings` step copies `cargo-timing.html` to `raw/timings.html` and removes `target/health`. Report sections: `# Rust health: {root dir}`,
+`## Compile time`, `## Robustness`, `## Runtime and size`, `## Skipped`, `## Failed`.
+
+Skill `skills/rust-health/SKILL.md` documents the command, the steps and how to read each
+section. No new slash command or agent.
+
+Done =
+
+- B1: fixture tests parse a `cargo-timing.html` holding `const UNIT_DATA = [...]`, clippy JSON
+  lines, `cargo tree -d` output, `cargo metadata` targets, `cargo audit --json` and
+  `cargo bloat` JSON into the `health.json` fields named in the plan.
+- B2: with a cargo whose `--list` output lacks `machete`, the report lists `machete` under `## Skipped`
+  with `cargo install --locked cargo-machete`, and the exit code is 0.
+- B3: on workboard-pilot `health --root rust/server --only compile` writes a `report.md` whose
+  `## Compile time` section holds a total and 10 unit lines.
+- B4: `skills/rust-health` is registered (install module, stack mapping, triggers, counts).
+
+### C: reachability
+
+**`ecc-graph reaches <from> <to>`.** Shortest call path. `<from>` is a function, or a module
+path or file (every function in it, as in `deps`). `<to>` is an indexed symbol, or a path of a
+symbol outside the index (`std::thread::sleep`, `Option::unwrap`), matched against the display of
+referenced symbols with no definition: equal, or ending with `::{to}`, generic arguments
+ignored. A step follows a reference inside a function body to a function or method; a trait
+method also leads to each of its impls. Output: `[ecc-graph] reaches: {from} -> {to} in {n} calls`,
+then one hit line per call site from first to last. No path:
+`[ecc-graph] no call path from {from} to {to}`, exit 0. `<to>` matching nothing:
+`[ecc-graph] no symbol matches {to}`, exit 2.
+
+**`ecc-graph untested [--crate C] [--all]`.** Functions and methods that no test function
+reaches through calls (same steps as `reaches`, starting from every test function as defined in
+A). Default: `pub` ones; `--all` adds private ones and trait impl methods. `main`, test code and
+test functions are never listed. Status lines `[ecc-graph] {r} of {m} functions reached by tests`
+and `[ecc-graph] untested cannot see: handlers registered by macros or attributes, dyn dispatch
+on traits from other crates, doctests, tests in other repos; this is the static call graph, not
+coverage`. Header `not reached by any test:`, then `path:line  display` lines.
+
+**`ecc-graph rebuild-cost <file>`.** The package that owns the file and every workspace package
+that depends on it, directly or through others, across Cargo roots. Per package: seconds from
+the `timings` data of the last `health` run (`-` when there is none) and one of `owner`,
+`uses this file` (holds a non-import reference to a definition in the file) or `depends only`.
+First line `rebuilds: {n} crates, {s} s` (`{s}` is `-` without timings), then
+`{package}  {seconds}  {relation}` sorted by seconds descending, then name. Status line without
+timings: `[ecc-graph] no timings: run ecc-graph health --only compile`. Under 2 s on workboard.
+
+All three take `--json`; `rebuild-cost` adds a `crates` array and `total_seconds`.
+
+Done =
+
+- C1: fixture tests: a path through a trait method to its impl, a path to `std::thread::sleep`
+  and to `Option::unwrap`, no path, a cycle in the call graph, an unknown `<to>`.
+- C2: fixture tests: `untested` lists an uncalled `pub fn`, omits one a test reaches through two
+  calls, and `--all` adds a private one; the count line is right.
+- C3: fixture tests: `rebuild-cost` on a fixture file names the owner and its dependents with
+  the right relation, with and without timings.
+- C4: on workboard-pilot `reaches rust/server/wbd/src/main.rs std::env::var`, `untested --crate wb-views` and
+  `rebuild-cost rust/server/wb-views/src/spend.rs` exit 0, the first two under 1 s, the third
+  under 2 s.
+
+Work breakdown: T `effort: medium`; A changed set `medium`, `diff-impact` `low`, `tests-for`
+`medium`, review wiring not Rust; B framework `medium`, robust steps `low`, remaining steps and
+skill `low`; C `reaches` `medium`, `untested` `low`, `rebuild-cost` `low`.

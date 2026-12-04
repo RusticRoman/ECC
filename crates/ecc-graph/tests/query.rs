@@ -753,3 +753,82 @@ fn unused_impl_header_shapes() {
     }
     assert!(!names.contains(&"alpha::Mark"), "{names:?}");
 }
+
+fn twin_occ(desc: &str, line: i32, body: Option<[i32; 4]>) -> Occurrence {
+    Occurrence {
+        symbol: format!("rust-analyzer cargo p 0.1.0 {desc}"),
+        ..occ(desc, line, body)
+    }
+}
+
+fn twin_graph(name: &str) -> Graph {
+    let dir = tmp("ecc-graph-query", name);
+    let doc = |path: &str, occurrences: Vec<Occurrence>| Document {
+        relative_path: path.into(),
+        occurrences,
+        ..Default::default()
+    };
+    let index = Index {
+        documents: vec![
+            doc(
+                "src/lib.rs",
+                vec![
+                    twin_occ("connect().", 0, Some([0, 0, 0, 19])),
+                    twin_occ("other().", 1, Some([1, 0, 1, 17])),
+                ],
+            ),
+            doc(
+                "src/m.rs",
+                vec![
+                    twin_occ("m/f().", 0, Some([0, 0, 2, 1])),
+                    twin_occ("other().", 1, None),
+                ],
+            ),
+            doc(
+                "tests/a.rs",
+                vec![
+                    twin_occ("connect().", 0, Some([0, 0, 0, 15])),
+                    twin_occ("helper().", 1, Some([1, 0, 1, 20])),
+                ],
+            ),
+            doc(
+                "tests/a/m.rs",
+                vec![
+                    twin_occ("m/g().", 0, Some([0, 0, 2, 1])),
+                    twin_occ("helper().", 1, None),
+                ],
+            ),
+        ],
+        ..Default::default()
+    };
+    let scip = dir.join("p.scip");
+    std::fs::write(&scip, index.write_to_bytes().unwrap()).unwrap();
+    let root = RootIndex {
+        name: "p".into(),
+        dir: "p".into(),
+        scip,
+        members: vec!["p".into()],
+    };
+    Graph::load(&dir, &[root]).unwrap()
+}
+
+/// A path matching one def outside test paths and a twin inside them resolves to the one outside; the twin stays reachable by path:line.
+#[test]
+fn resolve_prefers_library_over_test_twin() {
+    let g = twin_graph("twin-resolve");
+    assert_eq!(one(&g, "p::connect").loc.path, "p/src/lib.rs");
+    assert_eq!(one(&g, "p/tests/a.rs:1").loc.path, "p/tests/a.rs");
+}
+
+/// When a module path matches defs outside and inside test paths, only those outside are deps members.
+#[test]
+fn deps_members_skip_test_twin() {
+    let d = deps(&twin_graph("twin-deps"), "p::m").expect("p::m matches");
+    assert!(!d.needs.is_empty());
+    let under_tests: Vec<&Hit> = d
+        .needs
+        .iter()
+        .filter(|h| h.path.starts_with("p/tests/"))
+        .collect();
+    assert!(under_tests.is_empty(), "{under_tests:?}");
+}

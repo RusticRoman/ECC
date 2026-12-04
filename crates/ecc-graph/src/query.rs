@@ -75,6 +75,10 @@ pub fn resolve<'a>(g: &'a Graph, input: &str) -> Resolved<'a> {
         None => g.defs().filter(|d| d.name == input).collect(),
     };
     found.sort_by(|a, b| a.loc.cmp(&b.loc));
+    let mut outside = found.iter().filter(|d| !is_test_path(&d.loc.path));
+    if let (Some(d), None) = (outside.next(), outside.next()) {
+        return Resolved::One(d);
+    }
     match found.len() {
         0 => Resolved::None,
         1 => Resolved::One(found[0]),
@@ -484,7 +488,8 @@ pub struct Deps {
 fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a str> {
     let want = crate_key(module);
     let prefix = format!("{want}::");
-    g.defs()
+    let found: Vec<&Def> = g
+        .defs()
         .filter(|d| {
             if is_file {
                 d.loc.path == module
@@ -492,6 +497,11 @@ fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a st
                 (d.kind == Kind::Module && d.display == want) || d.display.starts_with(&prefix)
             }
         })
+        .collect();
+    let has_outside = want.contains("::") && found.iter().any(|d| !is_test_path(&d.loc.path));
+    found
+        .into_iter()
+        .filter(|d| !has_outside || !is_test_path(&d.loc.path))
         .map(|d| d.symbol.as_str())
         .collect()
 }

@@ -415,3 +415,185 @@ fn ref_from_module_file_goes_to_closest_target() {
     );
     assert!(from_cli(run_in("wb/src/bin/tool.rs")).is_empty());
 }
+
+const LIB_RS: &str = "pub fn connect() {}\n";
+const TWIN_RS: &str = "fn connect() {}\n";
+
+fn connect_def(path: &str) -> Occurrence {
+    let (start, end) = if path == "src/lib.rs" {
+        (7, 19)
+    } else {
+        (3, 15)
+    };
+    occ(
+        &sym("p", "connect()."),
+        [0, start, start + 7],
+        Some([0, 0, 0, end]),
+    )
+}
+
+fn twin_graph(name: &str, files: Vec<(&str, &str, Vec<Occurrence>)>) -> Graph {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut documents = Vec::new();
+    for (path, text, occurrences) in files {
+        let file = dir.join("p").join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        documents.push(doc(path, occurrences));
+    }
+    let scip = write_index(&dir, "p.scip", documents);
+    let root = RootIndex {
+        name: "p".into(),
+        dir: "p".into(),
+        scip,
+        members: vec!["p".into()],
+    };
+    Graph::load(&dir, &[root]).unwrap()
+}
+
+fn sites_of(g: &Graph, name: &str, def_path: &str) -> Vec<(String, u32)> {
+    let d = g
+        .defs()
+        .find(|d| d.name == name && d.loc.path == def_path)
+        .unwrap_or_else(|| panic!("{name} defined in {def_path}"));
+    callers(g, d, 1)
+        .into_iter()
+        .map(|h| (h.path, h.line))
+        .collect()
+}
+
+/// A `p::` path in a test-target module goes to the library def, not the test-target twin.
+#[test]
+fn lib_path_from_test_module_goes_to_lib() {
+    let g = twin_graph(
+        "ecc-graph-twin-lib-path",
+        vec![
+            ("src/lib.rs", LIB_RS, vec![connect_def("src/lib.rs")]),
+            ("tests/a.rs", TWIN_RS, vec![connect_def("tests/a.rs")]),
+            (
+                "tests/common/mod.rs",
+                "pub fn setup() {\n    p::connect();\n}\n",
+                vec![
+                    occ(&sym("p", "common/setup()."), [0, 7, 12], Some([0, 0, 2, 1])),
+                    occ(&sym("p", "connect()."), [1, 7, 14], None),
+                ],
+            ),
+        ],
+    );
+    assert_eq!(
+        sites_of(&g, "connect", "p/src/lib.rs"),
+        [("p/tests/common/mod.rs".to_string(), 2)]
+    );
+    assert!(sites_of(&g, "connect", "p/tests/a.rs").is_empty());
+}
+
+/// A `crate::` path in a test-target module stays with the test-target twin.
+#[test]
+fn crate_path_from_test_module_stays_in_test_target() {
+    let g = twin_graph(
+        "ecc-graph-twin-crate-path",
+        vec![
+            ("src/lib.rs", LIB_RS, vec![connect_def("src/lib.rs")]),
+            ("tests/a.rs", TWIN_RS, vec![connect_def("tests/a.rs")]),
+            (
+                "tests/a/util.rs",
+                "pub fn util() {\n    crate::connect();\n}\n",
+                vec![
+                    occ(&sym("p", "util/util()."), [0, 7, 11], Some([0, 0, 2, 1])),
+                    occ(&sym("p", "connect()."), [1, 11, 18], None),
+                ],
+            ),
+        ],
+    );
+    assert_eq!(
+        sites_of(&g, "connect", "p/tests/a.rs"),
+        [("p/tests/a/util.rs".to_string(), 2)]
+    );
+    assert!(sites_of(&g, "connect", "p/src/lib.rs").is_empty());
+}
+
+/// A bare name imported by `use p::name;` goes to the library def.
+#[test]
+fn imported_lib_name_goes_to_lib() {
+    let g = twin_graph(
+        "ecc-graph-twin-imported",
+        vec![
+            ("src/lib.rs", LIB_RS, vec![connect_def("src/lib.rs")]),
+            ("tests/a.rs", TWIN_RS, vec![connect_def("tests/a.rs")]),
+            (
+                "tests/common/mod.rs",
+                "use p::connect;\n\npub fn setup() {\n    connect();\n}\n",
+                vec![
+                    occ(&sym("p", "connect()."), [0, 7, 14], None),
+                    occ(&sym("p", "common/setup()."), [2, 7, 12], Some([2, 0, 4, 1])),
+                    occ(&sym("p", "connect()."), [3, 4, 11], None),
+                ],
+            ),
+        ],
+    );
+    assert_eq!(
+        sites_of(&g, "connect", "p/src/lib.rs"),
+        [("p/tests/common/mod.rs".to_string(), 4)]
+    );
+    assert!(sites_of(&g, "connect", "p/tests/a.rs").is_empty());
+}
+
+/// A `p::` path in the file that holds the twin still goes to the library def.
+#[test]
+fn def_file_calling_lib_twin_goes_to_lib() {
+    let g = twin_graph(
+        "ecc-graph-twin-def-file",
+        vec![
+            ("src/lib.rs", LIB_RS, vec![connect_def("src/lib.rs")]),
+            (
+                "tests/a.rs",
+                "fn connect() {}\n\n#[test]\nfn it() {\n    p::connect();\n}\n",
+                vec![
+                    connect_def("tests/a.rs"),
+                    occ(&sym("p", "it()."), [3, 3, 5], Some([2, 0, 5, 1])),
+                    occ(&sym("p", "connect()."), [4, 7, 14], None),
+                ],
+            ),
+        ],
+    );
+    assert_eq!(
+        sites_of(&g, "connect", "p/src/lib.rs"),
+        [("p/tests/a.rs".to_string(), 5)]
+    );
+    assert!(sites_of(&g, "connect", "p/tests/a.rs").is_empty());
+}
+
+/// A ref from another package goes to the library def, not a build script nearer on disk.
+#[test]
+fn other_package_ref_goes_to_lib_not_build_script() {
+    let setup = sym("p", "setup().");
+    let g = twin_graph(
+        "ecc-graph-twin-other-package",
+        vec![
+            (
+                "build.rs",
+                "fn setup() {}\n",
+                vec![occ(&setup, [0, 3, 8], Some([0, 0, 0, 13]))],
+            ),
+            (
+                "src/lib.rs",
+                "pub fn setup() {}\n",
+                vec![occ(&setup, [0, 7, 12], Some([0, 0, 0, 17]))],
+            ),
+            (
+                "q/src/lib.rs",
+                "use p as base;\n\npub fn go() {\n    base::setup();\n}\n",
+                vec![
+                    occ(&sym("q", "go()."), [2, 7, 9], Some([2, 0, 4, 1])),
+                    occ(&setup, [3, 10, 15], None),
+                ],
+            ),
+        ],
+    );
+    assert_eq!(
+        sites_of(&g, "setup", "p/src/lib.rs"),
+        [("p/q/src/lib.rs".to_string(), 4)]
+    );
+    assert!(sites_of(&g, "setup", "p/build.rs").is_empty());
+}
