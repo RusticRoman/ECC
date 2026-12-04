@@ -196,7 +196,7 @@ fn fail(e: &GraphError, json: bool) -> i32 {
         eprintln!("{message}");
     }
     match e {
-        GraphError::NotGitRepo | GraphError::NoRoots { .. } => 2,
+        GraphError::NotGitRepo | GraphError::NoRoots { .. } | GraphError::Git { .. } => 2,
         _ => 1,
     }
 }

@@ -200,6 +200,18 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
 
 rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index and on the workboard `rust-server.scip`: no occurrence has role 2). So the loader marks a reference as an import when its source line, trimmed, is part of a `use` statement: from a line starting with `use`, `pub use`, `pub(crate) use`, `pub(super) use` or `pub(in ...) use` and a space, through the line holding its `;`. Each file is scanned once at load. `callers` and `impact` drop only those; other module-level references stay, with the module or `-` as enclosing. `refs` is unchanged.
 
+## Changed set (Rust inspection Task 2)
+
+- `git diff` runs with `--no-renames`: a renamed file is a deleted old path (every function the
+  index holds for it) plus a new path mapped like any other file. The `rename to` header is still
+  parsed by `hunks`.
+- A hunk anchored at line 0 (lines added at the top of a file) holds no line on that side and
+  counts nothing.
+- `files` in `changed: {n} defs in {f} files` counts the files that hold a changed definition.
+- A file listed by several roots is mapped by any of their hashes: new side if one equals the
+  working file, else old side if one equals the base blob.
+- `GraphError::Git` messages: `unknown revision {rev}`, `no merge base of {rev} and HEAD`.
+
 ## Later work (speed)
 
 - Every query runs `cargo metadata --no-deps` per workspace and `git ls-files` for discovery and

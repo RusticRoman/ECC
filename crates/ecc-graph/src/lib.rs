@@ -1,3 +1,4 @@
+mod changed;
 mod fresh;
 mod index;
 mod load;
@@ -9,6 +10,7 @@ mod query;
 mod ranges;
 mod roots;
 
+pub use changed::{changed, status_lines as changed_status_lines, Changed};
 pub use fresh::{check, ensure_rebuild, note_lines, status_lines, Freshness, Rebuild};
 pub use index::{index, Built, IndexReport, Runner};
 pub use manifest::{index_dir, Failure, Manifest, RootEntry};

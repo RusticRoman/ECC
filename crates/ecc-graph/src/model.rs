@@ -69,6 +69,8 @@ pub enum GraphError {
     Indexer { dir: String, message: String },
     #[error("rebuild already running{}", pid.map(|p| format!(" (pid {p})")).unwrap_or_default())]
     Locked { pid: Option<i32> },
+    #[error("git: {message}")]
+    Git { message: String },
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +116,33 @@ impl Graph {
     pub fn traits_of(&self, impl_method: &str) -> &[String] {
         self.traits.get(impl_method).map_or(&[], Vec::as_slice)
     }
+
+    pub fn fn_at(&self, path: &str, line: u32) -> Option<&Def> {
+        fn_at_line(&self.fns_in(path), line)
+    }
+
+    pub(crate) fn fns_in(&self, path: &str) -> Vec<&Def> {
+        self.defs
+            .iter()
+            .filter(|d| matches!(d.kind, Kind::Function | Kind::Method) && d.loc.path == path)
+            .collect()
+    }
+}
+
+pub(crate) fn fn_at_line<'a>(fns: &[&'a Def], line: u32) -> Option<&'a Def> {
+    fns.iter()
+        .copied()
+        .find(|d| d.loc.line == line)
+        .or_else(|| {
+            fns.iter()
+                .filter_map(|&d| {
+                    d.body
+                        .filter(|&(start, end)| start <= line && line <= end)
+                        .map(|(start, end)| (end - start, d))
+                })
+                .min_by_key(|&(len, _)| len)
+                .map(|(_, d)| d)
+        })
 }
 
 pub(crate) fn crate_key(name: &str) -> String {
