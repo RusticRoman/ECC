@@ -40,6 +40,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph impact <symbol> [--depth N]` | transitive callers grouped by crate, default depth 3 |
 | `ecc-graph unused [--crate C]` | `pub` items with no reference outside their own body and tests; test-only ones marked `[tests only]` |
 | `ecc-graph deps <module>` | for a module (`wb_rules::spend`) or file path: `needs:` symbols it uses from outside, `used by:` sites outside that use it, each grouped by crate, and `cycle:` lines when one crate is in both |
+| `ecc-graph tests-for [--base REV] [--nextest] [SYMBOL...]` | test functions (`#[test]`, `#[rstest]`, `#[test_case]`) that reach the symbols, or the definitions changed since `--base` (default `HEAD`), through any number of calls, grouped by package; `--nextest` prints one `cargo nextest run` line per Cargo root instead; targets no test reaches go on a `no test reaches:` line |
 
 - A symbol is a bare name (`reserve`), a qualified path (`inventory::stock::reserve`)
   or a `path:line` inside it (the innermost definition there wins). The path may be relative
@@ -52,7 +53,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
   integration test of a package has its own `main` under the same path (`wb::main`); pick one
   with `path:line`.
 - `--json` prints `{"status": [...], "hits": [...]}` for scripts. Errors add an `"error"`
-  string and exit 2; `deps` adds a `"cycles"` array.
+  string and exit 2; `deps` adds a `"cycles"` array; `tests-for --nextest` adds a `"nextest"` array.
 - `deps` reports a needed enum variant or struct field as its enum or struct.
 
 ### Trait methods

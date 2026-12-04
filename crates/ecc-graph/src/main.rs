@@ -1,8 +1,9 @@
 use clap::{Parser, Subcommand};
 use ecc_graph::{
-    callees, callers, check, def_hit, deps, discover, ensure_rebuild, git_root, impact, index,
-    index_dir, is_path_module, locate, note_lines, refs, render, render_deps, render_error,
-    render_unused, repo_path, resolve, status_lines, unused, Graph, GraphError, Hit, Manifest,
+    callees, callers, changed, changed_status_lines, check, def_hit, deps, discover,
+    ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
+    note_lines, refs, render, render_deps, render_error, render_tests_for, render_unused,
+    repo_path, resolve, status_lines, tests_for, unused, Def, Graph, GraphError, Hit, Manifest,
     Rebuild, Resolved, RootIndex, Runner,
 };
 
@@ -50,11 +51,20 @@ enum Command {
     Deps {
         module: String,
     },
+    TestsFor {
+        #[arg(long)]
+        base: Option<String>,
+        #[arg(long)]
+        nextest: bool,
+        symbols: Vec<String>,
+    },
 }
 
 const UNUSED_BLIND: &str = "[ecc-graph] unused cannot see: main/bin entry points, macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos";
 
 const DEPS_BLIND: &str = "[ecc-graph] deps cannot see: macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos; cycles are crate-level only";
+
+const DIFF_BLIND: &str = "[ecc-graph] diff queries cannot see: callers through macros or attributes that register handlers, dyn dispatch on traits from other crates, doctests, callers in other repos";
 
 fn main() {
     let cli = Cli::parse();
@@ -117,6 +127,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     match cmd {
         Command::Unused { .. } => out.status.insert(0, UNUSED_BLIND.to_string()),
         Command::Deps { .. } => out.status.insert(0, DEPS_BLIND.to_string()),
+        Command::TestsFor { .. } => out.status.insert(0, DIFF_BLIND.to_string()),
         _ => {}
     }
     if built.is_empty() {
@@ -155,6 +166,43 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             print!("{}", render_deps(&d, &out.status, json));
             return 0;
         }
+        Command::TestsFor {
+            base,
+            nextest,
+            symbols,
+        } => {
+            let mut targets: Vec<&Def> = Vec::new();
+            if symbols.is_empty() {
+                let Some(m) = manifest.as_ref() else {
+                    return out.error("[ecc-graph] no index yet (run: ecc-graph index)", &[]);
+                };
+                let c = match changed(&g, &git_root, m, base.as_deref()) {
+                    Ok(c) => c,
+                    Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
+                };
+                out.status.extend(changed_status_lines(&c));
+                targets.extend(c.defs.iter().filter_map(|s| g.def(s)));
+            }
+            for s in symbols {
+                match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
+                    Ok(d) => targets.push(d),
+                    Err(code) => return code,
+                }
+            }
+            let t = tests_for(&g, &targets, &git_root);
+            if !t.unreached.is_empty() {
+                out.status.push(format!(
+                    "[ecc-graph] no test reaches: {}",
+                    t.unreached.join(", ")
+                ));
+            }
+            let lines = nextest.then(|| nextest_lines(&t.tests, &built));
+            print!(
+                "{}",
+                render_tests_for(&t, lines.as_deref(), &out.status, json)
+            );
+            return 0;
+        }
         Command::Defs { name } => match resolve(&g, &locate(name, &cwd, &git_root)) {
             Resolved::One(d) => vec![def_hit(d)],
             Resolved::Many(defs) => defs.into_iter().map(def_hit).collect(),
@@ -164,13 +212,9 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         | Command::Callers { symbol: s, .. }
         | Command::Callees { symbol: s }
         | Command::Impact { symbol: s, .. } => {
-            let d = match resolve(&g, &locate(s, &cwd, &git_root)) {
-                Resolved::One(d) => d,
-                Resolved::Many(defs) => {
-                    let hits: Vec<Hit> = defs.into_iter().map(def_hit).collect();
-                    return out.error(&format!("ambiguous: {} matches", hits.len()), &hits);
-                }
-                Resolved::None => return out.error(&no_symbol(s), &[]),
+            let d = match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
+                Ok(d) => d,
+                Err(code) => return code,
             };
             match cmd {
                 Command::Callers { depth, .. } => callers(&g, d, *depth),
@@ -182,6 +226,17 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     };
     print!("{}", render(&hits, &out.status, json));
     0
+}
+
+fn one_def<'a>(out: &Out, g: &'a Graph, located: &str, input: &str) -> Result<&'a Def, i32> {
+    match resolve(g, located) {
+        Resolved::One(d) => Ok(d),
+        Resolved::Many(defs) => {
+            let hits: Vec<Hit> = defs.into_iter().map(def_hit).collect();
+            Err(out.error(&format!("ambiguous: {} matches", hits.len()), &hits))
+        }
+        Resolved::None => Err(out.error(&no_symbol(input), &[])),
+    }
 }
 
 fn no_symbol(input: &str) -> String {

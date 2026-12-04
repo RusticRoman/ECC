@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 
 use crate::query::{Cycle, Deps, Group, Hit};
+use crate::testfns::TestsFor;
 
 fn status_block(status: &[String]) -> String {
     status.iter().map(|l| format!("{l}\n")).collect()
@@ -112,6 +113,36 @@ pub fn render_deps(d: &Deps, status: &[String], json: bool) -> String {
     for c in &d.cycles {
         out.push_str(&cycle_line(c));
         out.push('\n');
+    }
+    out
+}
+
+pub fn render_tests_for(
+    t: &TestsFor,
+    nextest: Option<&[String]>,
+    status: &[String],
+    json: bool,
+) -> String {
+    let mut tests: Vec<_> = t.tests.iter().collect();
+    tests.sort_by(|a, b| {
+        (&a.package, &a.hit.path, a.hit.line).cmp(&(&b.package, &b.hit.path, b.hit.line))
+    });
+    if json {
+        let hits: Vec<&Hit> = tests.iter().map(|t| &t.hit).collect();
+        return json_doc(status, &hits, nextest.map(|n| ("nextest", json!(n))));
+    }
+    let mut out = status_block(status);
+    if let Some(lines) = nextest {
+        out.push_str(&status_block(lines));
+        return out;
+    }
+    let mut package = None;
+    for t in tests {
+        if package != Some(&t.package) {
+            out.push_str(&format!("{}:\n", t.package));
+            package = Some(&t.package);
+        }
+        out.push_str(&format!("{}\n", hit_line(&t.hit)));
     }
     out
 }

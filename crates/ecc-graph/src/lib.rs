@@ -9,15 +9,17 @@ mod output;
 mod query;
 mod ranges;
 mod roots;
+mod testfns;
 
 pub use changed::{changed, status_lines as changed_status_lines, Changed};
 pub use fresh::{check, ensure_rebuild, note_lines, status_lines, Freshness, Rebuild};
 pub use index::{index, Built, IndexReport, Runner};
 pub use manifest::{index_dir, Failure, Manifest, RootEntry};
 pub use model::{owner_of, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex};
-pub use output::{render, render_deps, render_error, render_unused};
+pub use output::{render, render_deps, render_error, render_tests_for, render_unused};
 pub use query::{
     callees, callers, def_hit, deps, impact, is_path_module, locate, refs, repo_path, resolve,
     unused, Cycle, Deps, Group, Hit, Resolved, Unused,
 };
 pub use roots::{discover, git_root};
+pub use testfns::{nextest_lines, tests_for, TestFn, TestKind, TestsFor};

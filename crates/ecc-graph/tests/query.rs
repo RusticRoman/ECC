@@ -5,8 +5,8 @@ use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
 use ecc_graph::{
-    callers, deps, impact, index, refs, render, resolve, unused, Cycle, Def, Graph, Hit, Resolved,
-    RootIndex,
+    callers, deps, impact, index, nextest_lines, refs, render, resolve, tests_for, unused, Cycle,
+    Def, Graph, Hit, Resolved, RootIndex, TestFn,
 };
 
 mod common;
@@ -831,4 +831,147 @@ fn deps_members_skip_test_twin() {
         .filter(|h| h.path.starts_with("p/tests/"))
         .collect();
     assert!(under_tests.is_empty(), "{under_tests:?}");
+}
+
+fn tests_of(g: &Graph, target: &str) -> Vec<(String, u32, String)> {
+    let t = tests_for(g, &[one(g, target)], &fixtures().join("mini"));
+    t.tests
+        .into_iter()
+        .map(|t| (t.hit.path, t.hit.line, t.name))
+        .collect()
+}
+
+fn synthetic(path: &str, package: &str, name: &str, cases: bool) -> TestFn {
+    TestFn {
+        hit: Hit {
+            path: path.into(),
+            line: 1,
+            enclosing: Some(format!("{package}::{name}")),
+            group: None,
+            via: None,
+            depth: 1,
+            crate_name: Some(package.into()),
+            is_test: true,
+        },
+        package: package.into(),
+        name: name.into(),
+        cases,
+    }
+}
+
+fn root_at(dir: &str) -> RootIndex {
+    RootIndex {
+        name: dir.into(),
+        dir: dir.into(),
+        scip: PathBuf::new(),
+        members: vec![dir.into()],
+    }
+}
+
+/// tests-for finds a test in another package's integration target and an in-crate unit test.
+#[test]
+fn tests_for_finds_unit_and_integration_tests() {
+    let g = load();
+    assert_eq!(
+        tests_of(&g, "beta::tally::sum"),
+        [(
+            "ws/gamma-tools/tests/it.rs".to_string(),
+            9,
+            "tallies".to_string()
+        )]
+    );
+    let t = tests_for(
+        &g,
+        &[one(&g, "beta::only_tested")],
+        &fixtures().join("mini"),
+    );
+    assert_eq!(t.tests.len(), 1, "{t:?}");
+    assert_eq!(
+        (t.tests[0].hit.path.as_str(), t.tests[0].hit.line),
+        ("ws/beta/src/lib.rs", 62)
+    );
+    assert_eq!(t.tests[0].name, "tests::only_tested_is_six");
+    assert_eq!(t.tests[0].package, "beta");
+    assert!(!t.tests[0].cases);
+    assert!(t.unreached.is_empty());
+}
+
+/// tests-for follows calls of any depth: a direct test caller and tests two calls away.
+#[test]
+fn tests_for_follows_two_calls() {
+    let g = load();
+    let sites = |target: &str| -> Vec<(String, u32)> {
+        tests_of(&g, target)
+            .into_iter()
+            .map(|(p, l, _)| (p, l))
+            .collect()
+    };
+    let helper_test = ("ws/beta/src/check/tests.rs".to_string(), 2);
+    let spins = ("ws/alpha/tests/cyc.rs".to_string(), 2);
+    assert_eq!(sites("beta::split::helper"), vec![helper_test.clone()]);
+    assert_eq!(sites("alpha::rate"), vec![spins, helper_test]);
+}
+
+/// A target no test reaches is listed by its display in unreached.
+#[test]
+fn tests_for_lists_unreached() {
+    let g = load();
+    let t = tests_for(
+        &g,
+        &[one(&g, "beta::never_called")],
+        &fixtures().join("mini"),
+    );
+    assert!(t.tests.is_empty(), "{t:?}");
+    assert_eq!(t.unreached, ["beta::never_called"]);
+}
+
+/// --nextest prints one runnable line per Cargo root that owns a test.
+#[test]
+fn nextest_line_per_root() {
+    let g = load();
+    let mut tests = tests_for(
+        &g,
+        &[one(&g, "beta::only_tested")],
+        &fixtures().join("mini"),
+    )
+    .tests;
+    tests.push(synthetic("solo/src/lib.rs", "solo", "tests::runs", false));
+    let lines = nextest_lines(&tests, &[ws_root(), solo_root()]);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(
+        lines[0],
+        "cargo nextest run --manifest-path ws/Cargo.toml -E '(package(=beta) & (test(=tests::only_tested_is_six)))'"
+    );
+    assert_eq!(
+        lines[1],
+        "cargo nextest run --manifest-path solo/Cargo.toml -E '(package(=solo) & (test(=tests::runs)))'"
+    );
+}
+
+/// More than 40 tests in a package collapse to package(=p); 40 do not; no test gives no line.
+#[test]
+fn nextest_collapses_over_forty() {
+    let roots = [root_at("p")];
+    let mut tests: Vec<TestFn> = (0..40)
+        .map(|i| synthetic("p/src/lib.rs", "p", &format!("tests::t{i}"), false))
+        .collect();
+    let forty = nextest_lines(&tests, &roots);
+    assert_eq!(forty.len(), 1);
+    assert!(forty[0].contains("(package(=p) & (test(="), "{forty:?}");
+    tests.push(synthetic("p/src/lib.rs", "p", "tests::t40", false));
+    assert_eq!(
+        nextest_lines(&tests, &roots),
+        ["cargo nextest run --manifest-path p/Cargo.toml -E 'package(=p)'"]
+    );
+    assert!(nextest_lines(&[], &roots).is_empty());
+}
+
+/// An rstest or test_case function is matched by its name as a prefix.
+#[test]
+fn nextest_cases_use_prefix() {
+    let tests = [synthetic("p/src/lib.rs", "p", "tests::rate_cases", true)];
+    assert_eq!(
+        nextest_lines(&tests, &[root_at("p")]),
+        ["cargo nextest run --manifest-path p/Cargo.toml -E '(package(=p) & (test(/^tests::rate_cases::/)))'"]
+    );
 }

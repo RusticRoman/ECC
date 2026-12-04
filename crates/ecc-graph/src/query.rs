@@ -172,18 +172,22 @@ fn via_trait(g: &Graph, tr: &str) -> String {
     format!("via trait {label} - may dispatch to other impls")
 }
 
-struct Walk<'a, F: Fn(&Hit) -> Option<Group>> {
+pub(crate) struct Walk<'a, F: Fn(&Hit) -> Option<Group>> {
     g: &'a Graph,
     group: F,
     expand_impls: bool,
     hits: Vec<Hit>,
     sites: HashSet<(String, u32)>,
-    seen: HashSet<&'a str>,
+    pub(crate) seen: HashSet<&'a str>,
     next: VecDeque<(&'a Def, u32)>,
 }
 
 impl<'a, F: Fn(&Hit) -> Option<Group>> Walk<'a, F> {
     fn run(g: &'a Graph, d: &'a Def, max: u32, expand_impls: bool, group: F) -> Vec<Hit> {
+        Self::reach(g, d, max, expand_impls, group).hits
+    }
+
+    pub(crate) fn reach(g: &'a Graph, d: &'a Def, max: u32, expand_impls: bool, group: F) -> Self {
         let mut w = Walk {
             g,
             group,
@@ -203,7 +207,7 @@ impl<'a, F: Fn(&Hit) -> Option<Group>> Walk<'a, F> {
                 w.visit(d, depth);
             }
         }
-        w.hits
+        w
     }
 
     fn push(&mut self, mut hit: Hit) {
@@ -264,14 +268,22 @@ pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
     })
 }
 
-struct Sources<'a> {
+pub(crate) struct Sources<'a> {
     root: &'a Path,
-    files: HashMap<String, Option<Vec<String>>>,
+    pub(crate) files: HashMap<String, Option<Vec<String>>>,
     def_files: HashSet<String>,
 }
 
-impl Sources<'_> {
-    fn line(&mut self, path: &str, line: u32) -> Option<&str> {
+impl<'a> Sources<'a> {
+    pub(crate) fn new(root: &'a Path) -> Self {
+        Sources {
+            root,
+            files: HashMap::new(),
+            def_files: HashSet::new(),
+        }
+    }
+
+    pub(crate) fn line(&mut self, path: &str, line: u32) -> Option<&str> {
         let root = self.root;
         self.files
             .entry(path.to_string())
@@ -419,11 +431,7 @@ pub fn unused(g: &Graph, crate_filter: Option<&str>, root: &Path) -> Option<Unus
             return None;
         }
     }
-    let mut src = Sources {
-        root,
-        files: HashMap::new(),
-        def_files: HashSet::new(),
-    };
+    let mut src = Sources::new(root);
     let files = file_crates(g);
     let mut hits = Vec::new();
     for d in g.defs() {
