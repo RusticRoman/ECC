@@ -62,6 +62,12 @@ hits: graph 2, 2, 0; grep 1, 2, 1.
   afterwards and changed no behaviour.
 - Ruling 16: the Q2 prompt states the script's test rule (callers in any test do not keep a
   function alive).
+- `q2_recall.py` changed after scoring (b88daa33: hits with no enclosing def are skipped). A rerun
+  with that script and the branch-head binary wrote a `tool/Q2.json` byte-identical to the scored
+  one, so the tool rows are unchanged. Its diagnostics moved: 13 unclassified `on()` forms instead
+  of 12 (`overview.rs:1099` is now enclosed by the library `view`, not its test-target twin) and
+  3 lookups unresolved (`wb_views::overview::view` and `wbd::serve` now each match a library def
+  and a test-target def with the same display; `wb_views` matches no def).
 
 ## Limits
 
