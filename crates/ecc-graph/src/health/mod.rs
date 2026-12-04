@@ -12,7 +12,7 @@ use crate::model::{under, GraphError, RootIndex};
 use crate::query::repo_path;
 use crate::roots::shown;
 
-pub use collect::{run_step, tool_names, Ctx, StepRun, StepSpec, ROBUST_LINTS};
+pub use collect::{run_step, tool_names, Ctx, StepRun, StepSpec, ROBUST_LINTS, SPEED_LINTS};
 pub use report::render;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -66,7 +66,7 @@ pub fn health(
             .iter()
             .filter(|s| args.only.is_empty() || s.sections.iter().any(|x| args.only.contains(x)))
         {
-            let run = run_step(spec, &ctx);
+            let run = run_step(&collect::with_packages(spec, &ctx), &ctx);
             if spec.name == collect::UNSAFE && run.exit == Some(0) {
                 if let Err(e) = collect::scan_unsafe(git_root, &ctx.raw) {
                     eprintln!("[ecc-graph] cannot scan for unsafe: {e}");

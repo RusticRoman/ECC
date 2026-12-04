@@ -15,5 +15,6 @@ if [ "$sub" = "build" ]; then
   cp "$FAKE_CARGO_DIR/timings.html" "$target/cargo-timings/cargo-timing.html"
 fi
 if [ -f "$FAKE_CARGO_DIR/$sub.out" ]; then cat "$FAKE_CARGO_DIR/$sub.out"; fi
-eval "code=\${FAKE_CARGO_EXIT_$sub:-0}"
+var=$(printf %s "$sub" | tr - _)
+eval "code=\${FAKE_CARGO_EXIT_$var:-0}"
 exit "$code"

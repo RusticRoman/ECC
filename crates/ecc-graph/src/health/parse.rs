@@ -193,3 +193,38 @@ pub fn unsafe_lines(text: &str) -> usize {
         })
         .count()
 }
+
+pub const PACKAGE_MARK: &str = "== ";
+
+pub(crate) fn packages_with(metadata: &str, kind: &str) -> Vec<String> {
+    serde_json::from_str::<Metadata>(metadata)
+        .map(|m| {
+            m.packages
+                .into_iter()
+                .filter(|p| p.targets.iter().any(|t| t.kind.iter().any(|k| k == kind)))
+                .map(|p| p.name)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn per_package(text: &str) -> Vec<(String, Vec<String>)> {
+    let mut found: Vec<(String, Vec<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix(PACKAGE_MARK) {
+            found.push((name.trim().to_string(), Vec::new()));
+        } else if let Some((_, lines)) = found.last_mut() {
+            lines.push(line.to_string());
+        }
+    }
+    found
+}
+
+pub fn bloat(json: &str) -> Option<Vec<(String, u64)>> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    v.get("crates")?
+        .as_array()?
+        .iter()
+        .map(|c| Some((c["name"].as_str()?.to_string(), c["size"].as_u64()?)))
+        .collect()
+}

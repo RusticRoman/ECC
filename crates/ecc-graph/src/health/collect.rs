@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
-use super::parse::{package_dirs, unsafe_lines};
+use super::parse::{package_dirs, packages_with, timings, unsafe_lines, PACKAGE_MARK};
 use super::Section;
 use crate::load::is_test_path;
 use crate::model::under;
@@ -21,6 +21,10 @@ pub(crate) const CLIPPY: &str = "clippy";
 pub(crate) const AUDIT: &str = "audit";
 pub(crate) const UNSAFE: &str = "unsafe";
 pub(crate) const UNSAFE_COUNTS: &str = "unsafe.tsv";
+pub(crate) const LLVM_LINES: &str = "llvm-lines";
+pub(crate) const MACHETE: &str = "machete";
+pub(crate) const BLOAT: &str = "bloat";
+const PER_STEP_PACKAGES: usize = 3;
 
 pub const ROBUST_LINTS: &[&str] = &[
     "clippy::unwrap_used",
@@ -31,8 +35,17 @@ pub const ROBUST_LINTS: &[&str] = &[
     "clippy::await_holding_refcell_ref",
 ];
 
+pub const SPEED_LINTS: &[&str] = &[
+    "clippy::perf",
+    "clippy::large_enum_variant",
+    "clippy::redundant_clone",
+    "clippy::needless_collect",
+];
+
 const COMPILE: &[Section] = &[Section::Compile];
 const ROBUST: &[Section] = &[Section::Robust];
+const ROBUST_SPEED: &[Section] = &[Section::Robust, Section::Speed];
+const SPEED: &[Section] = &[Section::Speed];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepRun {
@@ -71,15 +84,19 @@ pub fn tool_names(text: &str) -> Vec<String> {
 }
 
 pub(crate) fn cargo_list(cargo: &str, dir: &Path) -> Vec<String> {
+    tool_names(&capture(cargo, dir, &["--list"]))
+}
+
+fn capture(cargo: &str, dir: &Path, args: &[&str]) -> String {
     Command::new(cargo)
-        .arg("--list")
+        .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| tool_names(&String::from_utf8_lossy(&o.stdout)))
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default()
 }
 
@@ -112,18 +129,40 @@ pub(crate) fn steps(ctx: &Ctx) -> Vec<StepSpec> {
             argv: cargo(&["metadata", "--no-deps", "--format-version", "1"]),
         },
         StepSpec {
+            name: LLVM_LINES,
+            sections: COMPILE,
+            needs: Some(LLVM_LINES),
+            compiles: true,
+            argv: Vec::new(),
+        },
+        StepSpec {
+            name: MACHETE,
+            sections: COMPILE,
+            needs: Some(MACHETE),
+            compiles: false,
+            argv: cargo(&[MACHETE]),
+        },
+        StepSpec {
             name: CLIPPY,
-            sections: ROBUST,
+            sections: ROBUST_SPEED,
             needs: None,
             compiles: true,
-            argv: cargo(&["clippy", "--workspace", "--message-format=json", "--"])
-                .into_iter()
-                .chain(
-                    ROBUST_LINTS
-                        .iter()
-                        .flat_map(|l| ["-W".to_string(), l.to_string()]),
-                )
-                .collect(),
+            argv: cargo(&[
+                "clippy",
+                "--workspace",
+                "--message-format=json",
+                "--",
+                "-A",
+                "clippy::all",
+            ])
+            .into_iter()
+            .chain(
+                ROBUST_LINTS
+                    .iter()
+                    .chain(SPEED_LINTS)
+                    .flat_map(|l| ["-W".to_string(), l.to_string()]),
+            )
+            .collect(),
         },
         StepSpec {
             name: AUDIT,
@@ -139,7 +178,79 @@ pub(crate) fn steps(ctx: &Ctx) -> Vec<StepSpec> {
             compiles: false,
             argv: cargo(&["metadata", "--no-deps", "--format-version", "1"]),
         },
+        StepSpec {
+            name: BLOAT,
+            sections: SPEED,
+            needs: Some(BLOAT),
+            compiles: true,
+            argv: Vec::new(),
+        },
     ]
+}
+
+pub(crate) fn with_packages(spec: &StepSpec, ctx: &Ctx) -> StepSpec {
+    let (kind, args): (&str, &[&str]) = match spec.name {
+        LLVM_LINES => ("lib", &["llvm-lines", "--lib", "-p"]),
+        BLOAT => (
+            "bin",
+            &[
+                "bloat",
+                "--release",
+                "--crates",
+                "-n",
+                "15",
+                "--message-format",
+                "json",
+                "-p",
+            ],
+        ),
+        _ => return spec.clone(),
+    };
+    if spec.needs.is_some_and(|t| !ctx.list.iter().any(|n| n == t)) {
+        return spec.clone();
+    }
+    let metadata = capture(
+        &ctx.cargo,
+        &ctx.root_dir,
+        &["metadata", "--no-deps", "--format-version", "1"],
+    );
+    let mut packages = packages_with(&metadata, kind);
+    if spec.name == LLVM_LINES {
+        let units = std::fs::read_to_string(ctx.raw.join("timings.html"))
+            .ok()
+            .and_then(|html| timings(&html))
+            .unwrap_or_default();
+        let seconds = |name: &str| {
+            units
+                .iter()
+                .filter(|u| u.name == name && (u.target.is_empty() || u.target == "lib"))
+                .map(|u| u.seconds)
+                .fold(0.0, f64::max)
+        };
+        packages.sort_by(|a, b| seconds(b).total_cmp(&seconds(a)).then_with(|| a.cmp(b)));
+    }
+    packages.truncate(PER_STEP_PACKAGES);
+    let cargo = quote(&ctx.cargo);
+    let args: Vec<String> = args.iter().map(|a| quote(a)).collect();
+    let body: String = packages
+        .iter()
+        .map(|p| {
+            format!(
+                "echo {}; {cargo} {} {} || code=$?; ",
+                quote(&format!("{PACKAGE_MARK}{p}")),
+                args.join(" "),
+                quote(p)
+            )
+        })
+        .collect();
+    StepSpec {
+        argv: vec![
+            "sh".into(),
+            "-c".into(),
+            format!("code=0; {body}exit $code"),
+        ],
+        ..spec.clone()
+    }
 }
 
 pub(crate) fn scan_unsafe(git_root: &Path, raw: &Path) -> io::Result<()> {

@@ -3,7 +3,7 @@ use std::process::{Command, Output};
 
 use ecc_graph::discover;
 use ecc_graph::health::parse::{
-    audit, dups, lints, test_bins, timings, total_seconds, unsafe_lines, Lint,
+    audit, bloat, dups, lints, test_bins, timings, total_seconds, unsafe_lines, Lint,
 };
 use ecc_graph::health::{
     health, render, run_step, tool_names, Ctx, HealthArgs, Section, StepSpec, CARGO_ENV,
@@ -274,4 +274,118 @@ fn robust_audit_parse() {
 fn robust_unsafe_lines() {
     let text = "unsafe {\n    x\n}\nunsafe fn f() {}\n// unsafe\nlet s = \"unsafely\";\n";
     assert_eq!(unsafe_lines(text), 2);
+}
+
+/// B1: cargo bloat JSON gives each crate and its size in the order cargo bloat lists them.
+#[test]
+fn speed_bloat_parse() {
+    assert_eq!(
+        bloat(&read(&health_fixture("bloat.out"))),
+        Some(vec![
+            ("std".to_string(), 300000),
+            ("alpha".to_string(), 1200)
+        ])
+    );
+}
+
+/// B: one clippy run fills both lint lists; a speed lint lands in speed.lints only.
+#[test]
+fn speed_lints_split() {
+    let root = repo("speed-lints");
+    let fake = fake_dir(&root, false);
+    let clone_line = r#"{"reason":"compiler-message","package_id":"path+file:///ws/alpha#0.1.0","message":{"level":"warning","message":"redundant clone","code":{"code":"clippy::redundant_clone","explanation":null}}}"#;
+    let clippy = format!("{}{clone_line}\n", read(&health_fixture("clippy.out")));
+    std::fs::write(fake.join("clippy.out"), clippy).unwrap();
+    let out = run_health(
+        &root,
+        &fake_cargo(),
+        &[],
+        &[
+            ("FAKE_CARGO_DIR", fake.to_str().unwrap()),
+            ("FAKE_CARGO_LIST", "build tree metadata clippy"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let ws = root.join(".ecc-graph/health/ws");
+    let argv = read(&ws.join("raw/clippy.json"));
+    assert!(
+        argv.contains("clippy::unwrap_used") && argv.contains("clippy::redundant_clone"),
+        "{argv}"
+    );
+    let json: serde_json::Value = serde_json::from_str(&read(&ws.join("health.json"))).unwrap();
+    assert_eq!(
+        json["speed"]["lints"],
+        serde_json::json!([{"package": "alpha", "lint": "clippy::redundant_clone", "count": 1}])
+    );
+    let robust: Vec<&str> = json["robust"]["lints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["lint"].as_str().unwrap())
+        .collect();
+    assert_eq!(robust, ["clippy::unwrap_used", "clippy::expect_used"]);
+    let md = read(&report_path(&out));
+    assert!(
+        md.contains("## Runtime and size\n\n### Lints\n\n- alpha: clippy::redundant_clone 1\n"),
+        "{md}"
+    );
+}
+
+/// B: llvm-lines keeps the first 15 lines of each package's output in the report.
+#[test]
+fn speed_llvm_lines_head() {
+    let root = repo("speed-llvm-lines");
+    let fake = fake_dir(&root, false);
+    let lines: String = (1..=40).map(|i| format!("llvm {i:02}\n")).collect();
+    std::fs::write(fake.join("llvm-lines.out"), lines).unwrap();
+    let out = run_health(
+        &root,
+        &fake_cargo(),
+        &["--only", "compile"],
+        &[
+            ("FAKE_CARGO_DIR", fake.to_str().unwrap()),
+            ("FAKE_CARGO_LIST", "build tree metadata llvm-lines"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let md = read(&report_path(&out));
+    assert!(md.contains("#### alpha\n\n```text\nllvm 01\n"), "{md}");
+    assert!(md.contains("llvm 15\n```"), "{md}");
+    assert!(!md.contains("llvm 16"), "{md}");
+    assert_eq!(
+        md.lines().filter(|l| l.starts_with("llvm ")).count(),
+        30,
+        "{md}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&read(&root.join(".ecc-graph/health/ws/health.json"))).unwrap();
+    assert_eq!(json["compile"]["llvm_lines"][0]["package"], "alpha");
+    assert_eq!(json["compile"]["llvm_lines"][1]["package"], "gamma-tools");
+    assert_eq!(
+        json["compile"]["llvm_lines"][0]["head"]
+            .as_array()
+            .unwrap()
+            .len(),
+        15
+    );
+}
+
+/// B: --only speed runs neither timings nor dups.
+#[test]
+fn speed_only_skips_compile() {
+    let root = repo("speed-only");
+    let fake = fake_dir(&root, true);
+    let out = run_health(
+        &root,
+        &fake_cargo(),
+        &["--only", "speed"],
+        &[("FAKE_CARGO_DIR", fake.to_str().unwrap())],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let raw = root.join(".ecc-graph/health/ws/raw");
+    for file in ["timings.json", "timings.html", "dups.json", "dups.out"] {
+        assert!(!raw.join(file).exists(), "{file}");
+    }
+    assert!(raw.join("clippy.json").is_file());
+    assert!(raw.join("bloat.json").is_file());
 }

@@ -3,8 +3,13 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::collect::{StepRun, AUDIT, CLIPPY, DUPS, TEST_BINS, TIMINGS, UNSAFE, UNSAFE_COUNTS};
-use super::parse::{audit, dups, lints, test_bins, timings, total_seconds};
+use super::collect::{
+    StepRun, AUDIT, BLOAT, CLIPPY, DUPS, LLVM_LINES, MACHETE, ROBUST_LINTS, TEST_BINS, TIMINGS,
+    UNSAFE, UNSAFE_COUNTS,
+};
+use super::parse::{
+    audit, bloat, dups, lints, per_package, test_bins, timings, total_seconds, Lint,
+};
 use crate::manifest::INDEX_DIR;
 use crate::model::GraphError;
 use crate::roots::shown;
@@ -12,6 +17,7 @@ use crate::roots::shown;
 const SLOWEST: usize = 10;
 const MANY_TEST_BINS: usize = 3;
 const NOT_RUN: &str = "Not run.";
+const HEAD_LINES: usize = 15;
 
 pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError> {
     let raw = dir.join("raw");
@@ -45,6 +51,34 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
     } else {
         Vec::new()
     };
+    let (robust_lints, speed_lints): (Vec<&Lint>, Vec<&Lint>) = lints
+        .iter()
+        .partition(|l| ROBUST_LINTS.contains(&l.lint.as_str()));
+    let llvm: Vec<(String, Vec<String>)> = if ran(LLVM_LINES) {
+        per_package(&read(&format!("{LLVM_LINES}.out")))
+            .into_iter()
+            .map(|(p, lines)| (p, lines.into_iter().take(HEAD_LINES).collect()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let machete: Vec<String> = if ran(MACHETE) {
+        read(&format!("{MACHETE}.out"))
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_string)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let sizes: Vec<(String, Vec<(String, u64)>)> = if ran(BLOAT) {
+        per_package(&read(&format!("{BLOAT}.out")))
+            .into_iter()
+            .filter_map(|(p, lines)| Some((p, bloat(&lines.join("\n"))?)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let vulns = ran(AUDIT)
         .then(|| audit(&read(&format!("{AUDIT}.out"))))
         .flatten();
@@ -67,6 +101,9 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
         CLIPPY => !lints.is_empty(),
         AUDIT => vulns.is_some(),
         UNSAFE => unsafe_counts.is_some(),
+        LLVM_LINES => llvm.iter().any(|(_, l)| !l.is_empty()),
+        MACHETE => !machete.is_empty(),
+        BLOAT => !sizes.is_empty(),
         _ => false,
     };
     let skipped: Vec<&StepRun> = runs.iter().filter(|r| r.skipped.is_some()).collect();
@@ -125,13 +162,24 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
             format!("- {package}: {count} test {noun}{flag}")
         }),
     );
+    md.push_str("### LLVM lines\n\n");
+    block(
+        &mut md,
+        state(LLVM_LINES, llvm.is_empty()),
+        llvm.iter()
+            .map(|(p, lines)| format!("#### {p}\n\n```text\n{}\n```\n", lines.join("\n"))),
+    );
+    md.push_str("### Unused dependencies\n\n");
+    block(
+        &mut md,
+        state(MACHETE, machete.is_empty()),
+        std::iter::once(format!("```text\n{}\n```", machete.join("\n"))),
+    );
     md.push_str("## Robustness\n\n### Lints\n\n");
     block(
         &mut md,
-        state(CLIPPY, lints.is_empty()),
-        lints
-            .iter()
-            .map(|l| format!("- {}: {} {}", l.package, l.lint, l.count)),
+        state(CLIPPY, robust_lints.is_empty()),
+        robust_lints.iter().map(|l| lint_line(l)),
     );
     md.push_str("### Vulnerabilities\n\n");
     let (count, ids) = vulns.unwrap_or_default();
@@ -149,7 +197,24 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
             format!("- {package}: {n} {noun}")
         }),
     );
-    md.push_str(&format!("## Runtime and size\n\n{NOT_RUN}\n\n"));
+    md.push_str("## Runtime and size\n\n### Lints\n\n");
+    block(
+        &mut md,
+        state(CLIPPY, speed_lints.is_empty()),
+        speed_lints.iter().map(|l| lint_line(l)),
+    );
+    md.push_str("### Binary size\n\n");
+    block(
+        &mut md,
+        state(BLOAT, sizes.is_empty()),
+        sizes.iter().map(|(p, crates)| {
+            let lines: Vec<String> = crates
+                .iter()
+                .map(|(name, size)| format!("- {name}: {size} bytes"))
+                .collect();
+            format!("#### {p}\n\n{}\n", lines.join("\n"))
+        }),
+    );
     md.push_str("## Skipped\n\n");
     block(
         &mut md,
@@ -178,19 +243,33 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
             })).collect::<Vec<_>>(),
             "dups": dups.iter().map(|d| json!({"name": d.name, "versions": d.versions})).collect::<Vec<_>>(),
             "test_bins": bins.iter().map(|(p, n)| json!({"package": p, "count": n})).collect::<Vec<_>>(),
-            "llvm_lines": [],
-            "machete": [],
+            "llvm_lines": llvm.iter().map(|(p, head)| json!({"package": p, "head": head})).collect::<Vec<_>>(),
+            "machete": machete,
         },
         "robust": {
-            "lints": lints.iter().map(|l| json!({"package": l.package, "lint": l.lint, "count": l.count})).collect::<Vec<_>>(),
+            "lints": robust_lints.iter().map(|l| lint_json(l)).collect::<Vec<_>>(),
             "vulnerabilities": {"count": count, "ids": ids},
             "unsafe": unsafe_counts.iter().flatten().map(|(p, n)| json!({"package": p, "lines": n})).collect::<Vec<_>>(),
         },
-        "speed": Value::Null,
+        "speed": {
+            "lints": speed_lints.iter().map(|l| lint_json(l)).collect::<Vec<_>>(),
+            "bloat": sizes.iter().map(|(p, crates)| json!({
+                "package": p,
+                "crates": crates.iter().map(|(name, size)| json!({"name": name, "size": size})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        },
         "skipped": skipped.iter().map(|r| json!({"step": r.step, "install": r.skipped})).collect::<Vec<_>>(),
         "failed": failed.iter().map(|r| json!({"step": r.step, "exit": r.exit, "err": err_path(&r.step)})).collect::<Vec<_>>(),
     });
     Ok((md, json))
+}
+
+fn lint_line(l: &Lint) -> String {
+    format!("- {}: {} {}", l.package, l.lint, l.count)
+}
+
+fn lint_json(l: &Lint) -> Value {
+    json!({"package": l.package, "lint": l.lint, "count": l.count})
 }
 
 fn block(md: &mut String, state: Option<&str>, lines: impl Iterator<Item = String>) {
