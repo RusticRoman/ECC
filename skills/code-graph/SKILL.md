@@ -44,6 +44,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph tests-for [--base REV] [--nextest] [SYMBOL...]` | test functions (`#[test]`, `#[rstest]`, `#[test_case]`) that reach the symbols, or the definitions changed since `--base` (default `HEAD`), through any number of calls, grouped by package; `--nextest` prints one `cargo nextest run` line per Cargo root instead; targets no test reaches go on a `no test reaches:` line |
 | `ecc-graph reaches <from> <to>` | shortest call path from a function, module path or file to a function, method or outside symbol (`std::thread::sleep`, `Option::unwrap`), one call site per line, first to last; `(impl)` marks a step from a trait method into one of its impls; `no call path` when none |
 | `ecc-graph untested [--crate C] [--all]` | functions and methods no test function reaches through calls, under `not reached by any test:`, after a `{r} of {m} functions reached by tests` line; default `pub` ones, `--all` adds private ones and trait impl methods; the static call graph, not coverage |
+| `ecc-graph health [--root DIR] [--only compile\|robust\|speed]... [--report-only] [--runner CMD]` | runs cargo tools (build timings, duplicate deps, test targets, llvm-lines, machete, clippy, audit, unsafe scan, bloat) on one Cargo root and writes `report.md` and `health.json` under `.ecc-graph/health/{root name}/`; a missing tool is a skipped step with its install command; exits 0 once the report is written |
 | `ecc-graph rebuild-cost <file>` | packages that recompile when the file changes: the owner and every workspace package that depends on it across Cargo roots, after a `rebuilds: {n} crates, {s} s` line; per package seconds from the last `health --only compile` run (`-` without) and `owner`, `uses this file` or `depends only`, slowest first |
 
 - A symbol is a bare name (`reserve`), a qualified path (`inventory::stock::reserve`)
@@ -148,4 +149,12 @@ crates/inventory/src/stock.rs:90  inventory::stock::tests::reserve_twice  [test]
 orders:
 crates/orders/src/api.rs:21  orders::api::post_order
 crates/orders/src/place.rs:38  orders::place::submit
+```
+
+Before a commit, run the tests that reach what the diff changed:
+
+```text
+$ ecc-graph tests-for --base main --nextest
+[ecc-graph] diff queries cannot see: callers through macros or attributes that register handlers, dyn dispatch on traits from other crates, doctests, callers in other repos
+cargo nextest run --manifest-path crates/Cargo.toml -E '(package(=inventory) & (test(=stock::tests::reserve_twice)))'
 ```
