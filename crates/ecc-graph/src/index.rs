@@ -211,7 +211,7 @@ fn run_indexer(
     Ok(())
 }
 
-fn add_exclude(git_root: &Path) -> Result<(), GraphError> {
+pub(crate) fn add_exclude(git_root: &Path) -> Result<(), GraphError> {
     let Some(rel) = git(git_root, &["rev-parse", "--git-path", "info/exclude"]) else {
         return Err(GraphError::NotGitRepo);
     };

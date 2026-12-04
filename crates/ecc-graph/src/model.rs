@@ -71,6 +71,8 @@ pub enum GraphError {
     Locked { pid: Option<i32> },
     #[error("git: {message}")]
     Git { message: String },
+    #[error("health needs a Cargo root: cd into one or pass --root (roots: {dirs})")]
+    NeedsRoot { dirs: String },
 }
 
 #[derive(Debug, Default)]

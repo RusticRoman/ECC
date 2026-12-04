@@ -1,5 +1,6 @@
 mod changed;
 mod fresh;
+pub mod health;
 mod index;
 mod load;
 mod lock;

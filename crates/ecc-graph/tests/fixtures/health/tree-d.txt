@@ -1,0 +1,8 @@
+0syn v1.0.109
+1serde_derive v1.0.100 (proc-macro)
+2alpha v0.1.0 (/work/ws/alpha)
+
+0syn v2.0.90
+1thiserror-impl v2.0.3 (proc-macro)
+2thiserror v2.0.3
+3beta v0.1.0 (/work/ws/beta)

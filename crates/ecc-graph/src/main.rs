@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
     callees, callers, changed, changed_status_lines, check, def_hit, deps, discover,
     ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
@@ -58,6 +59,16 @@ enum Command {
         nextest: bool,
         symbols: Vec<String>,
     },
+    Health {
+        #[arg(long)]
+        root: Option<String>,
+        #[arg(long, value_enum)]
+        only: Vec<Section>,
+        #[arg(long)]
+        report_only: bool,
+        #[arg(long)]
+        runner: Option<String>,
+    },
 }
 
 const UNUSED_BLIND: &str = "[ecc-graph] unused cannot see: main/bin entry points, macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos";
@@ -70,6 +81,20 @@ fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Index { all } => run_index(all),
+        Command::Health {
+            root,
+            only,
+            report_only,
+            runner,
+        } => run_health(
+            &HealthArgs {
+                root,
+                only,
+                report_only,
+                runner,
+            },
+            cli.json,
+        ),
         query => run_query(&query, cli.json),
     };
     std::process::exit(code);
@@ -144,7 +169,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
     };
     let hits = match cmd {
-        Command::Index { .. } => unreachable!(),
+        Command::Index { .. } | Command::Health { .. } => unreachable!(),
         Command::Unused { crate_name } => {
             let Some(u) = unused(&g, crate_name.as_deref(), &git_root) else {
                 let name = crate_name.as_deref().unwrap_or_default();
@@ -251,8 +276,28 @@ fn fail(e: &GraphError, json: bool) -> i32 {
         eprintln!("{message}");
     }
     match e {
-        GraphError::NotGitRepo | GraphError::NoRoots { .. } | GraphError::Git { .. } => 2,
+        GraphError::NotGitRepo
+        | GraphError::NoRoots { .. }
+        | GraphError::Git { .. }
+        | GraphError::NeedsRoot { .. } => 2,
         _ => 1,
+    }
+}
+
+fn run_health(args: &HealthArgs, json: bool) -> i32 {
+    let result = std::env::current_dir()
+        .map_err(GraphError::from)
+        .and_then(|cwd| {
+            let git_root = git_root(&cwd)?;
+            let roots = discover(&git_root)?;
+            health(&git_root, &cwd, &roots, args)
+        });
+    match result {
+        Ok(path) => {
+            println!("[ecc-graph] health report: {}", path.display());
+            0
+        }
+        Err(e) => fail(&e, json),
     }
 }
 
