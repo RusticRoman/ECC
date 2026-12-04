@@ -1,7 +1,7 @@
 {
   "coverage": {
-    "skills": 329,
-    "withTriggers": 44
+    "skills": 330,
+    "withTriggers": 45
   },
   "generatedAt": "2026-10-30T00:01:34.569Z",
   "id": "skill-triggers@1",
@@ -10,7 +10,7 @@
     "id": "hand-seeded",
     "source": "manual-curation-pending-regeneration"
   },
-  "registryDigest": "35802d7923fedf2c634440865456ff4868c948bc787458a54061467b247fd887",
+  "registryDigest": "1fac4d1b36558d49453a62cc131d1517d84d67a3d9425102c4ab873472690464",
   "schemaVersion": 1,
   "triggers": {
     "skill:agent-runtime-gateway-smoke-test": [
@@ -394,7 +394,15 @@
       "what breaks if i rename this",
       "rust callers and references",
       "find unused rust code"
+    ],
+    "skill:rust-health": [
+      "why is this rust build slow",
+      "what makes this crate fragile",
+      "rust binary size is too big",
+      "duplicate dependencies in cargo",
+      "which tests does this rust change need",
+      "what rust code has no tests"
     ]
   },
-  "triggersDigest": "59f6384df361e1aafa9452d388e9a9b874865f8166338a49a247c72252caf6f3"
+  "triggersDigest": "fd3ff96488537d0da6b476b056d8fcf4e339f7187e174b2231deb049964aebde"
 }
