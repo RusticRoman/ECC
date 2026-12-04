@@ -3,9 +3,10 @@ use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
     callees, callers, changed, changed_status_lines, check, def_hit, deps, diff_impact, discover,
     ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
-    note_lines, reaches, refs, render, render_deps, render_error, render_reaches, render_tests_for,
-    render_untested, render_unused, repo_path, resolve, sources, status_lines, target, tests_for,
-    untested, unused, Def, Graph, GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
+    note_lines, reaches, rebuild_cost, refs, render, render_deps, render_error, render_reaches,
+    render_rebuild_cost, render_tests_for, render_untested, render_unused, repo_path, resolve,
+    sources, status_lines, target, tests_for, untested, unused, Def, Graph, GraphError, Hit,
+    Manifest, Rebuild, Resolved, RootIndex, Runner,
 };
 
 #[derive(Parser)]
@@ -75,6 +76,9 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    RebuildCost {
+        file: String,
+    },
     Health {
         #[arg(long)]
         root: Option<String>,
@@ -96,6 +100,8 @@ const DIFF_BLIND: &str = "[ecc-graph] diff queries cannot see: callers through m
 const UNTESTED_BLIND: &str = "[ecc-graph] untested cannot see: handlers registered by macros or attributes, dyn dispatch on traits from other crates, doctests, tests in other repos; this is the static call graph, not coverage";
 
 const REACH_BLIND: &str = "[ecc-graph] reaches cannot see: handlers registered by macros or attributes, dyn dispatch on traits from other crates, doctests, tests in other repos";
+
+const COST_BLIND: &str = "[ecc-graph] rebuild-cost cannot see: features, build scripts, proc-macro expansion, crates outside this repo; seconds come from the last health run";
 
 fn main() {
     let cli = Cli::parse();
@@ -152,7 +158,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     let fresh = check(&git_root, &roots, manifest.as_ref());
     let rebuild = ensure_rebuild(&git_root, &fresh, manifest.as_ref(), &Runner::from_env());
     let built: Vec<RootIndex> = roots
-        .into_iter()
+        .iter()
         .filter(|r| {
             git_root.join(&r.scip).is_file()
                 && manifest
@@ -160,6 +166,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                     .and_then(|m| m.roots.get(&r.name))
                     .is_some_and(|e| e.dir == r.dir)
         })
+        .cloned()
         .collect();
     let mut out = Out {
         status: if built.is_empty() {
@@ -177,6 +184,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         }
         Command::Reaches { .. } => out.status.insert(0, REACH_BLIND.to_string()),
         Command::Untested { .. } => out.status.insert(0, UNTESTED_BLIND.to_string()),
+        Command::RebuildCost { .. } => out.status.insert(0, COST_BLIND.to_string()),
         _ => {}
     }
     if built.is_empty() {
@@ -209,6 +217,15 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 return out.error(&format!("[ecc-graph] no crate matches {name}"), &[]);
             };
             print!("{}", render_untested(&u, &out.status, json));
+            return 0;
+        }
+        Command::RebuildCost { file } => {
+            let file = repo_path(file, &cwd, &git_root);
+            match rebuild_cost(&g, &git_root, &roots, &file) {
+                Ok(Some(c)) => print!("{}", render_rebuild_cost(&c, &out.status, json)),
+                Ok(None) => return out.error(&format!("[ecc-graph] no crate owns {file}"), &[]),
+                Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
+            }
             return 0;
         }
         Command::Deps { module } => {

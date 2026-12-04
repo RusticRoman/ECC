@@ -1,8 +1,8 @@
 use std::process::Command;
 
 use ecc_graph::{
-    index, reaches, render_untested, resolve, sources, target, untested, Def, Graph, Hit, Resolved,
-    Untested,
+    index, reaches, rebuild_cost, render_rebuild_cost, render_untested, resolve, sources, target,
+    untested, Def, Graph, Hit, RebuildCost, Relation, Resolved, Untested,
 };
 
 mod common;
@@ -162,4 +162,65 @@ fn untested_count_line() {
 fn untested_unknown_crate() {
     let g = load();
     assert!(untested(&g, Some("no-such"), false, &fixtures().join("mini")).is_none());
+}
+
+const ALPHA: &str = "ws/alpha/src/lib.rs";
+
+fn cost_in(root: &std::path::Path, file: &str) -> Option<RebuildCost> {
+    rebuild_cost(&load(), root, &[ws_root(), solo_root()], file).expect("cargo metadata")
+}
+
+fn relation(c: &RebuildCost, name: &str) -> Option<Relation> {
+    c.crates.iter().find(|k| k.name == name).map(|k| k.relation)
+}
+
+/// rebuild-cost names the owner and every package that reaches it by path dependencies.
+#[test]
+fn rebuild_cost_names_owner_and_dependents() {
+    let c = cost_in(&fixtures().join("mini"), ALPHA).expect("alpha owns the file");
+    let mut names: Vec<&str> = c.crates.iter().map(|k| k.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, vec!["alpha", "beta", "gamma-tools", "solo"]);
+    assert_eq!(relation(&c, "alpha"), Some(Relation::Owner));
+    assert_eq!(relation(&c, "solo"), Some(Relation::Uses));
+}
+
+/// without timings the total is dash seconds and the no timings status line is shown.
+#[test]
+fn rebuild_cost_without_timings() {
+    let c = cost_in(&fixtures().join("mini"), ALPHA).expect("alpha owns the file");
+    assert!(c.total_seconds.is_none());
+    let text = render_rebuild_cost(&c, &[], false);
+    let first = text
+        .lines()
+        .find(|l| l.starts_with("rebuilds: "))
+        .expect("rebuilds line");
+    assert!(first.ends_with("- s"), "{first}");
+    assert!(text
+        .lines()
+        .any(|l| l == "[ecc-graph] no timings: run ecc-graph health --only compile"));
+}
+
+/// timings from the last health run give per-crate seconds and a total.
+#[test]
+fn rebuild_cost_with_timings() {
+    let root = tmp("ecc-graph-reach", "rebuild_cost_with_timings");
+    copy_dir(&fixtures().join("mini"), &root);
+    let dir = root.join(".ecc-graph/health/ws");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("health.json"),
+        r#"{"compile":{"units":[{"name":"alpha","version":"0.1.0","target":"","seconds":2.5}]}}"#,
+    )
+    .unwrap();
+    let c = cost_in(&root, ALPHA).expect("alpha owns the file");
+    assert!(c.total_seconds.is_some_and(|t| t >= 2.5));
+    let text = render_rebuild_cost(&c, &[], false);
+    assert!(text.lines().any(|l| l == "alpha  2.5  owner"), "{text}");
+}
+
+/// a file no package owns gives None.
+#[test]
+fn rebuild_cost_unknown_file() {
+    assert!(cost_in(&fixtures().join("mini"), "elsewhere/src/lib.rs").is_none());
 }

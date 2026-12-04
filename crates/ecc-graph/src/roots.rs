@@ -205,6 +205,7 @@ struct Metadata {
 #[derive(Deserialize)]
 struct Package {
     id: String,
+    name: String,
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
 }
@@ -214,7 +215,13 @@ struct Dependency {
     path: Option<PathBuf>,
 }
 
-pub(crate) fn crates(git_root: &Path, dir: &str) -> Result<Crates, GraphError> {
+pub(crate) struct Pkg {
+    pub name: String,
+    pub dir: String,
+    pub deps: Vec<String>,
+}
+
+fn metadata(git_root: &Path, dir: &str) -> Result<(Metadata, PathBuf), GraphError> {
     let fail = |message: String| GraphError::Metadata {
         dir: dir.to_string(),
         message,
@@ -228,27 +235,41 @@ pub(crate) fn crates(git_root: &Path, dir: &str) -> Result<Crates, GraphError> {
         return Err(fail(stderr.trim().lines().last().unwrap_or("").to_string()));
     }
     let meta: Metadata = serde_json::from_slice(&out.stdout).map_err(|e| fail(e.to_string()))?;
-    let base = git_root.canonicalize()?;
-    let rel = |p: &Path| {
-        p.strip_prefix(&base)
-            .ok()
-            .map(|p| normalize("", &p.to_string_lossy()))
-    };
-    let mut members = BTreeSet::new();
-    let mut path_deps = BTreeSet::new();
-    for package in meta
+    Ok((meta, git_root.canonicalize()?))
+}
+
+fn rel(base: &Path, p: &Path) -> Option<String> {
+    p.strip_prefix(base)
+        .ok()
+        .map(|p| normalize("", &p.to_string_lossy()))
+}
+
+pub(crate) fn packages(git_root: &Path, dir: &str) -> Result<Vec<Pkg>, GraphError> {
+    let (meta, base) = metadata(git_root, dir)?;
+    Ok(meta
         .packages
         .iter()
         .filter(|p| meta.workspace_members.contains(&p.id))
-    {
-        members.extend(package.manifest_path.parent().and_then(rel));
-        path_deps.extend(
-            package
-                .dependencies
-                .iter()
-                .filter_map(|d| d.path.as_deref().and_then(rel))
-                .filter(|d| !under(d, dir)),
-        );
+        .filter_map(|p| {
+            Some(Pkg {
+                name: p.name.clone(),
+                dir: p.manifest_path.parent().and_then(|d| rel(&base, d))?,
+                deps: p
+                    .dependencies
+                    .iter()
+                    .filter_map(|d| d.path.as_deref().and_then(|d| rel(&base, d)))
+                    .collect(),
+            })
+        })
+        .collect())
+}
+
+pub(crate) fn crates(git_root: &Path, dir: &str) -> Result<Crates, GraphError> {
+    let mut members = BTreeSet::new();
+    let mut path_deps = BTreeSet::new();
+    for p in packages(git_root, dir)? {
+        members.insert(p.dir);
+        path_deps.extend(p.deps.into_iter().filter(|d| !under(d, dir)));
     }
     Ok(Crates {
         members: members.into_iter().collect(),

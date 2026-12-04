@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 
+use crate::cost::RebuildCost;
 use crate::query::{Cycle, Deps, Group, Hit};
 use crate::reach::Untested;
 use crate::testfns::TestsFor;
@@ -176,6 +177,41 @@ pub fn render_untested(u: &Untested, status: &[String], json: bool) -> String {
     for h in &u.hits {
         out.push_str(&hit_line(h));
         out.push('\n');
+    }
+    out
+}
+
+fn secs(s: Option<f64>) -> String {
+    s.map_or("-".to_string(), |s| format!("{s:.1}"))
+}
+
+pub fn render_rebuild_cost(c: &RebuildCost, status: &[String], json: bool) -> String {
+    let mut status = status.to_vec();
+    if c.total_seconds.is_none() {
+        status.push("[ecc-graph] no timings: run ecc-graph health --only compile".to_string());
+    }
+    if json {
+        let v = json!({
+            "status": status,
+            "hits": [],
+            "crates": c.crates,
+            "total_seconds": c.total_seconds,
+        });
+        return format!("{v}\n");
+    }
+    let mut out = status_block(&status);
+    out.push_str(&format!(
+        "rebuilds: {} crates, {} s\n",
+        c.crates.len(),
+        secs(c.total_seconds)
+    ));
+    for k in &c.crates {
+        out.push_str(&format!(
+            "{}  {}  {}\n",
+            k.name,
+            secs(k.seconds),
+            k.relation.label()
+        ));
     }
     out
 }
