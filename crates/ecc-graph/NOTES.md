@@ -221,8 +221,8 @@ rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index
 - `git diff` runs with `--no-renames`: a renamed file is a deleted old path (every function the
   index holds for it) plus a new path mapped like any other file. The `rename to` header is still
   parsed by `hunks`.
-- A hunk anchored at line 0 (lines added at the top of a file) holds no line on that side and
-  counts nothing.
+- A hunk anchored at line 0 (lines added at the top of a file) holds no line on that side, so it
+  maps to no enclosing function and counts as one line outside any function.
 - `files` in `changed: {n} defs in {f} files` counts the files that hold a changed definition.
 - A file listed by several roots is mapped by any of their hashes: new side if one equals the
   working file, else old side if one equals the base blob.
