@@ -172,6 +172,8 @@
       "skills": [
         "rust-patterns",
         "rust-testing",
+        "code-graph",
+        "rust-health",
         "tdd-workflow",
         "verification-loop"
       ],

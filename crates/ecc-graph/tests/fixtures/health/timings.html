@@ -1,0 +1,55 @@
+<html>
+<head>
+<title>Cargo Build Timings</title>
+</head>
+<body>
+<canvas id="pipeline-graph"></canvas>
+<script>
+DURATION = 6.5;
+const UNIT_DATA = [
+  {
+    "i": 0,
+    "name": "serde",
+    "version": "1.0.210",
+    "mode": "todo",
+    "target": "",
+    "features": [],
+    "start": 0.0,
+    "duration": 1.0,
+    "unblocked_units": [],
+    "unblocked_rmeta_units": [],
+    "sections": []
+  },
+  {
+    "i": 1,
+    "name": "alpha",
+    "version": "0.1.0",
+    "mode": "todo",
+    "target": "",
+    "features": [],
+    "start": 0.0,
+    "duration": 2.5,
+    "unblocked_units": [
+      2
+    ],
+    "unblocked_rmeta_units": [],
+    "sections": []
+  },
+  {
+    "i": 2,
+    "name": "beta",
+    "version": "0.1.0",
+    "mode": "todo",
+    "target": "",
+    "features": [],
+    "start": 2.5,
+    "duration": 4.0,
+    "unblocked_units": [],
+    "unblocked_rmeta_units": [],
+    "sections": []
+  }
+];
+const CONCURRENCY_DATA = [];
+</script>
+</body>
+</html>

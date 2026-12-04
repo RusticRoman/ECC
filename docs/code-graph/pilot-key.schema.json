@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "code-graph pilot answer key",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["question", "path", "line", "class", "reason"],
+    "properties": {
+      "question": { "enum": ["Q1", "Q2", "Q3", "Q4", "Q5"] },
+      "path": { "type": "string", "minLength": 1 },
+      "line": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+      "class": { "enum": ["required", "allowed", "exclude"] },
+      "reason": { "type": "string", "minLength": 1 }
+    }
+  }
+}

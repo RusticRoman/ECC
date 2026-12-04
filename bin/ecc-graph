@@ -1,0 +1,23 @@
+#!/bin/sh
+SELF=$0
+while [ -h "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *) SELF=${SELF%/*}/$LINK ;;
+  esac
+done
+case $SELF in
+  */*) DIR=${SELF%/*} ;;
+  *) DIR=. ;;
+esac
+ROOT=$(CDPATH= cd -- "$DIR/.." && pwd -P)
+case ${CLAUDE_PLUGIN_ROOT:-} in
+  *[![:space:]]*) ;;
+  *) CLAUDE_PLUGIN_ROOT=$ROOT; export CLAUDE_PLUGIN_ROOT ;;
+esac
+if [ -x "$ROOT/target/release/ecc-graph" ]; then
+  exec "$ROOT/target/release/ecc-graph" "$@"
+fi
+echo "[ecc-graph] native binary missing; run: cargo build --release -p ecc-graph" >&2
+exit 0

@@ -1,0 +1,27 @@
+{
+  "packages": [
+    {
+      "name": "alpha",
+      "version": "0.1.0",
+      "id": "path+file:///ws/alpha#0.1.0",
+      "targets": [
+        {"kind": ["lib"], "name": "alpha"},
+        {"kind": ["test"], "name": "smoke"}
+      ]
+    },
+    {
+      "name": "gamma-tools",
+      "version": "0.1.0",
+      "targets": [
+        {"kind": ["lib"], "name": "gamma_tools"},
+        {"kind": ["test"], "name": "it"},
+        {"kind": ["test"], "name": "cli"},
+        {"kind": ["test"], "name": "load"},
+        {"kind": ["test"], "name": "store"},
+        {"kind": ["bench"], "name": "speed"}
+      ]
+    }
+  ],
+  "workspace_members": [],
+  "version": 1
+}

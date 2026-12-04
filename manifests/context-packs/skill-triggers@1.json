@@ -1,7 +1,7 @@
 {
   "coverage": {
-    "skills": 328,
-    "withTriggers": 43
+    "skills": 330,
+    "withTriggers": 45
   },
   "generatedAt": "2026-10-30T00:01:34.569Z",
   "id": "skill-triggers@1",
@@ -10,7 +10,7 @@
     "id": "hand-seeded",
     "source": "manual-curation-pending-regeneration"
   },
-  "registryDigest": "30410f457c3ffcbf00c3bd0cfc4393cea0750f263fd84579db57cf3ea8b093bd",
+  "registryDigest": "1fac4d1b36558d49453a62cc131d1517d84d67a3d9425102c4ab873472690464",
   "schemaVersion": 1,
   "triggers": {
     "skill:agent-runtime-gateway-smoke-test": [
@@ -386,7 +386,23 @@
       "check the design on mobile and desktop",
       "approve the ui before you implement it",
       "lovable style visual editing"
+    ],
+    "skill:code-graph": [
+      "what calls this rust function",
+      "who uses this rust type",
+      "is this rust function dead code",
+      "what breaks if i rename this",
+      "rust callers and references",
+      "find unused rust code"
+    ],
+    "skill:rust-health": [
+      "why is this rust build slow",
+      "what makes this crate fragile",
+      "rust binary size is too big",
+      "duplicate dependencies in cargo",
+      "which tests does this rust change need",
+      "what rust code has no tests"
     ]
   },
-  "triggersDigest": "b00be40af04a07aec545fb55cd23ca3fce77d0613ca392a3177bbc2f0238fc9c"
+  "triggersDigest": "fd3ff96488537d0da6b476b056d8fcf4e339f7187e174b2231deb049964aebde"
 }

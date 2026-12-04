@@ -10,10 +10,11 @@ This command invokes the **rust-reviewer** agent for comprehensive Rust-specific
 
 1. **Verify Automated Checks**: Run `cargo check`, `cargo clippy -- -D warnings`, `cargo fmt --check`, and `cargo test` — stop if any fail
 2. **Identify Rust Changes**: Find modified `.rs` files via `git diff HEAD~1` (or `git diff main...HEAD` for PRs)
-3. **Run Security Audit**: Execute `cargo audit` if available
-4. **Security Scan**: Check for unsafe usage, command injection, hardcoded secrets
-5. **Ownership Review**: Analyze unnecessary clones, lifetime issues, borrowing patterns
-6. **Generate Report**: Categorize issues by severity
+3. **Check Callers and Tests**: When `ecc-graph` is available, run `ecc-graph diff-impact --base main` and `ecc-graph tests-for --base main --nextest`; review each caller the diff did not touch and run the printed `cargo nextest run` line. A missing binary or index is a skipped step, not a failure
+4. **Run Security Audit**: Execute `cargo audit` if available
+5. **Security Scan**: Check for unsafe usage, command injection, hardcoded secrets
+6. **Ownership Review**: Analyze unnecessary clones, lifetime issues, borrowing patterns
+7. **Generate Report**: Categorize issues by severity
 
 ## When to Use
 
