@@ -34,6 +34,12 @@ pub struct Def {
     pub is_test: bool,
 }
 
+impl Def {
+    pub fn is_fn(&self) -> bool {
+        matches!(self.kind, Kind::Function | Kind::Method)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Ref {
     pub loc: Loc,
@@ -126,7 +132,7 @@ impl Graph {
     pub(crate) fn fns_in(&self, path: &str) -> Vec<&Def> {
         self.defs
             .iter()
-            .filter(|d| matches!(d.kind, Kind::Function | Kind::Method) && d.loc.path == path)
+            .filter(|d| d.is_fn() && d.loc.path == path)
             .collect()
     }
 }
@@ -135,16 +141,18 @@ pub(crate) fn fn_at_line<'a>(fns: &[&'a Def], line: u32) -> Option<&'a Def> {
     fns.iter()
         .copied()
         .find(|d| d.loc.line == line)
-        .or_else(|| {
-            fns.iter()
-                .filter_map(|&d| {
-                    d.body
-                        .filter(|&(start, end)| start <= line && line <= end)
-                        .map(|(start, end)| (end - start, d))
-                })
-                .min_by_key(|&(len, _)| len)
-                .map(|(_, d)| d)
+        .or_else(|| fn_around(fns, line, line))
+}
+
+pub(crate) fn fn_around<'a>(fns: &[&'a Def], first: u32, last: u32) -> Option<&'a Def> {
+    fns.iter()
+        .filter_map(|&d| {
+            d.body
+                .filter(|&(start, end)| start <= first && last <= end)
+                .map(|(start, end)| (end - start, d))
         })
+        .min_by_key(|&(len, _)| len)
+        .map(|(_, d)| d)
 }
 
 pub(crate) fn crate_key(name: &str) -> String {

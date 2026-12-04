@@ -3,7 +3,7 @@ use std::process::Command;
 
 use ecc_graph::{
     changed, changed_status_lines, diff_impact, discover, index, index_dir, resolve, Changed,
-    DiffImpact, Graph, GraphError, Group, Kind, Manifest, Resolved,
+    DiffImpact, Graph, GraphError, Group, Manifest, Resolved,
 };
 
 mod common;
@@ -86,7 +86,7 @@ fn displays(g: &Graph, c: &Changed) -> Vec<String> {
 fn fns_in(g: &Graph, path: &str) -> Vec<String> {
     let mut all: Vec<String> = g
         .defs()
-        .filter(|d| d.loc.path == path && matches!(d.kind, Kind::Function | Kind::Method))
+        .filter(|d| d.loc.path == path && d.is_fn())
         .map(|d| d.symbol.clone())
         .collect();
     all.sort();
@@ -132,6 +132,23 @@ fn old_side_when_index_predates_edit() {
     let c = run(&root, None).unwrap();
     assert_eq!(c.defs, [symbol(&graph(&root), "alpha::total")]);
     assert!(c.unmapped.is_empty(), "{:?}", c.unmapped);
+}
+
+/// A1: a fn appended after the last fn of a file, mapped through the old side, does not count that fn.
+#[test]
+fn appended_fn_is_not_its_neighbour() {
+    let root = repo("appended");
+    reindex(&root);
+    let path = root.join(BETA);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{text}\npub fn appended() -> u32 {{ 0 }}\n")).unwrap();
+    let c = run(&root, None).unwrap();
+    assert!(c.unmapped.is_empty(), "{:?}", c.unmapped);
+    assert!(
+        !c.defs.contains(&symbol(&graph(&root), "beta::halts")),
+        "{:?}",
+        c.defs
+    );
 }
 
 /// A1: an index that matches neither the working file nor the base leaves the file unmapped.
@@ -313,14 +330,8 @@ fn diff_impact_lone() {
 fn diff_impact_no_change_prints_zero() {
     let root = repo("impact-clean");
     reindex(&root);
-    let o = runner(&[])
-        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
-        .arg("diff-impact")
-        .current_dir(&root)
-        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
-        .output()
-        .unwrap();
-    let out = String::from_utf8_lossy(&o.stdout);
+    let o = common::run(&root, &["diff-impact"]);
+    let out = common::stdout(&o);
     assert_eq!(o.status.code(), Some(0), "{out}");
     assert!(
         out.contains("[ecc-graph] changed: 0 defs in 0 files"),

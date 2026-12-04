@@ -2,19 +2,15 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use crate::load::{display_of, raw_symbol, strip_generics};
-use crate::model::{crate_key, same_crate, Def, Graph, Kind, Ref};
+use crate::model::{crate_key, same_crate, Def, Graph, Ref};
 use crate::query::{
-    crate_main, def_hit, deps_members, is_path_module, ref_hit, resolve, Hit, Resolved, Sources,
+    crate_main, def_hit, deps_members, is_path_module, ref_hit, resolve, Hit, Sources,
 };
 use crate::testfns::test_kind;
 
 pub enum Target<'a> {
     Defs(Vec<&'a Def>),
     External(Vec<&'a str>),
-}
-
-fn is_fn(d: &Def) -> bool {
-    matches!(d.kind, Kind::Function | Kind::Method)
 }
 
 fn same_segment(have: &str, want: &str) -> bool {
@@ -36,10 +32,9 @@ fn names_external(display: &str, want: &[&str]) -> bool {
 }
 
 pub fn target<'a>(g: &'a Graph, input: &str) -> Option<Target<'a>> {
-    match resolve(g, input) {
-        Resolved::One(d) => return Some(Target::Defs(vec![d])),
-        Resolved::Many(defs) => return Some(Target::Defs(defs)),
-        Resolved::None => {}
+    let defs = resolve(g, input).into_vec();
+    if !defs.is_empty() {
+        return Some(Target::Defs(defs));
     }
     let path = strip_generics(input.trim_end_matches('!'));
     let want: Vec<&str> = path.split("::").filter(|s| !s.is_empty()).collect();
@@ -56,18 +51,14 @@ pub fn target<'a>(g: &'a Graph, input: &str) -> Option<Target<'a>> {
 }
 
 pub fn sources<'a>(g: &'a Graph, input: &str) -> Vec<&'a Def> {
-    let mut found: Vec<&Def> = match resolve(g, input) {
-        Resolved::One(d) => vec![d],
-        Resolved::Many(defs) => defs,
-        Resolved::None => Vec::new(),
-    };
-    found.retain(|d| is_fn(d));
+    let mut found = resolve(g, input).into_vec();
+    found.retain(|d| d.is_fn());
     if found.is_empty() {
         let members = deps_members(g, input, is_path_module(input));
         found = members
             .into_iter()
             .filter_map(|s| g.def(s))
-            .filter(|d| is_fn(d))
+            .filter(|d| d.is_fn())
             .collect();
     }
     found.sort_by(|a, b| a.loc.cmp(&b.loc));
@@ -101,7 +92,7 @@ fn walk<'a>(g: &'a Graph, from: &[&'a Def], goal: impl Fn(&str) -> bool) -> Walk
             .collect();
         calls.sort_by(|a, b| (&a.1.loc, a.0).cmp(&(&b.1.loc, b.0)));
         for (t, site) in calls {
-            let callee = g.def(t).is_some_and(is_fn);
+            let callee = g.def(t).is_some_and(Def::is_fn);
             let impls = if callee { g.impls_of(t) } else { &[] };
             let next = std::iter::once((t, false)).chain(impls.iter().map(|i| (i.as_str(), true)));
             for (t, via_impl) in next {
@@ -114,7 +105,7 @@ fn walk<'a>(g: &'a Graph, from: &[&'a Def], goal: impl Fn(&str) -> bool) -> Walk
                     w.found = Some(step);
                     return w;
                 }
-                if !w.seen.contains_key(t) && g.def(t).is_some_and(is_fn) {
+                if !w.seen.contains_key(t) && g.def(t).is_some_and(Def::is_fn) {
                     w.seen.insert(t, Some(step));
                     queue.push_back(t);
                 }
@@ -167,7 +158,8 @@ pub fn untested(g: &Graph, crate_filter: Option<&str>, all: bool, root: &Path) -
     let mut src = Sources::new(root);
     let mut tests: Vec<&Def> = Vec::new();
     let mut candidates: Vec<&Def> = Vec::new();
-    for d in g.defs().filter(|d| is_fn(d)) {
+    for d in g.defs().filter(|d| d.is_fn()) {
+        src.def_files.insert(d.loc.path.clone());
         if test_kind(&mut src, d).is_some() {
             tests.push(d);
             continue;
@@ -184,7 +176,6 @@ pub fn untested(g: &Graph, crate_filter: Option<&str>, all: bool, root: &Path) -
             if !g.traits_of(&d.symbol).is_empty() {
                 continue;
             }
-            src.def_files.insert(d.loc.path.clone());
             let is_pub = src
                 .line(&d.loc.path, d.loc.line)
                 .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("));

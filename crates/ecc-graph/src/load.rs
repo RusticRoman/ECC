@@ -235,7 +235,14 @@ fn path_lead(before: &str) -> Option<&str> {
     first
 }
 
-pub(crate) fn lead(text: &[&str], line: u32, col: u32, name: &str, lib: &str) -> Lead {
+pub(crate) fn lead(
+    text: &[&str],
+    line: u32,
+    col: u32,
+    name: &str,
+    lib: &str,
+    import: bool,
+) -> Lead {
     let line = line as usize;
     let Some(l) = text.get(line) else {
         return Lead::Own;
@@ -244,7 +251,7 @@ pub(crate) fn lead(text: &[&str], line: u32, col: u32, name: &str, lib: &str) ->
     if !l.is_char_boundary(col) {
         return Lead::Own;
     }
-    let first = match use_at(text, line) {
+    let first = match import.then(|| use_at(text, line)).flatten() {
         Some(body) => Some(first_segment(body)),
         None => match path_lead(&l[..col]) {
             Some(seg)
@@ -422,8 +429,7 @@ struct Builder {
 impl Builder {
     fn add_document(&mut self, git_root: &Path, path: &str, doc: &Document) {
         let source: OnceCell<String> = OnceCell::new();
-        let mut text: Option<Vec<&str>> = None;
-        let mut imports: Option<Vec<bool>> = None;
+        let text: OnceCell<(Vec<&str>, Vec<bool>)> = OnceCell::new();
         let own_crate = doc
             .occurrences
             .iter()
@@ -468,16 +474,17 @@ impl Builder {
                 .insert((loc.path.clone(), loc.line, occ.symbol.clone()))
             {
                 let enclosing = innermost(&bodies, &span).map(|c| c.to_string());
-                let lines = text.get_or_insert_with(|| {
-                    source
+                let (lines, imports) = text.get_or_init(|| {
+                    let lines: Vec<&str> = source
                         .get_or_init(|| {
                             std::fs::read_to_string(git_root.join(path)).unwrap_or_default()
                         })
                         .lines()
-                        .collect()
+                        .collect();
+                    let imports = import_lines(&lines);
+                    (lines, imports)
                 });
                 let import = imports
-                    .get_or_insert_with(|| import_lines(lines))
                     .get(span.start.line as usize)
                     .copied()
                     .unwrap_or(false);
@@ -486,7 +493,14 @@ impl Builder {
                     Some(p) => {
                         let name = p.descriptors.last().map_or("", |d| d.name.as_str());
                         (
-                            lead(lines, span.start.line, span.start.col, name, &p.crate_name),
+                            lead(
+                                lines,
+                                span.start.line,
+                                span.start.col,
+                                name,
+                                &p.crate_name,
+                                import,
+                            ),
                             own_crate.as_ref().is_none_or(|c| *c == p.crate_name),
                         )
                     }

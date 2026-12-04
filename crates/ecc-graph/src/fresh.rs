@@ -131,7 +131,10 @@ fn spawn(git_root: &Path, mut lock: RebuildLock, runner: &Runner) -> std::io::Re
         .stderr(log)
         .process_group(0);
     unsafe {
-        cmd.pre_exec(move || keep_open_across_exec(fd));
+        cmd.pre_exec(move || {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+            keep_open_across_exec(fd)
+        });
     }
     let child = cmd.spawn()?;
     let _ = lock.write_pid(child.id());

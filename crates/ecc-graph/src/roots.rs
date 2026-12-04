@@ -19,15 +19,21 @@ pub fn git_root(cwd: &Path) -> Result<PathBuf, GraphError> {
     Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
-pub(crate) fn git(git_root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+pub(crate) fn run_bytes(program: &str, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = Command::new(program)
         .args(args)
-        .current_dir(git_root)
+        .current_dir(dir)
         .output()
         .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    out.status.success().then_some(out.stdout)
+}
+
+pub(crate) fn run_text(program: &str, dir: &Path, args: &[&str]) -> Option<String> {
+    run_bytes(program, dir, args).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+pub(crate) fn git(git_root: &Path, args: &[&str]) -> Option<String> {
+    run_text("git", git_root, args)
 }
 
 pub(crate) fn git_files(git_root: &Path) -> Vec<String> {
@@ -181,7 +187,7 @@ fn root_name(dir: &str) -> String {
     }
 }
 
-fn root_index(dir: String, members: Vec<String>) -> RootIndex {
+pub(crate) fn root_index(dir: String, members: Vec<String>) -> RootIndex {
     let name = root_name(&dir);
     RootIndex {
         scip: scip_path(&name),
@@ -238,7 +244,7 @@ fn metadata(git_root: &Path, dir: &str) -> Result<(Metadata, PathBuf), GraphErro
     Ok((meta, git_root.canonicalize()?))
 }
 
-fn rel(base: &Path, p: &Path) -> Option<String> {
+pub(crate) fn rel(base: &Path, p: &Path) -> Option<String> {
     p.strip_prefix(base)
         .ok()
         .map(|p| normalize("", &p.to_string_lossy()))

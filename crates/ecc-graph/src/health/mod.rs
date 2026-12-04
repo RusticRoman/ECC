@@ -10,7 +10,7 @@ use crate::index::add_exclude;
 use crate::manifest::INDEX_DIR;
 use crate::model::{under, GraphError, RootIndex};
 use crate::query::repo_path;
-use crate::roots::shown;
+use crate::roots::{root_index, shown};
 
 pub use collect::{run_step, tool_names, Ctx, StepRun, StepSpec, ROBUST_LINTS, SPEED_LINTS};
 pub use report::render;
@@ -66,10 +66,11 @@ pub fn health(
             .iter()
             .filter(|s| args.only.is_empty() || s.sections.iter().any(|x| args.only.contains(x)))
         {
-            let run = run_step(&collect::with_packages(spec, &ctx), &ctx);
+            let mut run = run_step(&collect::with_packages(spec, &ctx), &ctx);
             if spec.name == collect::UNSAFE && run.exit == Some(0) {
                 if let Err(e) = collect::scan_unsafe(git_root, &ctx.raw) {
-                    eprintln!("[ecc-graph] cannot scan for unsafe: {e}");
+                    collect::fail(&ctx.raw, &mut run, &e);
+                    collect::save(&ctx.raw, &run);
                 }
             }
         }
@@ -81,12 +82,12 @@ pub fn health(
     Ok(report)
 }
 
-fn pick<'a>(
+fn pick(
     git_root: &Path,
     cwd: &Path,
-    roots: &'a [RootIndex],
+    roots: &[RootIndex],
     chosen: Option<&str>,
-) -> Result<&'a RootIndex, GraphError> {
+) -> Result<RootIndex, GraphError> {
     let needs = || GraphError::NeedsRoot {
         dirs: roots
             .iter()
@@ -97,10 +98,14 @@ fn pick<'a>(
     if let Some(chosen) = chosen {
         let dir = repo_path(chosen, cwd, git_root);
         let dir = dir.trim_end_matches('/');
-        return roots
-            .iter()
-            .find(|r| r.dir == dir || (dir == "." && r.dir.is_empty()))
-            .ok_or_else(needs);
+        let dir = if dir == "." { "" } else { dir };
+        return match roots.iter().find(|r| r.dir == dir) {
+            Some(r) => Ok(r.clone()),
+            None if git_root.join(dir).join("Cargo.toml").is_file() => {
+                Ok(root_index(dir.to_string(), Vec::new()))
+            }
+            None => Err(needs()),
+        };
     }
     let here = repo_path(".", cwd, git_root);
     let holding = roots
@@ -108,8 +113,8 @@ fn pick<'a>(
         .filter(|r| under(&here, &r.dir))
         .max_by_key(|r| r.dir.len());
     match (holding, roots) {
-        (Some(r), _) => Ok(r),
-        (None, [only]) => Ok(only),
+        (Some(r), _) => Ok(r.clone()),
+        (None, [only]) => Ok(only.clone()),
         _ => Err(needs()),
     }
 }

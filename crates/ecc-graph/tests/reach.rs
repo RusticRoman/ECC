@@ -1,26 +1,14 @@
-use std::process::Command;
-
 use ecc_graph::{
-    index, reaches, rebuild_cost, render_rebuild_cost, render_untested, resolve, sources, target,
-    untested, Def, Graph, Hit, RebuildCost, Relation, Resolved, Untested,
+    reaches, rebuild_cost, render_rebuild_cost, render_untested, sources, target, untested, Graph,
+    Hit, RebuildCost, Relation, Untested,
 };
 
 mod common;
-use common::{copy_dir, fixtures, git_init, line_of, runner, solo_root, tmp, ws_root};
+use common::{
+    copy_dir, fixtures, indexed, line_of, load, one, run, solo_root, stdout, tmp, ws_root,
+};
 
 const BETA: &str = "ws/beta/src/lib.rs";
-
-fn load() -> Graph {
-    Graph::load(&fixtures().join("mini"), &[ws_root(), solo_root()]).expect("fixtures load")
-}
-
-fn one<'a>(g: &'a Graph, input: &str) -> &'a Def {
-    match resolve(g, input) {
-        Resolved::One(d) => d,
-        Resolved::Many(v) => panic!("{input} is ambiguous: {v:?}"),
-        Resolved::None => panic!("{input} matches nothing"),
-    }
-}
 
 fn path(g: &Graph, from: &str, to: &str) -> Option<Vec<Hit>> {
     let t = target(g, to).unwrap_or_else(|| panic!("{to} matches nothing"));
@@ -80,19 +68,10 @@ fn cycle_ends() {
 /// a to that matches nothing exits 2 with no symbol matches.
 #[test]
 fn unknown_target_exits_two() {
-    let root = tmp("ecc-graph-reach", "unknown_target");
-    copy_dir(&fixtures().join("mini"), &root);
-    git_init(&root);
-    index(&root, false, &runner(&[])).expect("index fixture repo");
-    let out = runner(&[])
-        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
-        .args(["reaches", "beta::waits", "no::such"])
-        .current_dir(&root)
-        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
-        .output()
-        .unwrap();
+    let root = indexed("ecc-graph-reach", "unknown_target");
+    let out = run(&root, &["reaches", "beta::waits", "no::such"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stdout)
+    assert!(stdout(&out)
         .lines()
         .any(|l| l == "[ecc-graph] no symbol matches no::such"));
 }

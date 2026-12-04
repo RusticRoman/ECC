@@ -12,7 +12,7 @@ use super::parse::{package_dirs, packages_with, timings, unsafe_lines, PACKAGE_M
 use super::Section;
 use crate::load::is_test_path;
 use crate::model::under;
-use crate::roots::{git_files, rust_files_under};
+use crate::roots::{git_files, rel, run_text, rust_files_under};
 
 pub(crate) const TIMINGS: &str = "timings";
 pub(crate) const DUPS: &str = "dups";
@@ -88,16 +88,7 @@ pub(crate) fn cargo_list(cargo: &str, dir: &Path) -> Vec<String> {
 }
 
 fn capture(cargo: &str, dir: &Path, args: &[&str]) -> String {
-    Command::new(cargo)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default()
+    run_text(cargo, dir, args).unwrap_or_default()
 }
 
 pub(crate) fn steps(ctx: &Ctx) -> Vec<StepSpec> {
@@ -119,7 +110,15 @@ pub(crate) fn steps(ctx: &Ctx) -> Vec<StepSpec> {
             sections: COMPILE,
             needs: None,
             compiles: false,
-            argv: cargo(&["tree", "-d", "--prefix", "depth", "--format", "{p}"]),
+            argv: cargo(&[
+                "tree",
+                "--workspace",
+                "-d",
+                "--prefix",
+                "depth",
+                "--format",
+                "{p}",
+            ]),
         },
         StepSpec {
             name: TEST_BINS,
@@ -260,8 +259,7 @@ pub(crate) fn scan_unsafe(git_root: &Path, raw: &Path) -> io::Result<()> {
         .into_iter()
         .filter_map(|(name, dir)| {
             let dir = Path::new(&dir).canonicalize().ok()?;
-            let rel = dir.strip_prefix(&base).ok()?.to_string_lossy().into_owned();
-            Some((name, rel))
+            Some((name, rel(&base, &dir)?))
         })
         .collect();
     dirs.sort_by_key(|(_, d)| std::cmp::Reverse(d.len()));
@@ -288,7 +286,7 @@ fn quote(s: &str) -> String {
 
 fn timings_line(ctx: &Ctx) -> String {
     format!(
-        "{} build --timings --target-dir target/health; code=$?; cp target/health/cargo-timings/cargo-timing.html {}/timings.html; rm -rf target/health; exit $code",
+        "{} build --workspace --timings --target-dir target/health; code=$?; cp target/health/cargo-timings/cargo-timing.html {}/timings.html; rm -rf target/health; exit $code",
         quote(&ctx.cargo),
         quote(&ctx.raw_rel)
     )
@@ -313,27 +311,33 @@ pub fn run_step(spec: &StepSpec, ctx: &Ctx) -> StepRun {
                 .chain(spec.argv.iter().cloned())
                 .collect();
         }
-        let err = ctx.raw.join(format!("{}.err", spec.name));
         let started = Instant::now();
-        run.exit = match exec(&run.argv, ctx, spec.name) {
-            Ok(code) => code,
-            Err(e) => {
-                if let Err(w) = std::fs::write(&err, format!("{e}\n")) {
-                    eprintln!("[ecc-graph] cannot write {}: {w}", err.display());
-                }
-                None
-            }
-        };
+        match exec(&run.argv, ctx, spec.name) {
+            Ok(code) => run.exit = code,
+            Err(e) => fail(&ctx.raw, &mut run, &e),
+        }
         run.seconds = started.elapsed().as_secs_f64();
     }
-    let json = ctx.raw.join(format!("{}.json", spec.name));
-    let written = serde_json::to_string(&run)
+    save(&ctx.raw, &run);
+    run
+}
+
+pub(crate) fn fail(raw: &Path, run: &mut StepRun, e: &io::Error) {
+    let err = raw.join(format!("{}.err", run.step));
+    if let Err(w) = std::fs::write(&err, format!("{e}\n")) {
+        eprintln!("[ecc-graph] cannot write {}: {w}", err.display());
+    }
+    run.exit = None;
+}
+
+pub(crate) fn save(raw: &Path, run: &StepRun) {
+    let json = raw.join(format!("{}.json", run.step));
+    let written = serde_json::to_string(run)
         .map_err(io::Error::from)
         .and_then(|text| std::fs::write(&json, text));
     if let Err(e) = written {
         eprintln!("[ecc-graph] cannot write {}: {e}", json.display());
     }
-    run
 }
 
 fn exec(argv: &[String], ctx: &Ctx, name: &str) -> io::Result<Option<i32>> {

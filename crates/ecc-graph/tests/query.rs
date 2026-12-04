@@ -1,28 +1,17 @@
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::path::PathBuf;
 
 use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
 use ecc_graph::{
-    callers, deps, impact, index, nextest_lines, refs, render, resolve, tests_for, unused, Cycle,
-    Def, Graph, Hit, Resolved, RootIndex, TestFn,
+    callers, deps, impact, nextest_lines, refs, render, resolve, tests_for, unused, Cycle, Graph,
+    Hit, Resolved, RootIndex, TestFn, TestKind,
 };
 
 mod common;
-use common::{copy_dir, fixtures, git_init, line_of, runner, solo_root, tmp, ws_root};
-
-fn load() -> Graph {
-    Graph::load(&fixtures().join("mini"), &[ws_root(), solo_root()]).expect("fixtures load")
-}
-
-fn one<'a>(g: &'a Graph, input: &str) -> &'a Def {
-    match resolve(g, input) {
-        Resolved::One(d) => d,
-        Resolved::Many(v) => panic!("{input} is ambiguous: {v:?}"),
-        Resolved::None => panic!("{input} matches nothing"),
-    }
-}
+use common::{
+    copy_dir, fixtures, git_init, indexed, line_of, load, one, run, solo_root, stdout, tmp, ws_root,
+};
 
 fn enc(h: &Hit) -> &str {
     h.enclosing.as_deref().unwrap_or("-")
@@ -36,32 +25,6 @@ fn at<'a>(hits: &'a [Hit], path: &str, line: u32) -> Vec<&'a Hit> {
     hits.iter()
         .filter(|h| h.path == path && h.line == line)
         .collect()
-}
-
-fn indexed(name: &str) -> PathBuf {
-    let root = tmp("ecc-graph-query", name);
-    copy_dir(&fixtures().join("mini"), &root);
-    git_init(&root);
-    index(&root, false, &runner(&[])).expect("index fixture repo");
-    root
-}
-
-fn run_in(dir: &Path, args: &[&str], ceiling: &Path) -> Output {
-    runner(&[])
-        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CEILING_DIRECTORIES", ceiling)
-        .output()
-        .unwrap()
-}
-
-fn run(dir: &Path, args: &[&str]) -> Output {
-    run_in(dir, args, dir.parent().unwrap())
-}
-
-fn stdout(o: &Output) -> String {
-    String::from_utf8_lossy(&o.stdout).into_owned()
 }
 
 /// callers of an impl method: direct sites ungrouped, trait-method sites under the via-trait label.
@@ -140,7 +103,7 @@ fn bare_name_ambiguous_lists_both() {
         Resolved::Many(v) => assert_eq!(v.len(), 2),
         _ => panic!("session_items should be ambiguous"),
     }
-    let root = indexed("ambiguous");
+    let root = indexed("ecc-graph-query", "ambiguous");
     let out = run(&root, &["callers", "session_items"]);
     assert_eq!(out.status.code(), Some(2));
     let text = stdout(&out);
@@ -198,7 +161,7 @@ fn impact_depth_marks_tests() {
 /// Hit lines read `path:line  enclosing` and come sorted by path and line.
 #[test]
 fn output_lines_sorted_with_two_spaces() {
-    let root = indexed("sorted");
+    let root = indexed("ecc-graph-query", "sorted");
     let out = run(&root, &["refs", "alpha::total"]);
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
@@ -256,7 +219,7 @@ fn no_roots_and_not_git_messages() {
 /// `--json` prints an object with `status` and `hits` arrays.
 #[test]
 fn json_has_status_and_hits() {
-    let root = indexed("json");
+    let root = indexed("ecc-graph-query", "json");
     let out = run(&root, &["--json", "callers", "alpha::A::cost"]);
     assert_eq!(out.status.code(), Some(0));
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid json");
@@ -495,7 +458,7 @@ fn unused_crate_filter() {
         hits.iter().all(|h| h.crate_name.as_deref() == Some("beta")),
         "{hits:?}"
     );
-    let root = indexed("unused");
+    let root = indexed("ecc-graph-query", "unused");
     let out = run(&root, &["unused", "--crate", "beta"]);
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
@@ -698,7 +661,7 @@ fn deps_dash_in_input() {
 /// --json emits needs and used-by hits tagged with their group, and cycles as their own array.
 #[test]
 fn deps_json_groups() {
-    let root = indexed("deps-json");
+    let root = indexed("ecc-graph-query", "deps-json");
     let out = run(&root, &["deps", "beta::split", "--json"]);
     assert_eq!(out.status.code(), Some(0));
     let v: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
@@ -717,7 +680,7 @@ fn deps_json_groups() {
 /// An unknown module prints one no-match line and exits 2; a known one prints all groups.
 #[test]
 fn deps_unknown_module_exit_2() {
-    let root = indexed("deps-unknown");
+    let root = indexed("ecc-graph-query", "deps-unknown");
     let out = run(&root, &["deps", "nope::missing"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(
@@ -841,7 +804,7 @@ fn tests_of(g: &Graph, target: &str) -> Vec<(String, u32, String)> {
         .collect()
 }
 
-fn synthetic(path: &str, package: &str, name: &str, cases: bool) -> TestFn {
+fn synthetic(path: &str, package: &str, name: &str, kind: TestKind) -> TestFn {
     TestFn {
         hit: Hit {
             path: path.into(),
@@ -855,7 +818,7 @@ fn synthetic(path: &str, package: &str, name: &str, cases: bool) -> TestFn {
         },
         package: package.into(),
         name: name.into(),
-        cases,
+        kind,
     }
 }
 
@@ -895,7 +858,7 @@ fn tests_for_finds_unit_and_integration_tests() {
     );
     assert_eq!(t.tests[0].name, "tests::only_tested_is_six");
     assert_eq!(t.tests[0].package, "beta");
-    assert!(!t.tests[0].cases);
+    assert_eq!(t.tests[0].kind, TestKind::Plain);
     assert!(t.unreached.is_empty());
 }
 
@@ -938,7 +901,12 @@ fn nextest_line_per_root() {
         &fixtures().join("mini"),
     )
     .tests;
-    tests.push(synthetic("solo/src/lib.rs", "solo", "tests::runs", false));
+    tests.push(synthetic(
+        "solo/src/lib.rs",
+        "solo",
+        "tests::runs",
+        TestKind::Plain,
+    ));
     let lines = nextest_lines(&tests, &[ws_root(), solo_root()]);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(
@@ -956,12 +924,24 @@ fn nextest_line_per_root() {
 fn nextest_collapses_over_forty() {
     let roots = [root_at("p")];
     let mut tests: Vec<TestFn> = (0..40)
-        .map(|i| synthetic("p/src/lib.rs", "p", &format!("tests::t{i}"), false))
+        .map(|i| {
+            synthetic(
+                "p/src/lib.rs",
+                "p",
+                &format!("tests::t{i}"),
+                TestKind::Plain,
+            )
+        })
         .collect();
     let forty = nextest_lines(&tests, &roots);
     assert_eq!(forty.len(), 1);
     assert!(forty[0].contains("(package(=p) & (test(="), "{forty:?}");
-    tests.push(synthetic("p/src/lib.rs", "p", "tests::t40", false));
+    tests.push(synthetic(
+        "p/src/lib.rs",
+        "p",
+        "tests::t40",
+        TestKind::Plain,
+    ));
     assert_eq!(
         nextest_lines(&tests, &roots),
         ["cargo nextest run --manifest-path p/Cargo.toml -E 'package(=p)'"]
@@ -972,7 +952,12 @@ fn nextest_collapses_over_forty() {
 /// An rstest or test_case function is matched by its name as a prefix.
 #[test]
 fn nextest_cases_use_prefix() {
-    let tests = [synthetic("p/src/lib.rs", "p", "tests::rate_cases", true)];
+    let tests = [synthetic(
+        "p/src/lib.rs",
+        "p",
+        "tests::rate_cases",
+        TestKind::Cases,
+    )];
     assert_eq!(
         nextest_lines(&tests, &[root_at("p")]),
         ["cargo nextest run --manifest-path p/Cargo.toml -E '(package(=p) & (test(/^tests::rate_cases::/)))'"]

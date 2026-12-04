@@ -94,22 +94,27 @@ pub fn render(dir: &Path, root_dir: &str) -> Result<(String, Value), GraphError>
                     })
                     .collect()
             });
-    let usable = |step: &str| match step {
+    let usable = |r: &StepRun| match r.step.as_str() {
         TIMINGS => units.is_some(),
-        DUPS => !dups.is_empty(),
-        TEST_BINS => !bins.is_empty(),
-        CLIPPY => !lints.is_empty(),
         AUDIT => vulns.is_some(),
         UNSAFE => unsafe_counts.is_some(),
-        LLVM_LINES => llvm.iter().any(|(_, l)| !l.is_empty()),
-        MACHETE => !machete.is_empty(),
-        BLOAT => !sizes.is_empty(),
-        _ => false,
+        step => {
+            r.exit == Some(0)
+                || match step {
+                    DUPS => !dups.is_empty(),
+                    TEST_BINS => !bins.is_empty(),
+                    CLIPPY => !lints.is_empty(),
+                    LLVM_LINES => llvm.iter().any(|(_, l)| !l.is_empty()),
+                    MACHETE => !machete.is_empty(),
+                    BLOAT => !sizes.is_empty(),
+                    _ => false,
+                }
+        }
     };
     let skipped: Vec<&StepRun> = runs.iter().filter(|r| r.skipped.is_some()).collect();
     let failed: Vec<&StepRun> = runs
         .iter()
-        .filter(|r| r.skipped.is_none() && r.exit != Some(0) && !usable(&r.step))
+        .filter(|r| r.skipped.is_none() && !usable(r))
         .collect();
     let err_path = |step: &str| format!("{INDEX_DIR}/health/{name}/raw/{step}.err");
     let state = |step: &str, empty: bool| {

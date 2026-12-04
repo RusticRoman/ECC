@@ -21,9 +21,7 @@ fn repo(name: &str) -> PathBuf {
 }
 
 fn indexed(name: &str) -> PathBuf {
-    let root = repo(name);
-    index(&root, false, &runner(&[])).expect("first index succeeds");
-    root
+    common::indexed("ecc-graph-index", name)
 }
 
 fn manifest(root: &Path) -> Manifest {
@@ -231,14 +229,7 @@ fn colliding_root_names_stay_distinct() {
 }
 
 fn defs_total(root: &Path) -> String {
-    let out = runner(&[])
-        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
-        .args(["defs", "total"])
-        .current_dir(root)
-        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    common::stdout(&common::run(root, &["defs", "total"]))
 }
 
 fn rewrite_ws_entry(root: &Path, edit: impl FnOnce(&mut Manifest)) {

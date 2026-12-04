@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use clap::{Parser, Subcommand};
 use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
@@ -187,7 +189,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Command::RebuildCost { .. } => out.status.insert(0, COST_BLIND.to_string()),
         _ => {}
     }
-    if built.is_empty() {
+    let Some(manifest) = manifest.as_ref().filter(|_| !built.is_empty()) else {
         let error = match rebuild {
             Rebuild::Started | Rebuild::Running { .. } => {
                 "[ecc-graph] no index yet; rebuild started, rerun when it finishes"
@@ -195,7 +197,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             _ => "[ecc-graph] no index yet (run: ecc-graph index)",
         };
         return out.error(error, &[]);
-    }
+    };
     let g = match Graph::load(&git_root, &built) {
         Ok(g) => g,
         Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
@@ -247,15 +249,10 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         } => {
             let mut targets: Vec<&Def> = Vec::new();
             if symbols.is_empty() {
-                let Some(m) = manifest.as_ref() else {
-                    return out.error("[ecc-graph] no index yet (run: ecc-graph index)", &[]);
-                };
-                let c = match changed(&g, &git_root, m, base.as_deref()) {
-                    Ok(c) => c,
-                    Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
-                };
-                out.status.extend(changed_status_lines(&c));
-                targets.extend(c.defs.iter().filter_map(|s| g.def(s)));
+                match changed_defs(&mut out, &g, &git_root, manifest, base.as_deref()) {
+                    Ok(defs) => targets.extend(defs.iter().filter_map(|s| g.def(s))),
+                    Err(code) => return code,
+                }
             }
             for s in symbols {
                 match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
@@ -270,6 +267,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                     t.unreached.join(", ")
                 ));
             }
+            out.status.extend(t.unreadable.iter().cloned());
             let lines = nextest.then(|| nextest_lines(&t.tests, &built));
             print!(
                 "{}",
@@ -278,15 +276,11 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             return 0;
         }
         Command::DiffImpact { base, depth } => {
-            let Some(m) = manifest.as_ref() else {
-                return out.error("[ecc-graph] no index yet (run: ecc-graph index)", &[]);
+            let defs = match changed_defs(&mut out, &g, &git_root, manifest, base.as_deref()) {
+                Ok(defs) => defs,
+                Err(code) => return code,
             };
-            let c = match changed(&g, &git_root, m, base.as_deref()) {
-                Ok(c) => c,
-                Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
-            };
-            out.status.extend(changed_status_lines(&c));
-            let d = diff_impact(&g, &c.defs, *depth);
+            let d = diff_impact(&g, &defs, *depth);
             if !d.lone.is_empty() {
                 out.status.push(format!(
                     "[ecc-graph] no callers outside the change: {}",
@@ -325,10 +319,9 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             print!("{}", render_reaches(&hits, &out.status, json));
             return 0;
         }
-        Command::Defs { name } => match resolve(&g, &locate(name, &cwd, &git_root)) {
-            Resolved::One(d) => vec![def_hit(d)],
-            Resolved::Many(defs) => defs.into_iter().map(def_hit).collect(),
-            Resolved::None => return out.error(&no_symbol(name), &[]),
+        Command::Defs { name } => match resolve(&g, &locate(name, &cwd, &git_root)).into_vec() {
+            defs if defs.is_empty() => return out.error(&no_symbol(name), &[]),
+            defs => defs.into_iter().map(def_hit).collect(),
         },
         Command::Refs { symbol: s }
         | Command::Callers { symbol: s, .. }
@@ -359,6 +352,19 @@ fn one_def<'a>(out: &Out, g: &'a Graph, located: &str, input: &str) -> Result<&'
         }
         Resolved::None => Err(out.error(&no_symbol(input), &[])),
     }
+}
+
+fn changed_defs(
+    out: &mut Out,
+    g: &Graph,
+    git_root: &Path,
+    manifest: &Manifest,
+    base: Option<&str>,
+) -> Result<Vec<String>, i32> {
+    let c = changed(g, git_root, manifest, base)
+        .map_err(|e| out.error(&format!("[ecc-graph] {e}"), &[]))?;
+    out.status.extend(changed_status_lines(&c));
+    Ok(c.defs)
 }
 
 fn no_symbol(input: &str) -> String {

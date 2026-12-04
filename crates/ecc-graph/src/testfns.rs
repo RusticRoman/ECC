@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::model::{under, Def, Graph, Kind, RootIndex};
-use crate::query::{def_hit, Hit, Sources, Walk};
+use crate::model::{owner_of, Def, Graph, RootIndex};
+use crate::query::{def_hit, strip_comment, Hit, Sources, Walk};
 
 const COLLAPSE_OVER: usize = 40;
 
@@ -17,13 +17,14 @@ pub struct TestFn {
     pub hit: Hit,
     pub package: String,
     pub name: String,
-    pub cases: bool,
+    pub kind: TestKind,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TestsFor {
     pub tests: Vec<TestFn>,
     pub unreached: Vec<String>,
+    pub unreadable: Vec<String>,
 }
 
 pub(crate) fn test_kind(src: &mut Sources, d: &Def) -> Option<TestKind> {
@@ -32,11 +33,11 @@ pub(crate) fn test_kind(src: &mut Sources, d: &Def) -> Option<TestKind> {
         let Some(line) = src.line(&d.loc.path, n) else {
             break;
         };
-        if line.is_empty() || line.starts_with("//") {
-            continue;
-        }
         let Some(attr) = line.strip_prefix("#[") else {
-            break;
+            if strip_comment(line).trim_end().ends_with([';', '{', '}']) {
+                break;
+            }
+            continue;
         };
         let path = attr
             .split(|c: char| c == '(' || c == ']' || c.is_whitespace())
@@ -59,9 +60,10 @@ pub fn tests_for(g: &Graph, targets: &[&Def], root: &Path) -> TestsFor {
         let walk = Walk::reach(g, target, u32::MAX, true, |_| None);
         let mut reached = false;
         for d in walk.seen.iter().filter_map(|s| g.def(s)) {
-            if !matches!(d.kind, Kind::Function | Kind::Method) {
+            if !d.is_fn() {
                 continue;
             }
+            src.def_files.insert(d.loc.path.clone());
             let Some(kind) = test_kind(&mut src, d) else {
                 continue;
             };
@@ -76,7 +78,7 @@ pub fn tests_for(g: &Graph, targets: &[&Def], root: &Path) -> TestsFor {
                         .split_once("::")
                         .map_or(d.display.as_str(), |(_, rest)| rest)
                         .to_string(),
-                    cases: kind == TestKind::Cases,
+                    kind,
                 });
         }
         if !reached {
@@ -86,16 +88,8 @@ pub fn tests_for(g: &Graph, targets: &[&Def], root: &Path) -> TestsFor {
     TestsFor {
         tests: found.into_values().collect(),
         unreached,
+        unreadable: src.unreadable(),
     }
-}
-
-fn owning_root(path: &str, roots: &[RootIndex]) -> Option<usize> {
-    roots
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| under(path, &r.dir))
-        .max_by_key(|(_, r)| r.dir.len())
-        .map(|(i, _)| i)
 }
 
 fn package_expr(package: &str, tests: &[&TestFn]) -> String {
@@ -105,7 +99,7 @@ fn package_expr(package: &str, tests: &[&TestFn]) -> String {
     let names: Vec<String> = tests
         .iter()
         .map(|t| {
-            if t.cases {
+            if t.kind == TestKind::Cases {
                 format!("test(/^{}::/)", t.name)
             } else {
                 format!("test(={})", t.name)
@@ -120,7 +114,9 @@ fn package_expr(package: &str, tests: &[&TestFn]) -> String {
 pub fn nextest_lines(tests: &[TestFn], roots: &[RootIndex]) -> Vec<String> {
     let mut by_root: Vec<BTreeMap<&str, Vec<&TestFn>>> = vec![BTreeMap::new(); roots.len()];
     for t in tests {
-        if let Some(i) = owning_root(&t.hit.path, roots) {
+        if let Some(i) =
+            owner_of(&t.hit.path, roots).and_then(|r| roots.iter().position(|x| std::ptr::eq(x, r)))
+        {
             by_root[i].entry(t.package.as_str()).or_default().push(t);
         }
     }
@@ -192,7 +188,7 @@ mod tests {
             name: "case".to_string(),
             display: "p::case".to_string(),
             crate_name: "p".to_string(),
-            kind: Kind::Function,
+            kind: crate::model::Kind::Function,
             loc: crate::model::Loc {
                 path: "src/t.rs".to_string(),
                 line,
@@ -221,6 +217,33 @@ mod tests {
         assert_eq!(
             written_kind(&["#[test]", "", "/// doc", "#[ignore]"]),
             Some(TestKind::Plain)
+        );
+        assert_eq!(
+            written_kind(&[
+                "fn before() {}",
+                "#[tokio::test(",
+                "    flavor = \"multi_thread\",",
+                ")]"
+            ]),
+            Some(TestKind::Plain)
+        );
+        assert_eq!(
+            written_kind(&["#[rstest]", "#[case(", "    1,", "    2", ")]"]),
+            Some(TestKind::Cases)
+        );
+        assert_eq!(
+            written_kind(&[
+                "#[cfg_attr(",
+                "    feature = \"x\",",
+                "    ignore",
+                ")]",
+                "#[test]"
+            ]),
+            Some(TestKind::Plain)
+        );
+        assert_eq!(
+            written_kind(&["#[test]", "fn before() {}", "#[inline]"]),
+            None
         );
     }
 }

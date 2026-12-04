@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::manifest::{hash_file, sha256_hex, Manifest};
-use crate::model::{fn_at_line, Graph, GraphError};
-use crate::roots::git;
+use crate::model::{fn_around, fn_at_line, Graph, GraphError};
+use crate::roots::{git, run_bytes};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changed {
@@ -17,7 +17,6 @@ pub struct Changed {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Hunk {
-    pub path: String,
     pub old: (u32, u32),
     pub new: (u32, u32),
 }
@@ -78,17 +77,13 @@ pub fn changed(
     )
     .ok_or_else(|| git_err("cannot list untracked files".to_string()))?;
 
-    let mut by_file: BTreeMap<String, Vec<Hunk>> = BTreeMap::new();
-    for h in hunks(&diff) {
-        by_file.entry(h.path.clone()).or_default().push(h);
-    }
+    let mut by_file = hunks(&diff);
     for path in untracked.split('\0').filter(|p| !p.is_empty()) {
         let lines =
             std::fs::read_to_string(git_root.join(path)).map_or(0, |text| text.lines().count());
         let lines = u32::try_from(lines).unwrap_or(u32::MAX);
         if lines > 0 {
             by_file.entry(path.to_string()).or_default().push(Hunk {
-                path: path.to_string(),
                 old: (0, 0),
                 new: (1, lines),
             });
@@ -117,11 +112,12 @@ pub fn changed(
         } else if matches(hash_file(&work)) {
             Some(true)
         } else if matches(
-            git(
+            run_bytes(
+                "git",
                 git_root,
-                &["cat-file", "blob", &format!("{merge_base}:{path}")],
+                &["cat-file", "--filters", &format!("{merge_base}:{path}")],
             )
-            .map(|blob| sha256_hex(blob.as_bytes())),
+            .map(|blob| sha256_hex(&blob)),
         ) {
             Some(false)
         } else {
@@ -132,9 +128,16 @@ pub fn changed(
             continue;
         };
         for h in file_hunks {
-            let (start, end) = if new_side { h.new } else { h.old };
-            for line in start.max(1)..=end {
-                match fn_at_line(&fns, line) {
+            let (start, count) = if new_side { h.new } else { h.old };
+            let hits: Vec<_> = if count == 0 {
+                vec![fn_around(&fns, start, start.saturating_add(1))]
+            } else {
+                (start.max(1)..start.saturating_add(count))
+                    .map(|line| fn_at_line(&fns, line))
+                    .collect()
+            };
+            for hit in hits {
+                match hit {
                     Some(d) => {
                         defs.insert(d.symbol.clone());
                     }
@@ -184,8 +187,8 @@ pub fn status_lines(c: &Changed) -> Vec<String> {
     lines
 }
 
-pub(crate) fn hunks(diff: &str) -> Vec<Hunk> {
-    let mut out = Vec::new();
+pub(crate) fn hunks(diff: &str) -> BTreeMap<String, Vec<Hunk>> {
+    let mut out: BTreeMap<String, Vec<Hunk>> = BTreeMap::new();
     let mut path = String::new();
     let mut header = true;
     for line in diff.lines() {
@@ -197,19 +200,14 @@ pub(crate) fn hunks(diff: &str) -> Vec<Hunk> {
             let old = sides.next().and_then(|s| range(s, '-'));
             let new = sides.next().and_then(|s| range(s, '+'));
             if let (Some(old), Some(new)) = (old, new) {
-                out.push(Hunk {
-                    path: path.clone(),
-                    old,
-                    new,
-                });
+                out.entry(path.clone()).or_default().push(Hunk { old, new });
             }
         } else if header {
             if let Some(p) = line
                 .strip_prefix("--- a/")
                 .or_else(|| line.strip_prefix("+++ b/"))
-                .or_else(|| line.strip_prefix("rename to "))
             {
-                path = p.to_string();
+                path = p.trim_end_matches('\t').to_string();
             }
         }
     }
@@ -222,49 +220,52 @@ fn range(text: &str, sign: char) -> Option<(u32, u32)> {
         Some((s, c)) => (s.parse::<u32>().ok()?, c.parse::<u32>().ok()?),
         None => (text.parse::<u32>().ok()?, 1),
     };
-    Some((start, start + count.max(1) - 1))
+    Some((start, count))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn one(diff: &str) -> Hunk {
-        let mut all = hunks(diff);
+    fn one(diff: &str) -> (String, Hunk) {
+        let all: Vec<(String, Hunk)> = hunks(diff)
+            .into_iter()
+            .flat_map(|(p, hs)| hs.into_iter().map(move |h| (p.clone(), h)))
+            .collect();
         assert_eq!(all.len(), 1, "{all:?}");
-        all.remove(0)
+        all.into_iter().next().expect("one hunk")
     }
 
     fn file(header: &str) -> String {
         format!("diff --git a/src/x.rs b/src/x.rs\n--- a/src/x.rs\n+++ b/src/x.rs\n{header}\n")
     }
 
-    /// A hunk with counts covers start through start + count - 1 on each side.
+    /// A hunk keeps the start and line count of each side under its file path.
     #[test]
     fn counted_ranges() {
-        let h = one(&file("@@ -10,2 +10,3 @@ fn f() {"));
-        assert_eq!((h.old, h.new), ((10, 11), (10, 12)));
-        assert_eq!(h.path, "src/x.rs");
+        let (path, h) = one(&file("@@ -10,2 +10,3 @@ fn f() {"));
+        assert_eq!((h.old, h.new), ((10, 2), (10, 3)));
+        assert_eq!(path, "src/x.rs");
     }
 
-    /// A side with no lines counts as its anchor line.
+    /// A side with no lines keeps its anchor line and a zero count.
     #[test]
     fn empty_side_is_its_anchor() {
-        let h = one(&file("@@ -5,0 +6,2 @@"));
-        assert_eq!((h.old, h.new), ((5, 5), (6, 7)));
+        let (_, h) = one(&file("@@ -5,0 +6,2 @@"));
+        assert_eq!((h.old, h.new), ((5, 0), (6, 2)));
     }
 
     /// A side with no count is one line.
     #[test]
     fn missing_count_is_one_line() {
-        let h = one(&file("@@ -7 +7 @@"));
-        assert_eq!((h.old, h.new), ((7, 7), (7, 7)));
+        let (_, h) = one(&file("@@ -7 +7 @@"));
+        assert_eq!((h.old, h.new), ((7, 1), (7, 1)));
     }
 
-    /// A rename header files the hunk under the new path.
+    /// A path with a space loses the tab git appends to its header.
     #[test]
-    fn rename_takes_new_path() {
-        let diff = "diff --git a/src/old.rs b/src/new.rs\nsimilarity index 90%\nrename from src/old.rs\nrename to src/new.rs\n--- a/src/old.rs\n+++ b/src/new.rs\n@@ -3 +3 @@\n-a\n+b\n";
-        assert_eq!(one(diff).path, "src/new.rs");
+    fn path_with_space_drops_tab() {
+        let diff = "diff --git a/src/a b.rs b/src/a b.rs\n--- a/src/a b.rs\t\n+++ b/src/a b.rs\t\n@@ -1 +1 @@\n";
+        assert_eq!(one(diff).0, "src/a b.rs");
     }
 }

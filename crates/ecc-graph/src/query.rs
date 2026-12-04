@@ -5,12 +5,22 @@ use std::path::Path;
 use serde::{Serialize, Serializer};
 
 use crate::load::{is_test_path, normalize, raw_symbol};
-use crate::model::{crate_key, same_crate, Def, Graph, Kind, Ref};
+use crate::model::{crate_key, fn_at_line, same_crate, Def, Graph, Kind, Ref};
 
 pub enum Resolved<'a> {
     One(&'a Def),
     Many(Vec<&'a Def>),
     None,
+}
+
+impl<'a> Resolved<'a> {
+    pub fn into_vec(self) -> Vec<&'a Def> {
+        match self {
+            Resolved::One(d) => vec![d],
+            Resolved::Many(defs) => defs,
+            Resolved::None => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -256,6 +266,7 @@ pub struct DiffImpact {
 
 pub fn diff_impact(g: &Graph, changed: &[String], depth: u32) -> DiffImpact {
     let set: HashSet<&str> = changed.iter().map(String::as_str).collect();
+    let mut fns: HashMap<String, Vec<&Def>> = HashMap::new();
     let mut out = DiffImpact {
         hits: Vec::new(),
         lone: Vec::new(),
@@ -267,8 +278,10 @@ pub fn diff_impact(g: &Graph, changed: &[String], depth: u32) -> DiffImpact {
             callers(g, d, depth)
                 .into_iter()
                 .filter(|h| {
-                    g.fn_at(&h.path, h.line)
-                        .is_none_or(|e| !set.contains(e.symbol.as_str()))
+                    let in_file = fns
+                        .entry(h.path.clone())
+                        .or_insert_with(|| g.fns_in(&h.path));
+                    fn_at_line(in_file, h.line).is_none_or(|e| !set.contains(e.symbol.as_str()))
                 })
                 .map(|h| Hit {
                     group: Some(group.clone()),
@@ -287,7 +300,7 @@ pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {
         .into_iter()
         .filter_map(|(target, r)| {
             let t = g.def(target)?;
-            matches!(t.kind, Kind::Function | Kind::Method).then(|| Hit {
+            t.is_fn().then(|| Hit {
                 path: r.loc.path.clone(),
                 line: r.loc.line,
                 ..def_hit(t)
@@ -357,7 +370,7 @@ impl<'a> Sources<'a> {
     }
 }
 
-fn strip_comment(line: &str) -> &str {
+pub(crate) fn strip_comment(line: &str) -> &str {
     let mut quoted = false;
     let mut escaped = false;
     let mut prev = ' ';

@@ -130,8 +130,8 @@ Every query first prints a status line when something limits the answer:
 ```
 
 Queries run against the last good index even when it is stale; they never block on a rebuild.
-A query that finds the index stale (or a root missing) starts `ecc-graph index` detached, unless
-one is already running, and says so:
+A query that finds the index stale (or a root missing) starts `ecc-graph index` detached at nice 10, so
+queries keep the CPU while it runs, unless one is already running, and says so:
 
 ```
 [ecc-graph] stale: 3 files changed; rebuild started (last took 48 s), answering from old index
@@ -326,7 +326,9 @@ working file's SHA-256 equals the manifest hash - new-side ranges; else the base
 equals it - old-side ranges; else the file is unmapped, as is a file the manifest does not list.
 A deleted file counts every function the index holds for it. A definition is changed when a changed
 line is its own definition line, or lies in its body and in no smaller function body. Modules
-and the crate root never count. A hunk with no lines on the mapped side counts as its anchor line.
+and the crate root never count. A hunk with no lines on the mapped side counts
+for the smallest function whose body holds both its anchor line and the next one, else as one
+line outside any function.
 
 Status lines, in this order after the freshness lines:
 
@@ -376,7 +378,8 @@ Done =
 ### B: `ecc-graph health`
 
 `ecc-graph health [--root DIR] [--only compile|robust|speed]... [--report-only] [--runner CMD]`
-runs cargo tools on one Cargo root (the root holding the cwd, or `--root`; with several roots and
+runs cargo tools on one Cargo root (the root holding the cwd, or `--root`, which may also name a
+directory with a `Cargo.toml` that discovery skips, such as a test fixture; with several roots and
 none chosen: `[ecc-graph] health needs a Cargo root: cd into one or pass --root (roots: {dirs})`,
 exit 2). Collection and report are separate: each step writes `raw/{step}.out`, `raw/{step}.err`
 and `raw/{step}.json` (`step, argv, exit, seconds, skipped`) under
@@ -389,8 +392,8 @@ written, whatever the steps returned.
 
 | Step | Group | Needs | Command | Report |
 |---|---|---|---|---|
-| `timings` | compile | cargo | `cargo build --timings --target-dir target/health` | total seconds, 10 slowest units |
-| `dups` | compile | cargo | `cargo tree -d --prefix depth --format {p}` | packages built in 2+ versions |
+| `timings` | compile | cargo | `cargo build --workspace --timings --target-dir target/health` | total seconds, 10 slowest units |
+| `dups` | compile | cargo | `cargo tree --workspace -d --prefix depth --format {p}` | packages built in 2+ versions |
 | `test-bins` | compile | cargo | `cargo metadata --no-deps --format-version 1` | `test` targets per package, more than 3 flagged |
 | `llvm-lines` | compile | `cargo-llvm-lines` | `cargo llvm-lines -p {package} --lib` for the 3 slowest workspace libs | first 15 lines each |
 | `machete` | compile | `cargo-machete` | `cargo machete` | output as is |
@@ -430,8 +433,10 @@ Done =
 **`ecc-graph reaches <from> <to>`.** Shortest call path. `<from>` is a function, or a module
 path or file (every function in it, as in `deps`). `<to>` is an indexed symbol, or a path of a
 symbol outside the index (`std::thread::sleep`, `Option::unwrap`), matched against the display of
-referenced symbols with no definition: equal, or ending with `::{to}`, generic arguments
-ignored. A step follows a reference inside a function body to a function or method; a trait
+referenced symbols with no definition: the last segments are equal and the other segments of
+`<to>` appear in the display in order (`std` also matches `core` and `alloc`), generic arguments
+and a trailing `!` ignored. A re-export path such as `std::thread::sleep` names a symbol whose
+display is `std::thread::functions::sleep`, so a suffix match would miss it. A step follows a reference inside a function body to a function or method; a trait
 method also leads to each of its impls. Output: `[ecc-graph] reaches: {from} -> {to} in {n} calls`,
 then one hit line per call site from first to last. No path:
 `[ecc-graph] no call path from {from} to {to}`, exit 0. `<to>` matching nothing:

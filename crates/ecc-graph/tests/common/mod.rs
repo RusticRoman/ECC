@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
-use ecc_graph::{RootIndex, Runner};
+use ecc_graph::{index, resolve, Def, Graph, Resolved, RootIndex, Runner};
 
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -75,4 +75,38 @@ pub fn runner(extra: &[(&str, &str)]) -> Runner {
         bin: Some(env!("CARGO_BIN_EXE_ecc-graph").into()),
         env,
     }
+}
+
+pub fn load() -> Graph {
+    Graph::load(&fixtures().join("mini"), &[ws_root(), solo_root()]).expect("fixtures load")
+}
+
+pub fn one<'a>(g: &'a Graph, input: &str) -> &'a Def {
+    match resolve(g, input) {
+        Resolved::One(d) => d,
+        Resolved::Many(v) => panic!("{input} is ambiguous: {v:?}"),
+        Resolved::None => panic!("{input} matches nothing"),
+    }
+}
+
+pub fn indexed(group: &str, name: &str) -> PathBuf {
+    let root = tmp(group, name);
+    copy_dir(&fixtures().join("mini"), &root);
+    git_init(&root);
+    index(&root, false, &runner(&[])).expect("index fixture repo");
+    root
+}
+
+pub fn run(dir: &Path, args: &[&str]) -> Output {
+    runner(&[])
+        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+        .output()
+        .unwrap()
+}
+
+pub fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
 }
