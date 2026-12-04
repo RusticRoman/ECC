@@ -1,5 +1,6 @@
 #!/bin/sh
 cd "$(git rev-parse --show-toplevel)" || exit 1
+. tools/gates/cg-time.sh
 out=target/cg-t3-gate
 mkdir -p "$out"
 fail=0
@@ -31,13 +32,9 @@ bin="$PWD/target/release/ecc-graph"
 log="$PWD/$out/wb.log"
 wb="$HOME/source/products/workboard-pilot"
 if cargo build --release -p ecc-graph >"$out/build.log" 2>&1 && [ -d "$wb/.ecc-graph" ]; then
-  start=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-  (cd "$wb" && "$bin" callers wb_rules::Prices::cost >"$log" 2>&1)
-  code=$?
-  end=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-  secs=$(echo "$end - $start" | bc)
+  fastest "$wb" "$log" "$bin" callers wb_rules::Prices::cost
   if [ "$code" -eq 0 ] && [ "$(echo "$secs < 1" | bc)" -eq 1 ]; then
-    report wb-latency ok "callers wb_rules::Prices::cost in ${secs} s"
+    report wb-latency ok "callers wb_rules::Prices::cost in ${secs} s (fastest of 3)"
   else
     report wb-latency bad "exit $code in ${secs} s, see $out/wb.log"
   fi

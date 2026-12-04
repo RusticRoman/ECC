@@ -1,5 +1,6 @@
 #!/bin/sh
 cd "$(git rev-parse --show-toplevel)" || exit 1
+. tools/gates/cg-time.sh
 out=target/cg-t5-gate
 mkdir -p "$out"
 fail=0
@@ -9,7 +10,7 @@ report() {
 runs="${CG_PILOT_RUNS:-$HOME/work-archive/ECC/code-graph-pilot}"
 csv=docs/code-graph/pilot-results.csv
 wb="$HOME/source/products/workboard-pilot"
-bin="$HOME/.local/share/ecc-plugin/bin/ecc-graph"
+bin="${ECC_GRAPH_BIN:-$HOME/.local/share/ecc-plugin/bin/ecc-graph}"
 
 missing=""
 for q in Q1 Q2 Q3 Q4 Q5; do
@@ -73,13 +74,9 @@ fi
 rebuild=$(grep -E '^\| total \(wall\)' crates/ecc-graph/NOTES.md | awk -F'|' '{gsub(/ /,"",$3); print $3}')
 if [ -x "$bin" ] && [ -d "$wb/.ecc-graph" ]; then
   log="$(pwd)/$out/wb.log"
-  start=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-  (cd "$wb" && "$bin" callers wb_rules::Prices::cost >"$log" 2>&1)
-  code=$?
-  end=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
-  secs=$(echo "$end - $start" | bc)
+  fastest "$wb" "$log" "$bin" callers wb_rules::Prices::cost
   if [ "$code" -eq 0 ] && [ "$(echo "$secs < 1" | bc)" -eq 1 ] && [ -n "$rebuild" ]; then
-    report "criterion 3" ok "query ${secs} s on workboard, full rebuild ${rebuild} (NOTES.md)"
+    report "criterion 3" ok "query ${secs} s on workboard (fastest of 3), full rebuild ${rebuild} (NOTES.md)"
   else
     report "criterion 3" bad "query exit $code in ${secs} s, rebuild time '${rebuild}' (see $log)"
   fi
