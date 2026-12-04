@@ -7,7 +7,7 @@ and are scored both ways.
 
 ## Fixed setup
 
-- Working dir: `/Users/romankagan/source/products/workboard-pilot`, clean at 14e3d61d
+- Working dir: `~/source/products/workboard-pilot`, clean at 14e3d61d
   (`git status --short` prints nothing; `.ecc-graph/` is in `.git/info/exclude`).
 - Index fresh before any run: `ecc-graph index` prints `[ecc-graph] index is fresh`.
 - Model: the session default, the same for both arms. No `--model` flag. The scorer reads the
@@ -63,8 +63,8 @@ One run is arm `$arm`, question `$q` (Q1 to Q5), repeat `$n` (1 to 3). Interleav
 (Q1 graph r1, Q1 grep r1, Q1 graph r2, ...) so time-of-day effects fall on both.
 
 ```sh
-cd /Users/romankagan/source/products/workboard-pilot
-doc=/Users/romankagan/source/products/ECC-wt/code-graph/docs/code-graph/pilot-runner.md
+cd ~/source/products/workboard-pilot
+doc=~/source/products/ECC-wt/code-graph/docs/code-graph/pilot-runner.md
 block() { awk -v h="### $1" '$0==h{f=1;next} f&&/^```/{if(b)exit;b=1;next} f&&b' "$doc"; }
 prompt="$(block Preamble)
 
@@ -82,9 +82,9 @@ PATH="$path" CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "$prompt" --output-form
   --plugin-dir "$plugin" \
   --permission-mode bypassPermissions --no-session-persistence \
   --disallowedTools Edit Write NotebookEdit Agent \
-  "Read(//Users/romankagan/source/products/ECC/**)" \
-  "Read(//Users/romankagan/source/products/ECC-wt/**)" \
-  "Read(//Users/romankagan/work-archive/**)" \
+  "Read(~/source/products/ECC/**)" \
+  "Read(~/source/products/ECC-wt/**)" \
+  "Read(~/work-archive/**)" \
   >"$out/stream.jsonl" 2>"$out/stderr.txt"
 jq -r 'select(.type=="result") | .result' "$out/stream.jsonl" >"$out/answer.txt"
 ```
@@ -165,7 +165,7 @@ tests.
 
 Agent answers and tool output are scored on the same key rows. A reported site matches a row
 on exact `path:line`, path relative to the workboard git root; a leading `./` and the prefix
-`/Users/romankagan/source/products/workboard-pilot/` are stripped first.
+`~/source/products/workboard-pilot/` (home expanded) are stripped first.
 
 | Q | Required rows point at | Tool queries for `tool/<Q>.json` |
 |---|---|---|
@@ -204,7 +204,7 @@ of objects, or one object per line. Hits from all of them are pooled; `tool_call
 number of query objects. Save it with, for example:
 
 ```sh
-cd /Users/romankagan/source/products/workboard-pilot
+cd ~/source/products/workboard-pilot
 t=~/work-archive/ECC/code-graph-pilot/tool
 { ecc-graph --json defs wb_rules::Prices::cost
   ecc-graph --json callers --depth 1 wb_rules::Prices::cost; } >"$t/Q1.json"

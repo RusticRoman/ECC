@@ -1,11 +1,11 @@
 You are implementing Task 0 of the code-graph plan: the hand-written answer key for a 5-question pilot that will later score a code-graph tool against grep on the workboard repo. No tool exists yet; you work with grep and reading only.
 
-Read your task brief first: /Users/romankagan/source/products/ECC-wt/code-graph/.superpowers/sdd/2026-12-03-code-graph/task-0-brief.md
-It is your requirements, with the exact values to use verbatim. The five questions and the Required/Allowed class rules are in the spec, section "Pilot and acceptance": /Users/romankagan/source/products/ECC-wt/code-graph/docs/superpowers/specs/2026-12-02-code-graph-design.md (read that section only).
+Read your task brief first: ~/source/products/ECC-wt/code-graph/.superpowers/sdd/2026-12-03-code-graph/task-0-brief.md
+It is your requirements, with the exact values to use verbatim. The five questions and the Required/Allowed class rules are in the spec, section "Pilot and acceptance": ~/source/products/ECC-wt/code-graph/docs/superpowers/specs/2026-12-02-code-graph-design.md (read that section only).
 
 Where to work:
-- Write files and commit in the ECC worktree /Users/romankagan/source/products/ECC-wt/code-graph-key (branch code-graph-key). Files go under docs/code-graph/.
-- Read workboard code only in /Users/romankagan/source/products/workboard-pilot (detached at 14e3d61d). Do not modify it. All paths in the key are relative to that repo root, lines 1-based.
+- Write files and commit in the ECC worktree ~/source/products/ECC-wt/code-graph-key (branch code-graph-key). Files go under docs/code-graph/.
+- Read workboard code only in ~/source/products/workboard-pilot (detached at 14e3d61d). Do not modify it. All paths in the key are relative to that repo root, lines 1-based.
 
 Decisions already made:
 - Step 1's "brief" to copy into docs/code-graph/pilot-key-prompt.md is this whole dispatch message followed by the task-0-brief.md text, verbatim.
@@ -20,7 +20,7 @@ Rules:
 - Write long output to files, not to your reply. Results never go in /tmp.
 - Do not dispatch subagents. Do not start any other task. End your turn once.
 
-Write your full report to /Users/romankagan/source/products/ECC-wt/code-graph/.superpowers/sdd/2026-12-03-code-graph/task-0-report.md (per question: counts by class, the hardest calls you made and why, anything you were unsure of). Then reply in under 15 lines: Status (DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT), commit hash and subject, per-question counts by class, concerns, report path.
+Write your full report to ~/source/products/ECC-wt/code-graph/.superpowers/sdd/2026-12-03-code-graph/task-0-report.md (per question: counts by class, the hardest calls you made and why, anything you were unsure of). Then reply in under 15 lines: Status (DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT), commit hash and subject, per-question counts by class, concerns, report path.
 
 ---
 
@@ -44,4 +44,3 @@ Spec Work breakdown item 5. Branch `code-graph-key`. Agent: `implementer`, inher
 Main session after Task 0: add `key commit <hash>` to `docs/code-graph/NOTES.md` on `code-graph`. The key is never edited after this commit; later mistakes go to `docs/code-graph/pilot-key-errata.json` (same record plus `"fix": "drop"|"add"|"reclass:<class>"`).
 
 ---
-
