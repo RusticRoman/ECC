@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -8,7 +9,9 @@ use scip::types::descriptor::Suffix;
 use scip::types::symbol_information::Kind as ScipKind;
 use scip::types::{Descriptor, Document, Index, SymbolInformation, SymbolRole};
 
-use crate::model::{crate_key, pick_owner, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex};
+use crate::model::{
+    crate_key, pick_owner, under, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex,
+};
 use crate::ranges::{innermost, Span};
 
 struct Parsed {
@@ -214,7 +217,7 @@ impl Keys {
         let shared = paths
             .into_iter()
             .map(|(s, mut v)| {
-                v.sort_by_key(|p| (is_test_path(p), aux_target(p), *p));
+                v.sort_by_key(|p| (target_rank(p), *p));
                 (s.to_string(), v.into_iter().map(str::to_string).collect())
             })
             .collect();
@@ -234,19 +237,40 @@ impl Keys {
             Some(paths) if paths.iter().any(|p| p == from) => {
                 Cow::Owned(format!("{symbol}{KEY_SEP}{from}"))
             }
-            Some(paths) => Cow::Owned(format!("{symbol}{KEY_SEP}{}", paths[0])),
+            Some(paths) => {
+                let near = paths
+                    .iter()
+                    .min_by_key(|p| Reverse(ancestor_depth(p, from)))
+                    .map_or("", String::as_str);
+                Cow::Owned(format!("{symbol}{KEY_SEP}{near}"))
+            }
             None => Cow::Borrowed(symbol),
         }
     }
 }
 
-fn aux_target(path: &str) -> bool {
+fn target_rank(path: &str) -> u8 {
     let p = format!("/{path}");
-    p.ends_with("/build.rs")
-        || p.ends_with("/src/main.rs")
-        || ["/src/bin/", "/examples/", "/benches/"]
-            .iter()
-            .any(|d| p.contains(d))
+    if is_test_path(path) {
+        6
+    } else if p.ends_with("/build.rs") {
+        5
+    } else if p.contains("/benches/") {
+        4
+    } else if p.contains("/examples/") {
+        3
+    } else if p.contains("/src/bin/") {
+        2
+    } else if p.ends_with("/src/main.rs") {
+        1
+    } else {
+        0
+    }
+}
+
+fn ancestor_depth(def_file: &str, from: &str) -> Option<usize> {
+    let dir = def_file.rsplit_once('/').map_or("", |(d, _)| d);
+    under(from, dir).then(|| dir.split('/').filter(|s| !s.is_empty()).count())
 }
 
 fn global(s: &str) -> bool {

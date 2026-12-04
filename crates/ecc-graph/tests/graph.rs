@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use ecc_graph::{owner_of, Def, Graph, RootIndex};
+use ecc_graph::{callers, owner_of, Def, Graph, RootIndex};
 use protobuf::Message;
 use scip::types::{Document, Index, Occurrence, SymbolRole};
 
@@ -354,4 +354,64 @@ fn same_symbol_in_several_files_stays_per_file() {
         .map(|r| g.enclosing_def(r).unwrap().is_test)
         .collect();
     assert_eq!(test_side, [false, true]);
+}
+
+/// A ref from a module file that defines no copy of the symbol goes to the def in the closest ancestor dir.
+#[test]
+fn ref_from_module_file_goes_to_closest_target() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ecc-graph-closest-target");
+    std::fs::create_dir_all(&dir).unwrap();
+    let krate = sym("wb", "crate/");
+    let run = sym("wb", "run().");
+    let scip = write_index(
+        &dir,
+        "wb.scip",
+        vec![
+            doc(
+                "src/main.rs",
+                vec![
+                    occ(&krate, [0, 0, 1], Some([0, 0, 6, 0])),
+                    occ(&run, [2, 3, 6], Some([2, 0, 4, 1])),
+                ],
+            ),
+            doc(
+                "src/bin/tool.rs",
+                vec![
+                    occ(&krate, [0, 0, 1], Some([0, 0, 4, 0])),
+                    occ(&run, [0, 3, 6], Some([0, 0, 2, 1])),
+                ],
+            ),
+            doc(
+                "src/cli.rs",
+                vec![
+                    occ(&sym("wb", "cli/go()."), [0, 3, 5], Some([0, 0, 2, 1])),
+                    occ(&run, [1, 11, 14], None),
+                ],
+            ),
+        ],
+    );
+    let root = RootIndex {
+        name: "wb".into(),
+        dir: "wb".into(),
+        scip,
+        members: vec!["wb".into()],
+    };
+    let g = Graph::load(&dir, &[root]).unwrap();
+    let run_in = |path: &str| {
+        g.defs()
+            .find(|d| d.name == "run" && d.loc.path == path)
+            .unwrap()
+    };
+    let from_cli = |d: &Def| {
+        callers(&g, d, 1)
+            .into_iter()
+            .filter(|h| h.path == "wb/src/cli.rs")
+            .map(|h| (h.line, h.enclosing))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        from_cli(run_in("wb/src/main.rs")),
+        [(2, Some("wb::cli::go".to_string()))]
+    );
+    assert!(from_cli(run_in("wb/src/bin/tool.rs")).is_empty());
 }

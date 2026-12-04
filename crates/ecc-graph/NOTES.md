@@ -36,10 +36,13 @@ rust-analyzer names every target of a package (lib, `src/main.rs`, `src/bin/*.rs
 `tests/*.rs`) with the package crate name, so `main().` or the crate root `crate/` is defined
 in several documents under one SCIP symbol. The loader keys defs by (symbol, path): a symbol
 defined in more than one file gets the key `{symbol} @ {path}` per file, others keep the bare
-symbol. A ref resolves to the def in its own file when there is one, else to the first
-library file, then the first of `build.rs`, `src/main.rs`, `src/bin/`, `examples/` and
-`benches/`, then the first test file. `raw_symbol` strips the suffix before descriptor
-parsing. Two targets of one package now give two defs with the same display (`wb::main`), so a
+symbol. A ref resolves to the def in its own file when there is one. Otherwise it goes to the
+def file whose directory is the closest ancestor of the ref's file (`src/cli.rs` to
+`src/main.rs`, `src/bin/tool/cmd.rs` to `src/bin/tool/main.rs`), with ties broken by target:
+library, `src/main.rs`, `src/bin/`, `examples/`, `benches/`, `build.rs`, tests, then path.
+Trait links from `link_traits` use the same rule. A module file of the binary in a package that
+also has a library at the same depth resolves to the library. `raw_symbol` strips the suffix
+before descriptor parsing. Two targets of one package now give two defs with the same display (`wb::main`), so a
 name or `::` query lists both and `path:line` picks one.
 
 ## Display paths
