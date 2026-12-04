@@ -115,3 +115,27 @@ pub mod tally {
 #[cfg(test)]
 #[path = "check/tests.rs"]
 mod check;
+
+pub fn naps() {
+    std::thread::sleep(std::time::Duration::from_millis(1));
+}
+
+pub fn waits() {
+    naps();
+}
+
+pub fn opens(x: Option<u32>) -> u32 {
+    x.unwrap()
+}
+
+pub fn ping() -> u32 {
+    pong()
+}
+
+pub fn pong() -> u32 {
+    ping()
+}
+
+pub fn halts() -> u32 {
+    panic!("halt")
+}

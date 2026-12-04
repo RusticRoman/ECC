@@ -262,6 +262,24 @@ pub(crate) fn lead(text: &[&str], line: u32, col: u32, name: &str, lib: &str) ->
     }
 }
 
+pub(crate) fn display_of(symbol: &str) -> Option<String> {
+    Parsed::of(raw_symbol(symbol)).map(|p| strip_generics(&p.display()))
+}
+
+pub(crate) fn strip_generics(text: &str) -> String {
+    let mut depth = 0usize;
+    text.chars()
+        .filter(|&c| {
+            match c {
+                '<' => depth += 1,
+                '>' => depth = depth.saturating_sub(1),
+                _ => return depth == 0,
+            }
+            false
+        })
+        .collect()
+}
+
 pub(crate) fn is_test_path(path: &str) -> bool {
     path.split('/')
         .any(|seg| seg == "tests" || seg == "tests.rs")

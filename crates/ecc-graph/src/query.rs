@@ -139,7 +139,7 @@ pub fn def_hit(d: &Def) -> Hit {
     }
 }
 
-fn ref_hit(g: &Graph, r: &Ref, via: Option<String>, depth: u32) -> Hit {
+pub(crate) fn ref_hit(g: &Graph, r: &Ref, via: Option<String>, depth: u32) -> Hit {
     let enc = g.enclosing_def(r);
     Hit {
         path: r.loc.path.clone(),
@@ -493,7 +493,7 @@ pub struct Deps {
     pub cycles: Vec<Cycle>,
 }
 
-fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a str> {
+pub(crate) fn deps_members<'a>(g: &'a Graph, module: &str, is_file: bool) -> HashSet<&'a str> {
     let want = crate_key(module);
     let prefix = format!("{want}::");
     let found: Vec<&Def> = g

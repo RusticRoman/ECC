@@ -3,9 +3,9 @@ use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
     callees, callers, changed, changed_status_lines, check, def_hit, deps, discover,
     ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
-    note_lines, refs, render, render_deps, render_error, render_tests_for, render_unused,
-    repo_path, resolve, status_lines, tests_for, unused, Def, Graph, GraphError, Hit, Manifest,
-    Rebuild, Resolved, RootIndex, Runner,
+    note_lines, reaches, refs, render, render_deps, render_error, render_reaches, render_tests_for,
+    render_unused, repo_path, resolve, sources, status_lines, target, tests_for, unused, Def,
+    Graph, GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
 };
 
 #[derive(Parser)]
@@ -59,6 +59,10 @@ enum Command {
         nextest: bool,
         symbols: Vec<String>,
     },
+    Reaches {
+        from: String,
+        to: String,
+    },
     Health {
         #[arg(long)]
         root: Option<String>,
@@ -76,6 +80,8 @@ const UNUSED_BLIND: &str = "[ecc-graph] unused cannot see: main/bin entry points
 const DEPS_BLIND: &str = "[ecc-graph] deps cannot see: macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos; cycles are crate-level only";
 
 const DIFF_BLIND: &str = "[ecc-graph] diff queries cannot see: callers through macros or attributes that register handlers, dyn dispatch on traits from other crates, doctests, callers in other repos";
+
+const REACH_BLIND: &str = "[ecc-graph] reaches cannot see: handlers registered by macros or attributes, dyn dispatch on traits from other crates, doctests, tests in other repos";
 
 fn main() {
     let cli = Cli::parse();
@@ -153,6 +159,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Command::Unused { .. } => out.status.insert(0, UNUSED_BLIND.to_string()),
         Command::Deps { .. } => out.status.insert(0, DEPS_BLIND.to_string()),
         Command::TestsFor { .. } => out.status.insert(0, DIFF_BLIND.to_string()),
+        Command::Reaches { .. } => out.status.insert(0, REACH_BLIND.to_string()),
         _ => {}
     }
     if built.is_empty() {
@@ -226,6 +233,36 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 "{}",
                 render_tests_for(&t, lines.as_deref(), &out.status, json)
             );
+            return 0;
+        }
+        Command::Reaches { from, to } => {
+            let from_at = if is_path_module(from) && !from.contains(':') {
+                repo_path(from, &cwd, &git_root)
+            } else {
+                locate(from, &cwd, &git_root)
+            };
+            let srcs = sources(&g, &from_at);
+            if srcs.is_empty() {
+                return out.error(&no_symbol(from), &[]);
+            }
+            let Some(t) = target(&g, &locate(to, &cwd, &git_root)) else {
+                return out.error(&no_symbol(to), &[]);
+            };
+            let hits = match reaches(&g, &srcs, &t) {
+                Some(hits) => {
+                    out.status.push(format!(
+                        "[ecc-graph] reaches: {from} -> {to} in {} calls",
+                        hits.len()
+                    ));
+                    hits
+                }
+                None => {
+                    out.status
+                        .push(format!("[ecc-graph] no call path from {from} to {to}"));
+                    Vec::new()
+                }
+            };
+            print!("{}", render_reaches(&hits, &out.status, json));
             return 0;
         }
         Command::Defs { name } => match resolve(&g, &locate(name, &cwd, &git_root)) {

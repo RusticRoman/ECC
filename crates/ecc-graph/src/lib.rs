@@ -9,6 +9,7 @@ mod model;
 mod output;
 mod query;
 mod ranges;
+mod reach;
 mod roots;
 mod testfns;
 
@@ -17,10 +18,13 @@ pub use fresh::{check, ensure_rebuild, note_lines, status_lines, Freshness, Rebu
 pub use index::{index, Built, IndexReport, Runner};
 pub use manifest::{index_dir, Failure, Manifest, RootEntry};
 pub use model::{owner_of, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex};
-pub use output::{render, render_deps, render_error, render_tests_for, render_unused};
+pub use output::{
+    render, render_deps, render_error, render_reaches, render_tests_for, render_unused,
+};
 pub use query::{
     callees, callers, def_hit, deps, impact, is_path_module, locate, refs, repo_path, resolve,
     unused, Cycle, Deps, Group, Hit, Resolved, Unused,
 };
+pub use reach::{reaches, sources, target, Target};
 pub use roots::{discover, git_root};
 pub use testfns::{nextest_lines, tests_for, TestFn, TestKind, TestsFor};

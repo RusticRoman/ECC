@@ -146,3 +146,16 @@ pub fn render_tests_for(
     }
     out
 }
+
+pub fn render_reaches(hits: &[Hit], status: &[String], json: bool) -> String {
+    if json {
+        let hits: Vec<&Hit> = hits.iter().collect();
+        return json_doc(status, &hits, None);
+    }
+    let mut out = status_block(status);
+    for h in hits {
+        let via = h.via.as_ref().map_or(String::new(), |v| format!("  ({v})"));
+        out.push_str(&format!("{}{via}{}\n", hit_line(h), test_mark(h)));
+    }
+    out
+}

@@ -30,6 +30,22 @@
   roots do not occur with this version; the loader still collapses `..` and keeps each file
   from its owner root, covered by the synthetic-index test `shared_file_normalized_and_taken_from_owner`.
 
+## Symbols outside the index (Rust inspection Task 5)
+
+References to std and core items keep their SCIP symbol and have no definition. As indexed in
+`mini-ws.scip` (rust-analyzer 1.96.1, version field `https://github.com/rust-lang/rust/library/{crate}`):
+
+- `std::thread::sleep`: `rust-analyzer cargo std ... thread/functions/sleep().`, display
+  `std::thread::functions::sleep` (the private module that defines it, not the re-export path).
+- `Option::unwrap`: `` rust-analyzer cargo core ... option/impl#[`Option<T>`]unwrap(). ``, display
+  `core::option::Option::unwrap`.
+- `panic!`: `rust-analyzer cargo std ... macros/panic!`, display `std::macros::panic`.
+
+`reaches <to>` therefore matches a display when the last segments are equal and the other
+segments of `<to>` appear in the display in order, with `std` also matching `core` and `alloc`,
+generic arguments and a trailing `!` ignored. This is wider than the spec's "equal or ending with
+`::{to}`", which would miss `std::thread::sleep`.
+
 ## One symbol in several files
 
 rust-analyzer names every target of a package (lib, `src/main.rs`, `src/bin/*.rs`, `build.rs`,
