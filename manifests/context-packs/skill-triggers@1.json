@@ -1,7 +1,7 @@
 {
   "coverage": {
-    "skills": 328,
-    "withTriggers": 43
+    "skills": 329,
+    "withTriggers": 44
   },
   "generatedAt": "2026-10-30T00:01:34.569Z",
   "id": "skill-triggers@1",
@@ -10,7 +10,7 @@
     "id": "hand-seeded",
     "source": "manual-curation-pending-regeneration"
   },
-  "registryDigest": "30410f457c3ffcbf00c3bd0cfc4393cea0750f263fd84579db57cf3ea8b093bd",
+  "registryDigest": "35802d7923fedf2c634440865456ff4868c948bc787458a54061467b247fd887",
   "schemaVersion": 1,
   "triggers": {
     "skill:agent-runtime-gateway-smoke-test": [
@@ -386,7 +386,15 @@
       "check the design on mobile and desktop",
       "approve the ui before you implement it",
       "lovable style visual editing"
+    ],
+    "skill:code-graph": [
+      "what calls this rust function",
+      "who uses this rust type",
+      "is this rust function dead code",
+      "what breaks if i rename this",
+      "rust callers and references",
+      "find unused rust code"
     ]
   },
-  "triggersDigest": "b00be40af04a07aec545fb55cd23ca3fce77d0613ca392a3177bbc2f0238fc9c"
+  "triggersDigest": "59f6384df361e1aafa9452d388e9a9b874865f8166338a49a247c72252caf6f3"
 }
