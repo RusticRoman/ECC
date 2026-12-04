@@ -157,7 +157,10 @@ pub fn refs(g: &Graph, d: &Def) -> Vec<Hit> {
 }
 
 fn short(display: &str) -> &str {
-    display.split_once("::").map_or(display, |(_, rest)| rest)
+    display
+        .rmatch_indices("::")
+        .nth(1)
+        .map_or(display, |(i, _)| &display[i + 2..])
 }
 
 fn via_trait(g: &Graph, tr: &str) -> String {
@@ -499,10 +502,9 @@ fn owner_type<'a>(g: &'a Graph, t: &'a Def) -> &'a Def {
         return t;
     }
     let start = raw.rfind('/').map_or(0, |i| i + 1);
-    let at = &t.symbol[raw.len()..];
     raw[start..]
         .find('#')
-        .and_then(|i| g.def(&format!("{}{at}", &raw[..start + i + 1])))
+        .and_then(|i| g.def_in(&raw[..start + i + 1], &t.loc.path))
         .filter(|p| matches!(p.kind, Kind::Struct | Kind::Enum))
         .unwrap_or(t)
 }

@@ -336,9 +336,8 @@ fn impl_under_two_traits_reaches_callers_through_both() {
     let imp = g.def(&sym(IMPL)).expect("impl def");
     assert_eq!(g.traits_of(&imp.symbol).len(), 2);
     let hits = callers(&g, imp, 1);
-    let a = "via trait a::Shown::shown - may dispatch to other impls";
-    let b = "via trait b::Shown::shown - may dispatch to other impls";
-    assert_eq!(sites(&hits), [(9, 1, Some(a)), (12, 1, Some(b))]);
+    let a = "via trait Shown::shown - may dispatch to other impls";
+    assert_eq!(sites(&hits), [(9, 1, Some(a)), (12, 1, Some(a))]);
     assert_eq!(
         grp(hits.iter().find(|h| h.line == 9).unwrap()).as_deref(),
         Some(a)
@@ -351,11 +350,10 @@ fn impact_depth_two_through_trait_call() {
     let g = two_trait_graph("two-traits-impact");
     let leaf = g.def(&sym("leaf().")).expect("leaf def");
     let hits = impact(&g, leaf, 2);
-    let a = "via trait a::Shown::shown - may dispatch to other impls";
-    let b = "via trait b::Shown::shown - may dispatch to other impls";
+    let a = "via trait Shown::shown - may dispatch to other impls";
     assert_eq!(
         sites(&hits),
-        [(6, 1, None), (9, 2, Some(a)), (12, 2, Some(b))]
+        [(6, 1, None), (9, 2, Some(a)), (12, 2, Some(a))]
     );
     assert!(
         hits.iter().all(|h| grp(h).as_deref() == Some("wb-rules")),

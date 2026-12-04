@@ -472,6 +472,11 @@ fn link_traits(g: &mut Graph, keys: &Keys) {
 }
 
 impl Graph {
+    pub(crate) fn def_in(&self, raw: &str, path: &str) -> Option<&Def> {
+        self.def(&format!("{raw}{KEY_SEP}{path}"))
+            .or_else(|| self.def(raw))
+    }
+
     pub fn load(git_root: &Path, roots: &[RootIndex]) -> Result<Graph, GraphError> {
         if roots.is_empty() {
             return Err(GraphError::NoIndex);

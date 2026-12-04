@@ -130,6 +130,8 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
 - An impl method linked under several same-name traits keeps every link (`traits_of`); `callers`
   and `impact` follow each trait, and walk trait dispatch again at every depth.
 - `via` on a hit holds `via trait {Trait::method} - may dispatch to other impls` or `impl`.
+  `Trait::method` is the last two segments of the trait method's display, so two same-name traits
+  in different modules share one label and one `callers` group.
   `callers` groups by it; `impact` groups by crate and prints it in parentheses after the line.
 - Hit lines are `path:line  enclosing`, with `  [test]` appended for test code; `-` when the ref
   has no enclosing def. Output is sorted by group (ungrouped first), then path and line.
@@ -144,6 +146,19 @@ warning. Log: `target/cg-t2/workboard-index.log` in this worktree (not committed
 - `callers` and `impact` drop refs with no enclosing def or whose enclosing def is a module
   (`use` lines, other top-level refs): they are not call sites and would pull in every ref to the
   crate when walking up. `refs` keeps them.
+
+## Interface changes from the plan text
+
+- `Hit.enclosing` and `Hit.crate_name` are `Option<String>`; `--json` prints `null` where the
+  plan had `"-"` (a ref with no enclosing def). Text output still prints `-`.
+- `Hit.group` is `Option<Group>` (`Via`, `Crate`, `TestsOnly`, `Needs`, `UsedBy`), serialized as
+  the same strings as before, and `Hit` has an added `via` field.
+- `unused` returns `Option<Unused>` (`None` for an unknown `--crate`), with `hits` and
+  `unreadable`; `Deps.cycles` is `Vec<Cycle>` (`crate_name`, `needs`, `used_by`), printed in
+  `deps --json` as objects in a `cycles` array.
+- Text-mode errors print status lines (stale, rebuilding, blind-spot notes) first, then the
+  error line: with a stale index stdout starts with `[ecc-graph] ...` status lines, not with
+  `ambiguous: {n} matches`. Read the first line that does not start with `[ecc-graph]`.
 
 ## Launcher (Task 4)
 
