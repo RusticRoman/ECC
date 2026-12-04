@@ -43,6 +43,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph diff-impact [--base REV] [--depth N]` | for each definition changed since `--base` (default `HEAD`), its callers whose enclosing definition is not itself changed, grouped under `{display} ({path}:{line}):`, default depth 1; changed definitions with no such caller go on a `no callers outside the change:` line |
 | `ecc-graph tests-for [--base REV] [--nextest] [SYMBOL...]` | test functions (`#[test]`, `#[rstest]`, `#[test_case]`) that reach the symbols, or the definitions changed since `--base` (default `HEAD`), through any number of calls, grouped by package; `--nextest` prints one `cargo nextest run` line per Cargo root instead; targets no test reaches go on a `no test reaches:` line |
 | `ecc-graph reaches <from> <to>` | shortest call path from a function, module path or file to a function, method or outside symbol (`std::thread::sleep`, `Option::unwrap`), one call site per line, first to last; `(impl)` marks a step from a trait method into one of its impls; `no call path` when none |
+| `ecc-graph untested [--crate C] [--all]` | functions and methods no test function reaches through calls, under `not reached by any test:`, after a `{r} of {m} functions reached by tests` line; default `pub` ones, `--all` adds private ones and trait impl methods; the static call graph, not coverage |
 
 - A symbol is a bare name (`reserve`), a qualified path (`inventory::stock::reserve`)
   or a `path:line` inside it (the innermost definition there wins). The path may be relative

@@ -51,7 +51,11 @@ fn never_called_private() -> u32 {
 }
 
 pub fn only_tested() -> u32 {
-    6
+    two_deep() + 6
+}
+
+pub fn two_deep() -> u32 {
+    0
 }
 
 pub fn main() {}

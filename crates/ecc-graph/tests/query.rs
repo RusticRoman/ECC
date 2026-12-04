@@ -888,7 +888,10 @@ fn tests_for_finds_unit_and_integration_tests() {
     assert_eq!(t.tests.len(), 1, "{t:?}");
     assert_eq!(
         (t.tests[0].hit.path.as_str(), t.tests[0].hit.line),
-        ("ws/beta/src/lib.rs", 62)
+        (
+            "ws/beta/src/lib.rs",
+            line_of("ws/beta/src/lib.rs", "fn only_tested_is_six")
+        )
     );
     assert_eq!(t.tests[0].name, "tests::only_tested_is_six");
     assert_eq!(t.tests[0].package, "beta");

@@ -1,6 +1,9 @@
 use std::process::Command;
 
-use ecc_graph::{index, reaches, resolve, sources, target, Def, Graph, Hit, Resolved};
+use ecc_graph::{
+    index, reaches, render_untested, resolve, sources, target, untested, Def, Graph, Hit, Resolved,
+    Untested,
+};
 
 mod common;
 use common::{copy_dir, fixtures, git_init, line_of, runner, solo_root, tmp, ws_root};
@@ -103,4 +106,60 @@ fn module_as_source() {
         .map(|d| d.display.as_str())
         .collect();
     assert!(names.contains(&"beta::tally::sum"), "{names:?}");
+}
+
+fn untested_in(g: &Graph, all: bool) -> Untested {
+    untested(g, Some("beta"), all, &fixtures().join("mini")).expect("beta matches")
+}
+
+fn listed(u: &Untested) -> Vec<&str> {
+    u.hits
+        .iter()
+        .filter_map(|h| h.enclosing.as_deref())
+        .collect()
+}
+
+/// untested lists a pub fn that nothing calls.
+#[test]
+fn untested_lists_uncalled_pub_fn() {
+    let g = load();
+    assert!(listed(&untested_in(&g, false)).contains(&"beta::never_called"));
+}
+
+/// untested omits a fn a test reaches through two calls.
+#[test]
+fn untested_omits_fn_reached_through_two_calls() {
+    let g = load();
+    let u = untested_in(&g, false);
+    let names = listed(&u);
+    assert!(!names.contains(&"beta::two_deep"), "{names:?}");
+    assert!(!names.contains(&"beta::only_tested"), "{names:?}");
+}
+
+/// untested lists private fns only with --all.
+#[test]
+fn untested_all_adds_private() {
+    let g = load();
+    assert!(!listed(&untested_in(&g, false)).contains(&"beta::never_called_private"));
+    assert!(listed(&untested_in(&g, true)).contains(&"beta::never_called_private"));
+}
+
+/// the count line reads reached of total, and total minus reached is the hit count.
+#[test]
+fn untested_count_line() {
+    let g = load();
+    let u = untested_in(&g, false);
+    assert_eq!(u.total - u.reached, u.hits.len());
+    let line = format!(
+        "[ecc-graph] {} of {} functions reached by tests",
+        u.reached, u.total
+    );
+    assert!(render_untested(&u, &[], false).lines().any(|l| l == line));
+}
+
+/// untested with a crate that matches nothing gives None.
+#[test]
+fn untested_unknown_crate() {
+    let g = load();
+    assert!(untested(&g, Some("no-such"), false, &fixtures().join("mini")).is_none());
 }

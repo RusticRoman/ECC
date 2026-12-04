@@ -305,7 +305,7 @@ pub fn impact(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
 pub(crate) struct Sources<'a> {
     root: &'a Path,
     pub(crate) files: HashMap<String, Option<Vec<String>>>,
-    def_files: HashSet<String>,
+    pub(crate) def_files: HashSet<String>,
 }
 
 impl<'a> Sources<'a> {
@@ -345,7 +345,7 @@ impl<'a> Sources<'a> {
             .map(|_| target)
     }
 
-    fn unreadable(&self) -> Vec<String> {
+    pub(crate) fn unreadable(&self) -> Vec<String> {
         let mut missing: Vec<String> = self
             .files
             .iter()
@@ -449,7 +449,7 @@ fn test_ref(g: &Graph, r: &Ref) -> bool {
     is_test_path(&r.loc.path) || g.enclosing_def(r).is_some_and(|e| e.is_test)
 }
 
-fn crate_main(d: &Def) -> bool {
+pub(crate) fn crate_main(d: &Def) -> bool {
     d.name == "main" && d.display.matches("::").count() == 1
 }
 

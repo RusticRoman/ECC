@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 
 use crate::query::{Cycle, Deps, Group, Hit};
+use crate::reach::Untested;
 use crate::testfns::TestsFor;
 
 fn status_block(status: &[String]) -> String {
@@ -156,6 +157,25 @@ pub fn render_reaches(hits: &[Hit], status: &[String], json: bool) -> String {
     for h in hits {
         let via = h.via.as_ref().map_or(String::new(), |v| format!("  ({v})"));
         out.push_str(&format!("{}{via}{}\n", hit_line(h), test_mark(h)));
+    }
+    out
+}
+
+pub fn render_untested(u: &Untested, status: &[String], json: bool) -> String {
+    let mut status = status.to_vec();
+    status.push(format!(
+        "[ecc-graph] {} of {} functions reached by tests",
+        u.reached, u.total
+    ));
+    status.extend(u.unreadable.iter().cloned());
+    if json {
+        return render(&u.hits, &status, true);
+    }
+    let mut out = status_block(&status);
+    out.push_str("not reached by any test:\n");
+    for h in &u.hits {
+        out.push_str(&hit_line(h));
+        out.push('\n');
     }
     out
 }

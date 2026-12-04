@@ -1,8 +1,12 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 
 use crate::load::{display_of, raw_symbol, strip_generics};
-use crate::model::{Def, Graph, Kind, Ref};
-use crate::query::{deps_members, is_path_module, ref_hit, resolve, Hit, Resolved};
+use crate::model::{crate_key, same_crate, Def, Graph, Kind, Ref};
+use crate::query::{
+    crate_main, def_hit, deps_members, is_path_module, ref_hit, resolve, Hit, Resolved, Sources,
+};
+use crate::testfns::test_kind;
 
 pub enum Target<'a> {
     Defs(Vec<&'a Def>),
@@ -142,7 +146,66 @@ pub fn reaches(g: &Graph, from: &[&Def], to: &Target) -> Option<Vec<Hit>> {
     Some(hits)
 }
 
-#[allow(dead_code)]
 pub(crate) fn reached<'a>(g: &'a Graph, from: &[&'a Def]) -> HashSet<&'a str> {
     walk(g, from, |_| false).seen.into_keys().collect()
+}
+
+pub struct Untested {
+    pub hits: Vec<Hit>,
+    pub reached: usize,
+    pub total: usize,
+    pub unreadable: Vec<String>,
+}
+
+pub fn untested(g: &Graph, crate_filter: Option<&str>, all: bool, root: &Path) -> Option<Untested> {
+    let want = crate_filter.map(crate_key);
+    if let Some(c) = &want {
+        if !g.defs().any(|d| same_crate(&d.crate_name, c)) {
+            return None;
+        }
+    }
+    let mut src = Sources::new(root);
+    let mut tests: Vec<&Def> = Vec::new();
+    let mut candidates: Vec<&Def> = Vec::new();
+    for d in g.defs().filter(|d| is_fn(d)) {
+        if test_kind(&mut src, d).is_some() {
+            tests.push(d);
+            continue;
+        }
+        if d.is_test
+            || crate_main(d)
+            || want
+                .as_deref()
+                .is_some_and(|c| !same_crate(&d.crate_name, c))
+        {
+            continue;
+        }
+        if !all {
+            if !g.traits_of(&d.symbol).is_empty() {
+                continue;
+            }
+            src.def_files.insert(d.loc.path.clone());
+            let is_pub = src
+                .line(&d.loc.path, d.loc.line)
+                .is_some_and(|l| l.starts_with("pub ") || l.starts_with("pub("));
+            if !is_pub {
+                continue;
+            }
+        }
+        candidates.push(d);
+    }
+    let seen = reached(g, &tests);
+    let total = candidates.len();
+    let mut hits: Vec<Hit> = candidates
+        .into_iter()
+        .filter(|d| !seen.contains(d.symbol.as_str()))
+        .map(def_hit)
+        .collect();
+    hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    Some(Untested {
+        reached: total - hits.len(),
+        total,
+        hits,
+        unreadable: src.unreadable(),
+    })
 }

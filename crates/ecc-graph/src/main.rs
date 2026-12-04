@@ -4,8 +4,8 @@ use ecc_graph::{
     callees, callers, changed, changed_status_lines, check, def_hit, deps, diff_impact, discover,
     ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
     note_lines, reaches, refs, render, render_deps, render_error, render_reaches, render_tests_for,
-    render_unused, repo_path, resolve, sources, status_lines, target, tests_for, unused, Def,
-    Graph, GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
+    render_untested, render_unused, repo_path, resolve, sources, status_lines, target, tests_for,
+    untested, unused, Def, Graph, GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
 };
 
 #[derive(Parser)]
@@ -69,6 +69,12 @@ enum Command {
         from: String,
         to: String,
     },
+    Untested {
+        #[arg(long = "crate")]
+        crate_name: Option<String>,
+        #[arg(long)]
+        all: bool,
+    },
     Health {
         #[arg(long)]
         root: Option<String>,
@@ -86,6 +92,8 @@ const UNUSED_BLIND: &str = "[ecc-graph] unused cannot see: main/bin entry points
 const DEPS_BLIND: &str = "[ecc-graph] deps cannot see: macro- or attribute-registered handlers, dyn and generic trait dispatch, serde/derive use, extern/FFI, config/shell/other repos; cycles are crate-level only";
 
 const DIFF_BLIND: &str = "[ecc-graph] diff queries cannot see: callers through macros or attributes that register handlers, dyn dispatch on traits from other crates, doctests, callers in other repos";
+
+const UNTESTED_BLIND: &str = "[ecc-graph] untested cannot see: handlers registered by macros or attributes, dyn dispatch on traits from other crates, doctests, tests in other repos; this is the static call graph, not coverage";
 
 const REACH_BLIND: &str = "[ecc-graph] reaches cannot see: handlers registered by macros or attributes, dyn dispatch on traits from other crates, doctests, tests in other repos";
 
@@ -168,6 +176,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             out.status.insert(0, DIFF_BLIND.to_string())
         }
         Command::Reaches { .. } => out.status.insert(0, REACH_BLIND.to_string()),
+        Command::Untested { .. } => out.status.insert(0, UNTESTED_BLIND.to_string()),
         _ => {}
     }
     if built.is_empty() {
@@ -192,6 +201,14 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             };
             out.status.extend(u.unreadable);
             print!("{}", render_unused(&u.hits, &out.status, json));
+            return 0;
+        }
+        Command::Untested { crate_name, all } => {
+            let Some(u) = untested(&g, crate_name.as_deref(), *all, &git_root) else {
+                let name = crate_name.as_deref().unwrap_or_default();
+                return out.error(&format!("[ecc-graph] no crate matches {name}"), &[]);
+            };
+            print!("{}", render_untested(&u, &out.status, json));
             return 0;
         }
         Command::Deps { module } => {
