@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
-    callees, callers, changed, changed_status_lines, check, def_hit, deps, discover,
+    callees, callers, changed, changed_status_lines, check, def_hit, deps, diff_impact, discover,
     ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
     note_lines, reaches, refs, render, render_deps, render_error, render_reaches, render_tests_for,
     render_unused, repo_path, resolve, sources, status_lines, target, tests_for, unused, Def,
@@ -58,6 +58,12 @@ enum Command {
         #[arg(long)]
         nextest: bool,
         symbols: Vec<String>,
+    },
+    DiffImpact {
+        #[arg(long)]
+        base: Option<String>,
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        depth: u32,
     },
     Reaches {
         from: String,
@@ -158,7 +164,9 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     match cmd {
         Command::Unused { .. } => out.status.insert(0, UNUSED_BLIND.to_string()),
         Command::Deps { .. } => out.status.insert(0, DEPS_BLIND.to_string()),
-        Command::TestsFor { .. } => out.status.insert(0, DIFF_BLIND.to_string()),
+        Command::TestsFor { .. } | Command::DiffImpact { .. } => {
+            out.status.insert(0, DIFF_BLIND.to_string())
+        }
         Command::Reaches { .. } => out.status.insert(0, REACH_BLIND.to_string()),
         _ => {}
     }
@@ -234,6 +242,24 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 render_tests_for(&t, lines.as_deref(), &out.status, json)
             );
             return 0;
+        }
+        Command::DiffImpact { base, depth } => {
+            let Some(m) = manifest.as_ref() else {
+                return out.error("[ecc-graph] no index yet (run: ecc-graph index)", &[]);
+            };
+            let c = match changed(&g, &git_root, m, base.as_deref()) {
+                Ok(c) => c,
+                Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
+            };
+            out.status.extend(changed_status_lines(&c));
+            let d = diff_impact(&g, &c.defs, *depth);
+            if !d.lone.is_empty() {
+                out.status.push(format!(
+                    "[ecc-graph] no callers outside the change: {}",
+                    d.lone.join(", ")
+                ));
+            }
+            d.hits
         }
         Command::Reaches { from, to } => {
             let from_at = if is_path_module(from) && !from.contains(':') {

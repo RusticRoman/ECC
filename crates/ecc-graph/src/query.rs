@@ -20,12 +20,13 @@ pub enum Group {
     TestsOnly,
     Needs(String),
     UsedBy(String),
+    Changed(String),
 }
 
 impl fmt::Display for Group {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Group::Via(s) | Group::Crate(s) => f.write_str(s),
+            Group::Via(s) | Group::Crate(s) | Group::Changed(s) => f.write_str(s),
             Group::TestsOnly => f.write_str("tests only"),
             Group::Needs(c) => write!(f, "needs:{c}"),
             Group::UsedBy(c) => write!(f, "used by:{c}"),
@@ -246,6 +247,39 @@ impl<'a, F: Fn(&Hit) -> Option<Group>> Walk<'a, F> {
 
 pub fn callers(g: &Graph, d: &Def, depth: u32) -> Vec<Hit> {
     Walk::run(g, d, depth, false, |h| h.via.clone().map(Group::Via))
+}
+
+pub struct DiffImpact {
+    pub hits: Vec<Hit>,
+    pub lone: Vec<String>,
+}
+
+pub fn diff_impact(g: &Graph, changed: &[String], depth: u32) -> DiffImpact {
+    let set: HashSet<&str> = changed.iter().map(String::as_str).collect();
+    let mut out = DiffImpact {
+        hits: Vec::new(),
+        lone: Vec::new(),
+    };
+    for d in changed.iter().filter_map(|s| g.def(s)) {
+        let group = Group::Changed(format!("{} ({}:{})", d.display, d.loc.path, d.loc.line));
+        let before = out.hits.len();
+        out.hits.extend(
+            callers(g, d, depth)
+                .into_iter()
+                .filter(|h| {
+                    g.fn_at(&h.path, h.line)
+                        .is_none_or(|e| !set.contains(e.symbol.as_str()))
+                })
+                .map(|h| Hit {
+                    group: Some(group.clone()),
+                    ..h
+                }),
+        );
+        if out.hits.len() == before {
+            out.lone.push(d.display.clone());
+        }
+    }
+    out
 }
 
 pub fn callees(g: &Graph, d: &Def) -> Vec<Hit> {

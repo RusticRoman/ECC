@@ -40,6 +40,7 @@ anywhere inside the repo; it finds the git root and every Cargo root under it.
 | `ecc-graph impact <symbol> [--depth N]` | transitive callers grouped by crate, default depth 3 |
 | `ecc-graph unused [--crate C]` | `pub` items with no reference outside their own body and tests; test-only ones marked `[tests only]` |
 | `ecc-graph deps <module>` | for a module (`wb_rules::spend`) or file path: `needs:` symbols it uses from outside, `used by:` sites outside that use it, each grouped by crate, and `cycle:` lines when one crate is in both |
+| `ecc-graph diff-impact [--base REV] [--depth N]` | for each definition changed since `--base` (default `HEAD`), its callers whose enclosing definition is not itself changed, grouped under `{display} ({path}:{line}):`, default depth 1; changed definitions with no such caller go on a `no callers outside the change:` line |
 | `ecc-graph tests-for [--base REV] [--nextest] [SYMBOL...]` | test functions (`#[test]`, `#[rstest]`, `#[test_case]`) that reach the symbols, or the definitions changed since `--base` (default `HEAD`), through any number of calls, grouped by package; `--nextest` prints one `cargo nextest run` line per Cargo root instead; targets no test reaches go on a `no test reaches:` line |
 | `ecc-graph reaches <from> <to>` | shortest call path from a function, module path or file to a function, method or outside symbol (`std::thread::sleep`, `Option::unwrap`), one call site per line, first to last; `(impl)` marks a step from a trait method into one of its impls; `no call path` when none |
 

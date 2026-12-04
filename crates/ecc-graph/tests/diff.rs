@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ecc_graph::{
-    changed, changed_status_lines, discover, index, index_dir, resolve, Changed, Graph, GraphError,
-    Kind, Manifest, Resolved,
+    changed, changed_status_lines, diff_impact, discover, index, index_dir, resolve, Changed,
+    DiffImpact, Graph, GraphError, Group, Kind, Manifest, Resolved,
 };
 
 mod common;
@@ -221,4 +221,109 @@ fn unknown_base_is_an_error() {
     let e = run(&root, Some("no-such-rev")).unwrap_err();
     assert!(matches!(e, GraphError::Git { .. }), "{e:?}");
     assert!(e.to_string().starts_with("git: "), "{e}");
+}
+
+fn impact_of(root: &Path) -> (Graph, DiffImpact) {
+    let g = graph(root);
+    let c = run(root, None).unwrap();
+    let d = diff_impact(&g, &c.defs, 1);
+    (g, d)
+}
+
+/// A diff-impact: callers of a changed definition are grouped under it.
+#[test]
+fn diff_impact_lists_untouched_callers() {
+    let root = repo("impact-callers");
+    reindex(&root);
+    edit(
+        &root,
+        ALPHA,
+        "    p.cost()\n}\n\npub fn dyn_total",
+        "    p.cost() + 0\n}\n\npub fn dyn_total",
+    );
+    let (g, d) = impact_of(&root);
+    let total = g.def(&symbol(&g, "alpha::total")).unwrap();
+    let group = Group::Changed(format!(
+        "{} ({}:{})",
+        total.display, total.loc.path, total.loc.line
+    ));
+    let line = common::line_of("solo/src/lib.rs", "alpha::total(&alpha::A)");
+    assert!(
+        d.hits.iter().any(|h| h.path == "solo/src/lib.rs"
+            && h.line == line
+            && h.group.as_ref() == Some(&group)),
+        "{:?}",
+        d.hits
+    );
+    assert!(d.lone.is_empty(), "{:?}", d.lone);
+}
+
+/// A diff-impact and Review Focus: a caller whose enclosing definition is itself changed is dropped.
+#[test]
+fn diff_impact_drops_changed_callers() {
+    let root = repo("impact-drops");
+    reindex(&root);
+    edit(
+        &root,
+        BETA,
+        "        alpha::rate() + super::base()\n",
+        "        alpha::rate() + super::base() + 0\n",
+    );
+    edit(
+        &root,
+        BETA,
+        "    split::helper()\n",
+        "    split::helper() + 0\n",
+    );
+    let (g, d) = impact_of(&root);
+    let uses = symbol(&g, "beta::uses_split");
+    let c = run(&root, None).unwrap();
+    assert!(c.defs.contains(&uses), "{:?}", c.defs);
+    assert!(
+        d.hits
+            .iter()
+            .all(|h| g.fn_at(&h.path, h.line).is_none_or(|e| e.symbol != uses)),
+        "{:?}",
+        d.hits
+    );
+}
+
+/// A diff-impact: a changed definition with no caller outside the change is listed as lone.
+#[test]
+fn diff_impact_lone() {
+    let root = repo("impact-lone");
+    reindex(&root);
+    edit(
+        &root,
+        BETA,
+        "    never_called_private()\n",
+        "    never_called_private() + 0\n",
+    );
+    let (g, d) = impact_of(&root);
+    let name = g
+        .def(&symbol(&g, "beta::never_called"))
+        .unwrap()
+        .display
+        .clone();
+    assert!(d.lone.contains(&name), "{:?}", d.lone);
+}
+
+/// A diff-impact: a clean tree prints zero changed definitions and exits 0.
+#[test]
+fn diff_impact_no_change_prints_zero() {
+    let root = repo("impact-clean");
+    reindex(&root);
+    let o = runner(&[])
+        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
+        .arg("diff-impact")
+        .current_dir(&root)
+        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(
+        out.contains("[ecc-graph] changed: 0 defs in 0 files"),
+        "{out}"
+    );
 }

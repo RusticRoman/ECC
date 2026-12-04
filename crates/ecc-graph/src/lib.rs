@@ -22,8 +22,8 @@ pub use output::{
     render, render_deps, render_error, render_reaches, render_tests_for, render_unused,
 };
 pub use query::{
-    callees, callers, def_hit, deps, impact, is_path_module, locate, refs, repo_path, resolve,
-    unused, Cycle, Deps, Group, Hit, Resolved, Unused,
+    callees, callers, def_hit, deps, diff_impact, impact, is_path_module, locate, refs, repo_path,
+    resolve, unused, Cycle, Deps, DiffImpact, Group, Hit, Resolved, Unused,
 };
 pub use reach::{reaches, sources, target, Target};
 pub use roots::{discover, git_root};
