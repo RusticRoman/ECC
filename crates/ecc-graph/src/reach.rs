@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::load::{display_of, raw_symbol, strip_generics};
 use crate::model::{crate_key, same_crate, Def, Graph, Ref};
 use crate::query::{
-    crate_main, def_hit, deps_members, is_path_module, ref_hit, resolve, Hit, Sources,
+    crate_main, def_hit, deps_members, is_path_module, ref_hit, resolve, Group, Hit, Sources,
 };
 use crate::testfns::test_kind;
 
@@ -199,4 +199,88 @@ pub fn untested(g: &Graph, crate_filter: Option<&str>, all: bool, root: &Path) -
         hits,
         unreadable: src.unreadable(),
     })
+}
+
+const EFFECTS: &[(&str, &[&str], &[&str])] = &[
+    ("fs", &["std", "fs"], &[]),
+    ("fs", &["tokio", "fs"], &[]),
+    ("net", &["std", "net"], &[]),
+    ("net", &["tokio", "net"], &[]),
+    ("net", &["reqwest"], &[]),
+    ("net", &["hyper"], &[]),
+    ("net", &["ureq"], &[]),
+    ("process", &["std", "process"], &[]),
+    ("process", &["tokio", "process"], &[]),
+    ("env", &["std", "env"], &[]),
+    ("stdio", &["std", "io", "stdio"], &[]),
+    (
+        "stdio",
+        &["std", "macros"],
+        &["print", "println", "eprint", "eprintln", "dbg"],
+    ),
+    ("time", &["std", "thread"], &["sleep"]),
+    ("time", &["tokio", "time"], &["sleep", "now"]),
+    ("time", &["std", "time"], &["now"]),
+    ("thread", &["std", "thread"], &["spawn", "scope"]),
+    ("thread", &["tokio", "task"], &["spawn", "spawn_blocking"]),
+    ("panic", &["std", "macros"], &["panic"]),
+    (
+        "panic",
+        &["core", "macros"],
+        &["unreachable", "todo", "unimplemented"],
+    ),
+    (
+        "panic",
+        &["core", "option", "Option"],
+        &["unwrap", "expect"],
+    ),
+    (
+        "panic",
+        &["core", "result", "Result"],
+        &["unwrap", "expect", "unwrap_err", "expect_err"],
+    ),
+];
+
+fn effect_of(display: &str) -> Option<&'static str> {
+    let have: Vec<&str> = display.split("::").collect();
+    let last = *have.last()?;
+    EFFECTS.iter().find_map(|(name, prefix, lasts)| {
+        let head = have.get(..prefix.len())?;
+        let hit = head
+            .iter()
+            .zip(prefix.iter())
+            .all(|(h, w)| same_segment(h, w))
+            && (lasts.is_empty() || lasts.contains(&last));
+        hit.then_some(*name)
+    })
+}
+
+pub fn effects(g: &Graph, from: &[&Def]) -> Vec<Hit> {
+    let mut first: HashMap<(&str, &str), (&Ref, String)> = HashMap::new();
+    for f in reached(g, from) {
+        for (t, site) in g.refs_in(f) {
+            let callable = t.ends_with("().") || t.ends_with('!');
+            if site.import || !callable || g.def(t).is_some() {
+                continue;
+            }
+            let Some(display) = display_of(t) else {
+                continue;
+            };
+            let Some(effect) = effect_of(&display) else {
+                continue;
+            };
+            let slot = first.entry((effect, f)).or_insert((site, display.clone()));
+            if site.loc < slot.0.loc {
+                *slot = (site, display);
+            }
+        }
+    }
+    first
+        .into_iter()
+        .map(|((effect, _), (site, display))| {
+            let mut hit = ref_hit(g, site, Some(display), 1);
+            hit.group = Some(Group::Effect(effect));
+            hit
+        })
+        .collect()
 }

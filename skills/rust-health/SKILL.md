@@ -83,6 +83,7 @@ read the sites before changing code.
 | `ecc-graph diff-impact [--base REV] [--depth N]` | callers of each changed definition that the diff did not touch |
 | `ecc-graph tests-for [--base REV] [--nextest] [SYMBOL...]` | test functions that reach the change; `--nextest` prints the `cargo nextest run` lines |
 | `ecc-graph reaches <from> <to>` | shortest call path, for example from a handler to `std::thread::sleep` |
+| `ecc-graph effects <from>` | every fs, net, process, env, stdio, time, thread and panic call a function reaches |
 | `ecc-graph untested [--crate C] [--all]` | functions no test reaches; the static call graph, not coverage |
 
 Keep every `[ecc-graph]` status line in a report: it names what the answer cannot see.

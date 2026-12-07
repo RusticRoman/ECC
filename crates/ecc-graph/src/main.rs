@@ -4,11 +4,11 @@ use clap::{Parser, Subcommand};
 use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
     callees, callers, changed, changed_status_lines, check, def_hit, deps, diff_impact, discover,
-    ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate, nextest_lines,
-    note_lines, reaches, rebuild_cost, refs, render, render_deps, render_error, render_reaches,
-    render_rebuild_cost, render_tests_for, render_untested, render_unused, repo_path, resolve,
-    sources, status_lines, target, tests_for, untested, unused, Def, Graph, GraphError, Hit,
-    Manifest, Rebuild, Resolved, RootIndex, Runner,
+    effects, ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate,
+    nextest_lines, note_lines, reaches, rebuild_cost, refs, render, render_deps, render_error,
+    render_reaches, render_rebuild_cost, render_tests_for, render_untested, render_unused,
+    repo_path, resolve, sources, status_lines, target, tests_for, untested, unused, Def, Graph,
+    GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
 };
 
 #[derive(Parser)]
@@ -72,6 +72,9 @@ enum Command {
         from: String,
         to: String,
     },
+    Effects {
+        from: String,
+    },
     Untested {
         #[arg(long = "crate")]
         crate_name: Option<String>,
@@ -103,7 +106,17 @@ const UNTESTED_BLIND: &str = "[ecc-graph] untested cannot see: handlers register
 
 const REACH_BLIND: &str = "[ecc-graph] reaches cannot see: handlers registered by macros or attributes, dyn dispatch on traits from other crates, doctests, tests in other repos";
 
+const EFFECTS_BLIND: &str = "[ecc-graph] effects cannot see: unsafe blocks, statics and other global state, FFI, macros that expand to I/O, dyn dispatch on traits from other crates, crates outside its rule list (fs, net, process, env, stdio, time, thread, panic)";
+
 const COST_BLIND: &str = "[ecc-graph] rebuild-cost cannot see: features, build scripts, proc-macro expansion, crates outside this repo; seconds come from the last health run";
+
+fn from_path(from: &str, cwd: &Path, git_root: &Path) -> String {
+    if is_path_module(from) && !from.contains(':') {
+        repo_path(from, cwd, git_root)
+    } else {
+        locate(from, cwd, git_root)
+    }
+}
 
 fn main() {
     let cli = Cli::parse();
@@ -185,6 +198,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             out.status.insert(0, DIFF_BLIND.to_string())
         }
         Command::Reaches { .. } => out.status.insert(0, REACH_BLIND.to_string()),
+        Command::Effects { .. } => out.status.insert(0, EFFECTS_BLIND.to_string()),
         Command::Untested { .. } => out.status.insert(0, UNTESTED_BLIND.to_string()),
         Command::RebuildCost { .. } => out.status.insert(0, COST_BLIND.to_string()),
         _ => {}
@@ -289,13 +303,20 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             }
             d.hits
         }
+        Command::Effects { from } => {
+            let srcs = sources(&g, &from_path(from, &cwd, &git_root));
+            if srcs.is_empty() {
+                return out.error(&no_symbol(from), &[]);
+            }
+            let hits = effects(&g, &srcs);
+            if hits.is_empty() {
+                out.status
+                    .push(format!("[ecc-graph] no effects found from {from}"));
+            }
+            hits
+        }
         Command::Reaches { from, to } => {
-            let from_at = if is_path_module(from) && !from.contains(':') {
-                repo_path(from, &cwd, &git_root)
-            } else {
-                locate(from, &cwd, &git_root)
-            };
-            let srcs = sources(&g, &from_at);
+            let srcs = sources(&g, &from_path(from, &cwd, &git_root));
             if srcs.is_empty() {
                 return out.error(&no_symbol(from), &[]);
             }
