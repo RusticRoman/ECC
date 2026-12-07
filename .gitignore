@@ -110,3 +110,5 @@ assets/images/security/badrudi-exploit.mp4
 .aider*
 
 target/
+
+/report/code-graph-design/
