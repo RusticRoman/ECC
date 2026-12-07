@@ -28,6 +28,6 @@ pub use query::{
     callees, callers, def_hit, deps, diff_impact, impact, is_path_module, locate, refs, repo_path,
     resolve, unused, Cycle, Deps, DiffImpact, Group, Hit, Resolved, Unused,
 };
-pub use reach::{reaches, sources, target, untested, Target, Untested};
+pub use reach::{effects, reaches, sources, target, untested, Target, Untested};
 pub use roots::{discover, git_root};
 pub use testfns::{nextest_lines, tests_for, TestFn, TestKind, TestsFor};

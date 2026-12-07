@@ -240,3 +240,11 @@ rust-analyzer sets no Import bit in `symbol_roles` (checked on the fixture index
   with the index.
 - The freshness check hashes every indexed file on every query. Comparing size and mtime first
   and hashing only files that differ would skip most of the work.
+
+## effects
+
+`effects <from>` walks the same call graph as `reaches` and classifies every outside callee
+(SCIP symbol ending in `().` or `!`, no definition in the index) by display path prefix against
+the table in `reach.rs`. Type and module references (`std::fs::File`, `std::env`) are skipped so
+an import or a type annotation is not an effect. One hit per (effect, function), the first call
+site in that function. `unsafe`, statics and FFI are not in SCIP occurrences and stay blind.

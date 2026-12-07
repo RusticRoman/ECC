@@ -1,6 +1,6 @@
 use ecc_graph::{
-    reaches, rebuild_cost, render_rebuild_cost, render_untested, sources, target, untested, Graph,
-    Hit, RebuildCost, Relation, Untested,
+    effects, reaches, rebuild_cost, render_rebuild_cost, render_untested, sources, target,
+    untested, Graph, Hit, RebuildCost, Relation, Untested,
 };
 
 mod common;
@@ -202,4 +202,44 @@ fn rebuild_cost_with_timings() {
 #[test]
 fn rebuild_cost_unknown_file() {
     assert!(cost_in(&fixtures().join("mini"), "elsewhere/src/lib.rs").is_none());
+}
+
+fn effect_rows(g: &Graph, from: &str) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = effects(g, &[one(g, from)])
+        .into_iter()
+        .map(|h| (h.group.unwrap().to_string(), h.via.unwrap()))
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// effects reports a sleep two calls away under time.
+#[test]
+fn effects_time_through_calls() {
+    let g = load();
+    assert_eq!(
+        effect_rows(&g, "beta::waits"),
+        vec![("time".into(), "std::thread::functions::sleep".into())]
+    );
+}
+
+/// effects reports Option::unwrap and panic! under panic.
+#[test]
+fn effects_panic() {
+    let g = load();
+    assert_eq!(
+        effect_rows(&g, "beta::opens"),
+        vec![("panic".into(), "core::option::Option::unwrap".into())]
+    );
+    assert_eq!(
+        effect_rows(&g, "beta::halts"),
+        vec![("panic".into(), "std::macros::panic".into())]
+    );
+}
+
+/// effects is empty for a function that only does arithmetic.
+#[test]
+fn effects_none() {
+    let g = load();
+    assert!(effect_rows(&g, "beta::never_called").is_empty());
 }

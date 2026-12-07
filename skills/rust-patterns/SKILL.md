@@ -430,6 +430,38 @@ pub use auth::AuthMiddleware;
 pub fn internal_helper() {} // Should be pub(crate) or private
 ```
 
+## Contracts and Proofs
+
+A spec contract (requires / ensures / effects) plus ordinary tests covers most code. Check a
+contract by machine only where a bug is expensive and the function is pure enough to state one.
+
+| Function shape | Check | Command |
+|----------------|-------|---------|
+| Pure, wide input (parsers, encoders, sort/merge, money math) | one `proptest` property per `ensures` line (syntax in `rust-testing`) | `cargo test` |
+| Small bounded input where one wrong index is a memory bug (slice index math, length arithmetic, bit packing) | Kani harness | `cargo kani --harness <name>` |
+| Touches `unsafe`, or a `Drop` that moves data out of `self` | Miri on its tests | `cargo +nightly miri test -p <crate>` |
+| Does I/O | no proof; `ecc-graph effects <fn>` must match the spec's `effects` line | - |
+
+```rust
+#[cfg(kani)]
+#[kani::proof]
+fn replace_in_bounds() {
+    let mut v: [u8; 8] = kani::any();
+    let i: usize = kani::any();
+    kani::assume(i < v.len());
+    let old = v[i];
+    assert_eq!(replace(&mut v, i, 7), old);
+}
+```
+
+- Write the property or harness from the `ensures` line, never from the implementation.
+- A proof covers only what the contract says; a wrong contract is proven just as well. Review
+  the contract, not the harness.
+- Kani needs bounded loops (`#[kani::unwind(N)]`); if a harness runs over a minute, shrink the
+  input bound rather than dropping the proof.
+- A `Drop` impl that writes `self`'s contents into a `static` or global collection is a review
+  flag by itself: it is the shape of known borrow-checker soundness holes.
+
 ## Tooling Integration
 
 ### Essential Commands

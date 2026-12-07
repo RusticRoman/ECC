@@ -31,6 +31,7 @@ pub enum Group {
     Needs(String),
     UsedBy(String),
     Changed(String),
+    Effect(&'static str),
 }
 
 impl fmt::Display for Group {
@@ -38,6 +39,7 @@ impl fmt::Display for Group {
         match self {
             Group::Via(s) | Group::Crate(s) | Group::Changed(s) => f.write_str(s),
             Group::TestsOnly => f.write_str("tests only"),
+            Group::Effect(e) => f.write_str(e),
             Group::Needs(c) => write!(f, "needs:{c}"),
             Group::UsedBy(c) => write!(f, "used by:{c}"),
         }
