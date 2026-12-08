@@ -4567,6 +4567,37 @@ impl StateStore {
             .map_err(Into::into)
     }
 
+    pub fn resolve_conflict_incidents_without_active_session(
+        &self,
+        active_session_ids: &HashSet<&str>,
+    ) -> Result<usize> {
+        let open = self
+            .conn
+            .prepare(
+                "SELECT conflict_key, active_session_id
+                 FROM conflict_incidents
+                 WHERE resolved_at IS NULL",
+            )?
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let mut resolved = 0;
+        for (conflict_key, active_session_id) in open {
+            if active_session_ids.contains(active_session_id.as_str()) {
+                continue;
+            }
+            resolved += self.conn.execute(
+                "UPDATE conflict_incidents
+                 SET resolved_at = ?2, updated_at = ?2
+                 WHERE conflict_key = ?1 AND resolved_at IS NULL",
+                rusqlite::params![conflict_key, now],
+            )?;
+        }
+        Ok(resolved)
+    }
+
     pub fn list_open_conflict_incidents_for_session(
         &self,
         session_id: &str,
