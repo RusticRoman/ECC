@@ -2865,8 +2865,7 @@ impl Scanner {
         let uses_literal_path = (1..tokens.len()).any(|index| {
             !quoted_at(quoted, index) && is_parameter_prefix(&tokens.tokens[index], "literalpath")
         });
-        for index in 1..tokens.len() {
-            let token = &tokens.tokens[index];
+        for (index, token) in tokens.tokens.iter().enumerate().skip(1) {
             let unquoted = !quoted_at(quoted, index);
             if unquoted && token.starts_with('@') {
                 self.add(REMOVE_SPLAT);

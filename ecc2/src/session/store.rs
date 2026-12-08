@@ -587,10 +587,12 @@ impl StateStore {
     // a safe in-place schema upgrade, while tagging all new messages.
     fn ensure_message_columns(&self) -> Result<()> {
         if !self.has_column("messages", "provenance")? {
-            self.conn.execute(
-                "ALTER TABLE messages ADD COLUMN provenance TEXT NOT NULL DEFAULT 'legacy'",
-                [],
-            ).context("Failed to add message provenance column")?;
+            self.conn
+                .execute(
+                    "ALTER TABLE messages ADD COLUMN provenance TEXT NOT NULL DEFAULT 'legacy'",
+                    [],
+                )
+                .context("Failed to add message provenance column")?;
         }
         Ok(())
     }
@@ -1563,6 +1565,7 @@ impl StateStore {
         Ok(rows)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_scheduled_task(
         &self,
         cron_expr: &str,
@@ -2381,19 +2384,6 @@ impl StateStore {
         Ok(())
     }
 
-    pub fn increment_tool_calls(&self, session_id: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE sessions
-             SET tool_calls = tool_calls + 1,
-                 updated_at = ?1,
-                 last_heartbeat_at = ?1
-             WHERE id = ?2",
-            rusqlite::params![chrono::Utc::now().to_rfc3339(), session_id],
-        )?;
-        self.refresh_session_board_meta()?;
-        Ok(())
-    }
-
     pub fn list_sessions(&self) -> Result<Vec<Session>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, task, project, task_group, agent_type, working_dir, state, pid, worktree_path, worktree_branch, worktree_base,
@@ -2664,11 +2654,14 @@ impl StateStore {
     /// Query a single full Session ID without prefix aliases or a full scan.
     /// Used by automatic dispatch to fail closed on terminal recipients.
     pub fn session_state_exact(&self, session_id: &str) -> Result<Option<SessionState>> {
-        let state = self.conn.query_row(
-            "SELECT state FROM sessions WHERE id = ?1",
-            [session_id],
-            |row| row.get::<_, String>(0),
-        ).optional()?;
+        let state = self
+            .conn
+            .query_row(
+                "SELECT state FROM sessions WHERE id = ?1",
+                [session_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
         Ok(state.map(|value| SessionState::from_db_value(&value)))
     }
 
@@ -2705,7 +2698,12 @@ impl StateStore {
 
     /// Only the native dispatcher uses this operation for generated notices;
     /// user-supplied task context cannot grant internal provenance.
-    pub(crate) fn send_native_assignment_notice(&self, from: &str, to: &str, content: &str) -> Result<()> {
+    pub(crate) fn send_native_assignment_notice(
+        &self,
+        from: &str,
+        to: &str,
+        content: &str,
+    ) -> Result<()> {
         self.send_message_with_provenance(from, to, content, "task_handoff", "native_assignment")
     }
 
@@ -2928,16 +2926,6 @@ impl StateStore {
         Ok(messages)
     }
 
-    pub fn unread_task_handoffs_for_rebalance(
-        &self,
-        session_id: &str,
-        limit: usize,
-    ) -> Result<Vec<SessionMessage>> {
-        let mut messages = self.unread_task_handoffs_with_provenance(session_id)?;
-        messages.truncate(limit);
-        Ok(messages.into_iter().map(|(message, _)| message).collect())
-    }
-
     /// Only independent incoming work is dispatchable; assignment messages
     /// remain visible to the backlog balancer and load accounting.
     pub fn unread_task_handoffs_for_session(
@@ -2962,14 +2950,15 @@ impl StateStore {
     pub fn unread_task_handoff_count(&self, session_id: &str) -> Result<usize> {
         // Load, board and rebalance count all unread assignments; only the
         // dispatch target query suppresses ECC-generated notifications.
-        self.conn.query_row(
-            "SELECT COUNT(*) FROM messages
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages
              WHERE to_session = ?1 AND msg_type = 'task_handoff' AND read = 0",
-            rusqlite::params![session_id],
-            |row| row.get::<_, i64>(0),
-        )
-        .map(|count| count as usize)
-        .map_err(Into::into)
+                rusqlite::params![session_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count as usize)
+            .map_err(Into::into)
     }
 
     pub fn unread_task_handoff_targets(&self, limit: usize) -> Result<Vec<(String, usize)>> {
@@ -2990,7 +2979,9 @@ impl StateStore {
             ))
         })?;
         let mut aggregated: HashMap<String, (usize, comms::TaskPriority, i64)> = HashMap::new();
-        for (to_session, content, id, sender, provenance) in targets.collect::<Result<Vec<_>, _>>()? {
+        for (to_session, content, id, sender, provenance) in
+            targets.collect::<Result<Vec<_>, _>>()?
+        {
             if is_assignment_handoff(&content, &sender, &provenance) {
                 continue;
             }
@@ -3542,6 +3533,7 @@ impl StateStore {
         }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn add_context_observation(
         &self,
         session_id: Option<&str>,
@@ -4201,11 +4193,7 @@ impl StateStore {
     }
 
     /// Returns at most `limit` output rows newer than `cursor` in insertion order.
-    pub(crate) fn get_output_since(
-        &self,
-        cursor: i64,
-        limit: usize,
-    ) -> Result<SessionOutputBatch> {
+    pub(crate) fn get_output_since(&self, cursor: i64, limit: usize) -> Result<SessionOutputBatch> {
         let cursor = cursor.max(0);
         let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
         let mut stmt = self.conn.prepare(
@@ -4223,6 +4211,8 @@ impl StateStore {
         Ok(SessionOutputBatch { cursor, records })
     }
 
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_tool_log(
         &self,
         session_id: &str,
@@ -4577,30 +4567,6 @@ impl StateStore {
             .map_err(Into::into)
     }
 
-    pub fn resolve_conflict_incidents_not_in(
-        &self,
-        active_keys: &HashSet<String>,
-    ) -> Result<usize> {
-        let open = self.list_open_conflict_incidents(512)?;
-        let now = chrono::Utc::now().to_rfc3339();
-        let mut resolved = 0;
-
-        for incident in open {
-            if active_keys.contains(&incident.conflict_key) {
-                continue;
-            }
-
-            resolved += self.conn.execute(
-                "UPDATE conflict_incidents
-                 SET resolved_at = ?2, updated_at = ?2
-                 WHERE conflict_key = ?1 AND resolved_at IS NULL",
-                rusqlite::params![incident.conflict_key, now],
-            )?;
-        }
-
-        Ok(resolved)
-    }
-
     pub fn list_open_conflict_incidents_for_session(
         &self,
         session_id: &str,
@@ -4627,24 +4593,6 @@ impl StateStore {
                 rusqlite::params![session_id, limit as i64],
                 map_conflict_incident,
             )?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(anyhow::Error::from)?;
-        Ok(incidents)
-    }
-
-    fn list_open_conflict_incidents(&self, limit: usize) -> Result<Vec<ConflictIncident>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, conflict_key, path, first_session_id, second_session_id,
-                    active_session_id, paused_session_id, first_action, second_action,
-                    strategy, summary, created_at, updated_at, resolved_at
-             FROM conflict_incidents
-             WHERE resolved_at IS NULL
-             ORDER BY updated_at DESC, id DESC
-             LIMIT ?1",
-        )?;
-
-        let incidents = stmt
-            .query_map(rusqlite::params![limit as i64], map_conflict_incident)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(anyhow::Error::from)?;
         Ok(incidents)
@@ -5105,8 +5053,10 @@ fn is_assignment_handoff(content: &str, sender: &str, provenance: &str) -> bool 
     };
     // The native delegate CLI uses a short sender ID, and does not append a
     // routing reason. Both forms are internal notifications, not new work.
-    if context.starts_with(&format!("Delegated from {} [", sender.chars().take(8).collect::<String>()))
-        && context.contains("] | cwd ")
+    if context.starts_with(&format!(
+        "Delegated from {} [",
+        sender.chars().take(8).collect::<String>()
+    )) && context.contains("] | cwd ")
     {
         return true;
     }
@@ -5962,8 +5912,14 @@ mod tests {
         let db = StateStore::open(&tempdir.path().join("state.db"))?;
         db.insert_session(&build_session("lead", SessionState::Completed))?;
         db.insert_session(&build_session("lead-longer", SessionState::Running))?;
-        assert_eq!(db.session_state_exact("lead")?, Some(SessionState::Completed));
-        assert_eq!(db.session_state_exact("lead-longer")?, Some(SessionState::Running));
+        assert_eq!(
+            db.session_state_exact("lead")?,
+            Some(SessionState::Completed)
+        );
+        assert_eq!(
+            db.session_state_exact("lead-longer")?,
+            Some(SessionState::Running)
+        );
         assert_eq!(db.session_state_exact("lead-l")?, None);
         assert_eq!(db.session_state_exact("orphan")?, None);
         Ok(())
@@ -5979,17 +5935,26 @@ mod tests {
         assert_eq!(sessions.len(), 2);
         let first = &sessions[0].id;
         let second = &sessions[1].id;
-        let read_first = || db.conn.query_row(
-            "SELECT updated_at FROM session_board WHERE session_id = ?1",
-            [first], |row| row.get::<_, String>(0));
+        let read_first = || {
+            db.conn.query_row(
+                "SELECT updated_at FROM session_board WHERE session_id = ?1",
+                [first],
+                |row| row.get::<_, String>(0),
+            )
+        };
         let before = read_first()?;
         db.conn.execute_batch(&format!(
             "CREATE TRIGGER reject_second BEFORE INSERT ON session_board
              WHEN NEW.session_id = '{}' BEGIN SELECT RAISE(ABORT, 'forced'); END;",
-            second))?;
+            second
+        ))?;
         std::thread::sleep(std::time::Duration::from_millis(3));
         assert!(db.refresh_session_board_meta().is_err());
-        assert_eq!(read_first()?, before, "no earlier row may be partially written");
+        assert_eq!(
+            read_first()?,
+            before,
+            "no earlier row may be partially written"
+        );
         Ok(())
     }
 
@@ -6582,9 +6547,7 @@ mod tests {
         let metrics_path = metrics_dir.join("tool-usage.jsonl");
         fs::write(
             &metrics_path,
-            concat!(
-                "{\"id\":\"evt-1\",\"session_id\":\"session-1\",\"tool_name\":\"Edit\",\"input_summary\":\"Edit src/config.ts\",\"output_summary\":\"updated config\",\"file_paths\":[\"src/config.ts\"],\"file_events\":[{\"path\":\"src/config.ts\",\"action\":\"modify\",\"diff_preview\":\"API_URL=http://localhost:3000 -> API_URL=https://api.example.com\",\"patch_preview\":\"@@\\n- API_URL=http://localhost:3000\\n+ API_URL=https://api.example.com\"}],\"timestamp\":\"2026-04-09T00:00:00Z\"}\n"
-            ),
+            "{\"id\":\"evt-1\",\"session_id\":\"session-1\",\"tool_name\":\"Edit\",\"input_summary\":\"Edit src/config.ts\",\"output_summary\":\"updated config\",\"file_paths\":[\"src/config.ts\"],\"file_events\":[{\"path\":\"src/config.ts\",\"action\":\"modify\",\"diff_preview\":\"API_URL=http://localhost:3000 -> API_URL=https://api.example.com\",\"patch_preview\":\"@@\\n- API_URL=http://localhost:3000\\n+ API_URL=https://api.example.com\"}],\"timestamp\":\"2026-04-09T00:00:00Z\"}\n",
         )?;
 
         db.sync_tool_activity_metrics(&metrics_path)?;
@@ -6683,7 +6646,7 @@ mod tests {
     }
 
     #[test]
-    fn conflict_incidents_upsert_and_resolve() -> Result<()> {
+    fn conflict_incidents_upsert_and_list() -> Result<()> {
         let tempdir = TestDir::new("store-conflict-incidents")?;
         let db = StateStore::open(&tempdir.path().join("state.db"))?;
         let now = Utc::now();
@@ -6724,10 +6687,6 @@ mod tests {
         let listed = db.list_open_conflict_incidents_for_session("session-b", 10)?;
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].path, "src/lib.rs");
-
-        let resolved = db.resolve_conflict_incidents_not_in(&HashSet::new())?;
-        assert_eq!(resolved, 1);
-        assert!(!db.has_open_conflict_incident("src/lib.rs::session-a::session-b")?);
 
         Ok(())
     }
@@ -7408,7 +7367,6 @@ mod tests {
         db.send_native_assignment_notice("lead", "worker", &template_notice)?;
         assert_eq!(db.unread_task_handoff_count("worker")?, 3);
         assert!(db.unread_task_handoff_targets(10)?.is_empty());
-        assert_eq!(db.unread_task_handoffs_for_rebalance("worker", 10)?.len(), 3);
         assert!(db
             .unread_task_handoffs_for_session("worker", 10)?
             .is_empty());
@@ -7441,13 +7399,21 @@ mod tests {
             "task_handoff",
         )?;
         assert_eq!(db.unread_task_handoff_count("worker")?, 7);
-        assert_eq!(db.unread_task_handoff_targets(10)?, vec![("worker".to_string(), 3)]);
+        assert_eq!(
+            db.unread_task_handoff_targets(10)?,
+            vec![("worker".to_string(), 3)]
+        );
         assert_eq!(db.unread_task_handoffs_for_session("worker", 10)?.len(), 3);
 
         // The original notification remains available to the human/agent inbox,
         // even though it never spawns a recursive grandchild.
         let all = db.list_messages_for_session("worker", 10)?;
-        assert_eq!(all.iter().filter(|message| message.msg_type == "task_handoff").count(), 7);
+        assert_eq!(
+            all.iter()
+                .filter(|message| message.msg_type == "task_handoff")
+                .count(),
+            7
+        );
         Ok(())
     }
 
@@ -7463,8 +7429,7 @@ mod tests {
         // User content is not reliable proof of native internal provenance.
         let manual = serde_json::to_string(&comms::MessageType::TaskHandoff {
             task: "Implement an independent requested change".to_string(),
-            context: "Assigned by lead [claude] | cwd /repo | template release | build"
-                .to_string(),
+            context: "Assigned by lead [claude] | cwd /repo | template release | build".to_string(),
             priority: comms::TaskPriority::Normal,
         })?;
         db.send_message("lead", "worker", &manual, "task_handoff")?;
@@ -7492,8 +7457,7 @@ mod tests {
         let path = tempdir.path().join("state.db");
         let old_notice = serde_json::to_string(&comms::MessageType::TaskHandoff {
             task: "Old template task".to_string(),
-            context: "Assigned by lead [claude] | cwd /repo | template release | build"
-                .to_string(),
+            context: "Assigned by lead [claude] | cwd /repo | template release | build".to_string(),
             priority: comms::TaskPriority::Normal,
         })?;
         {
@@ -7519,17 +7483,20 @@ mod tests {
         db.insert_session(&build_session("lead", SessionState::Running))?;
         db.insert_session(&build_session("worker", SessionState::Idle))?;
         assert!(db.has_column("messages", "provenance")?);
-        let old_provenance: String = db.conn.query_row(
-            "SELECT provenance FROM messages WHERE id = 1",
-            [],
-            |row| row.get(0),
-        )?;
+        let old_provenance: String =
+            db.conn
+                .query_row("SELECT provenance FROM messages WHERE id = 1", [], |row| {
+                    row.get(0)
+                })?;
         assert_eq!(old_provenance, "legacy");
         assert!(db.unread_task_handoff_targets(10)?.is_empty());
 
         // The same content sent AFTER migration is explicitly external work.
         db.send_message("lead", "worker", &old_notice, "task_handoff")?;
-        assert_eq!(db.unread_task_handoff_targets(10)?, vec![("worker".to_string(), 1)]);
+        assert_eq!(
+            db.unread_task_handoff_targets(10)?,
+            vec![("worker".to_string(), 1)]
+        );
         Ok(())
     }
 
@@ -7600,7 +7567,9 @@ mod tests {
         assert_eq!(original.last_run_at, Some(previous_run));
 
         let updated = crate::session::manager::update_scheduled_task_text(
-            &db, original.id, "Read ECC native READY items",
+            &db,
+            original.id,
+            "Read ECC native READY items",
         )?;
         assert_eq!(updated.id, original.id);
         assert_eq!(updated.task, "Read ECC native READY items");
@@ -7614,9 +7583,21 @@ mod tests {
         assert_eq!(updated.task_group, original.task_group);
         assert_eq!(updated.use_worktree, original.use_worktree);
         assert_eq!(db.list_scheduled_tasks()?.len(), 1);
-        assert!(crate::session::manager::update_scheduled_task_text(&db, original.id, " ").is_err());
-        assert!(crate::session::manager::update_scheduled_task_text(&db, original.id, &"x".repeat(16385)).is_err());
-        assert!(crate::session::manager::update_scheduled_task_text(&db, original.id + 1, "valid task").is_err());
+        assert!(
+            crate::session::manager::update_scheduled_task_text(&db, original.id, " ").is_err()
+        );
+        assert!(crate::session::manager::update_scheduled_task_text(
+            &db,
+            original.id,
+            &"x".repeat(16385)
+        )
+        .is_err());
+        assert!(crate::session::manager::update_scheduled_task_text(
+            &db,
+            original.id + 1,
+            "valid task"
+        )
+        .is_err());
         assert_eq!(db.list_scheduled_tasks()?.len(), 1);
         Ok(())
     }

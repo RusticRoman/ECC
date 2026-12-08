@@ -489,15 +489,11 @@ fn evidence_in_scope(evidence: &Evidence, d: &DirContext) -> bool {
             return false;
         }
     }
-    if !evidence.operands.is_empty()
-        && evidence
+    evidence.operands.is_empty()
+        || evidence
             .operands
             .iter()
-            .all(|parts| (ctx.resolve_dir)(parts) == ctx.target_key)
-    {
-        return false;
-    }
-    true
+            .any(|parts| (ctx.resolve_dir)(parts) != ctx.target_key)
 }
 
 fn stem_credits(evidence: &Evidence, ctx: &SearchCtx, stem: &str) -> bool {

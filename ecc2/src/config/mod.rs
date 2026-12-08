@@ -36,7 +36,9 @@ pub struct BudgetAlertThresholds {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ConflictResolutionStrategy {
+    #[default]
     Escalate,
     LastWriteWins,
     Merge,
@@ -52,6 +54,7 @@ pub struct ConflictResolutionConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct ComputerUseDispatchConfig {
     pub agent: Option<String>,
     pub profile: Option<String>,
@@ -525,8 +528,8 @@ impl Config {
 
         impl TestConfigRoot {
             fn new() -> Self {
-                let path = std::env::temp_dir()
-                    .join(format!("ecc2-test-config-{}", uuid::Uuid::new_v4()));
+                let path =
+                    std::env::temp_dir().join(format!("ecc2-test-config-{}", uuid::Uuid::new_v4()));
                 std::fs::create_dir(&path).expect("create private ECC 2 test config root");
                 #[cfg(unix)]
                 {
@@ -779,12 +782,6 @@ impl Default for BudgetAlertThresholds {
     }
 }
 
-impl Default for ConflictResolutionStrategy {
-    fn default() -> Self {
-        Self::Escalate
-    }
-}
-
 impl Default for ConflictResolutionConfig {
     fn default() -> Self {
         Self {
@@ -847,18 +844,6 @@ impl Default for HarnessRunnerConfig {
             append_system_prompt_flag: None,
             inline_system_prompt_for_task: true,
             env: BTreeMap::new(),
-        }
-    }
-}
-
-impl Default for ComputerUseDispatchConfig {
-    fn default() -> Self {
-        Self {
-            agent: None,
-            profile: None,
-            use_worktree: false,
-            project: None,
-            task_group: None,
         }
     }
 }
@@ -1824,11 +1809,13 @@ critical = 1.10
     #[test]
     fn save_round_trips_automation_settings() {
         let path = std::env::temp_dir().join(format!("ecc2-config-{}.toml", Uuid::new_v4()));
-        let mut config = Config::default();
-        config.auto_dispatch_unread_handoffs = true;
-        config.auto_dispatch_limit_per_session = 9;
-        config.auto_create_worktrees = false;
-        config.auto_merge_ready_worktrees = true;
+        let mut config = Config {
+            auto_dispatch_unread_handoffs: true,
+            auto_dispatch_limit_per_session: 9,
+            auto_create_worktrees: false,
+            auto_merge_ready_worktrees: true,
+            ..Config::default()
+        };
         config.desktop_notifications.session_completed = false;
         config.webhook_notifications.enabled = true;
         config.webhook_notifications.targets = vec![crate::notifications::WebhookTarget {

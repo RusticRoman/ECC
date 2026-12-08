@@ -1,4 +1,4 @@
 [toolchain]
 # Minimum 1.85 required: several dependencies use edition2024.
-channel = "1.96"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
