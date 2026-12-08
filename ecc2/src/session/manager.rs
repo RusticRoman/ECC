@@ -1322,6 +1322,13 @@ pub fn enforce_conflict_resolution(
         })
         .collect();
 
+    let active_session_ids: HashSet<&str> = active_sessions
+        .iter()
+        .map(|session| session.id.as_str())
+        .collect();
+    outcome.resolved_incidents =
+        db.resolve_conflict_incidents_without_active_session(&active_session_ids)?;
+
     let mut latest_activity_by_path: BTreeMap<String, Vec<super::FileActivityEntry>> =
         BTreeMap::new();
     for session in &active_sessions {
@@ -8730,12 +8737,22 @@ mod tests {
 
         let second_pass = enforce_conflict_resolution(&db, &cfg)?;
         assert_eq!(second_pass.created_incidents, 0);
+        assert_eq!(second_pass.resolved_incidents, 0);
         assert_eq!(second_pass.paused_sessions, Vec::<String>::new());
         assert_eq!(
             db.list_open_conflict_incidents_for_session("session-b", 10)?
                 .len(),
             1
         );
+
+        db.update_state("session-a", &SessionState::Completed)?;
+        let third_pass = enforce_conflict_resolution(&db, &cfg)?;
+        assert_eq!(third_pass.created_incidents, 0);
+        assert_eq!(third_pass.resolved_incidents, 1);
+        assert!(!db.has_open_conflict_incident("src/lib.rs::session-a::session-b")?);
+        assert!(db
+            .list_open_conflict_incidents_for_session("session-b", 10)?
+            .is_empty());
 
         Ok(())
     }
