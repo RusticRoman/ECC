@@ -469,8 +469,10 @@ mod tests {
 
     #[test]
     fn notification_preferences_respect_event_flags() {
-        let mut config = DesktopNotificationConfig::default();
-        config.session_completed = false;
+        let config = DesktopNotificationConfig {
+            session_completed: false,
+            ..DesktopNotificationConfig::default()
+        };
         let now = Local.with_ymd_and_hms(2026, 4, 9, 12, 0, 0).unwrap();
 
         assert!(!config.allows(NotificationEvent::SessionCompleted, now));
@@ -480,11 +482,13 @@ mod tests {
 
     #[test]
     fn notifier_skips_delivery_during_quiet_hours() {
-        let mut config = DesktopNotificationConfig::default();
-        config.quiet_hours = QuietHoursConfig {
-            enabled: true,
-            start_hour: 22,
-            end_hour: 8,
+        let config = DesktopNotificationConfig {
+            quiet_hours: QuietHoursConfig {
+                enabled: true,
+                start_hour: 22,
+                end_hour: 8,
+            },
+            ..DesktopNotificationConfig::default()
         };
         let notifier = DesktopNotifier::new(config);
 

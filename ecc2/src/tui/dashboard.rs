@@ -30,7 +30,6 @@ use crate::worktree;
 #[cfg(test)]
 use crate::session::{SessionMetrics, WorktreeInfo};
 
-const DEFAULT_GRID_SIZE_PERCENT: u16 = 50;
 const OUTPUT_PANE_PERCENT: u16 = 70;
 const MIN_PANE_SIZE_PERCENT: u16 = 20;
 const MAX_PANE_SIZE_PERCENT: u16 = 80;
@@ -370,8 +369,6 @@ impl PaneAreas {
 struct AggregateUsage {
     total_tokens: u64,
     total_cost_usd: f64,
-    token_state: BudgetState,
-    cost_state: BudgetState,
     overall_state: BudgetState,
 }
 
@@ -4515,9 +4512,7 @@ impl Dashboard {
         self.session_output_generations = active_session_generations;
 
         let batch = match self.output_cursor {
-            Some(cursor) => self
-                .db
-                .get_output_since(cursor, OUTPUT_DELTA_BATCH_LIMIT),
+            Some(cursor) => self.db.get_output_since(cursor, OUTPUT_DELTA_BATCH_LIMIT),
             None => self.db.get_output_snapshot(OUTPUT_BUFFER_LIMIT),
         };
         let batch = match batch {
@@ -5182,7 +5177,7 @@ impl Dashboard {
                 if message.to_session != session_id || message.msg_type != "task_handoff" {
                     return None;
                 }
-                manager::parse_task_handoff_task(&message.content).or_else(|| Some(message.content))
+                manager::parse_task_handoff_task(&message.content).or(Some(message.content))
             })
     }
 
@@ -6123,8 +6118,6 @@ impl Dashboard {
         AggregateUsage {
             total_tokens,
             total_cost_usd,
-            token_state,
-            cost_state,
             overall_state: token_state.max(cost_state),
         }
     }
@@ -6594,7 +6587,10 @@ impl Dashboard {
                     format!(" | {branch}")
                 }
             ));
-            lines.push(format!("Task {}", truncate_for_dashboard(&session.task, 48)));
+            lines.push(format!(
+                "Task {}",
+                truncate_for_dashboard(&session.task, 48)
+            ));
             if let Some(meta) = meta {
                 lines.push(format!(
                     "Progress {:>3}% {}",
@@ -6644,7 +6640,14 @@ impl Dashboard {
             }
         }
 
-        let lanes = ["Inbox", "In Progress", "Review", "Blocked", "Done", "Stopped"];
+        let lanes = [
+            "Inbox",
+            "In Progress",
+            "Review",
+            "Blocked",
+            "Done",
+            "Stopped",
+        ];
         for label in lanes {
             let mut lane_sessions = self
                 .sessions
@@ -6770,7 +6773,10 @@ impl Dashboard {
                     session.agent_type,
                     meta.progress_percent,
                     board_progress_bar(meta.progress_percent),
-                    truncate_for_dashboard(meta.status_detail.as_deref().unwrap_or(&session.task), 18),
+                    truncate_for_dashboard(
+                        meta.status_detail.as_deref().unwrap_or(&session.task),
+                        18
+                    ),
                     activity_suffix,
                     backlog_suffix,
                     branch_suffix
@@ -7112,7 +7118,6 @@ impl Dashboard {
         self.layout_panes()
             .into_iter()
             .filter(|pane| !self.collapsed_panes.contains(pane))
-            .into_iter()
             .filter(|pane| *pane != Pane::Sessions)
             .collect()
     }
@@ -8644,10 +8649,9 @@ fn board_codename(session: &Session) -> String {
         "Fox", "Kite", "Lynx", "Otter", "Rook", "Sprite", "Wisp", "Wolf",
     ];
 
-    let seed = session
-        .id
-        .bytes()
-        .fold(0usize, |acc, byte| acc.wrapping_mul(33).wrapping_add(byte as usize));
+    let seed = session.id.bytes().fold(0usize, |acc, byte| {
+        acc.wrapping_mul(33).wrapping_add(byte as usize)
+    });
     format!(
         "{} {}",
         ADJECTIVES[seed % ADJECTIVES.len()],
@@ -9490,6 +9494,7 @@ fn metrics_file_signature(path: &std::path::Path) -> Option<(u64, u128)> {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::init_git_repo;
     use anyhow::{Context, Result};
     use chrono::Utc;
     use ratatui::{backend::TestBackend, Terminal};
@@ -12254,8 +12259,10 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn aggregate_cost_summary_mentions_total_cost() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.cost_budget_usd = 10.0;
+        let cfg = Config {
+            cost_budget_usd: 10.0,
+            ..Config::default()
+        };
 
         let mut dashboard = Dashboard::new(db, cfg);
         dashboard.sessions = vec![budget_session("sess-1", 3_500, 8.25)];
@@ -12269,8 +12276,10 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn aggregate_cost_summary_mentions_fifty_percent_alert() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.cost_budget_usd = 10.0;
+        let cfg = Config {
+            cost_budget_usd: 10.0,
+            ..Config::default()
+        };
 
         let mut dashboard = Dashboard::new(db, cfg);
         dashboard.sessions = vec![budget_session("sess-1", 1_000, 5.0)];
@@ -12284,12 +12293,14 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn aggregate_cost_summary_uses_custom_threshold_labels() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.cost_budget_usd = 10.0;
-        cfg.budget_alert_thresholds = crate::config::BudgetAlertThresholds {
-            advisory: 0.40,
-            warning: 0.70,
-            critical: 0.85,
+        let cfg = Config {
+            cost_budget_usd: 10.0,
+            budget_alert_thresholds: crate::config::BudgetAlertThresholds {
+                advisory: 0.40,
+                warning: 0.70,
+                critical: 0.85,
+            },
+            ..Config::default()
         };
 
         let mut dashboard = Dashboard::new(db, cfg);
@@ -12304,8 +12315,10 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn aggregate_cost_summary_mentions_ninety_percent_alert() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.cost_budget_usd = 10.0;
+        let cfg = Config {
+            cost_budget_usd: 10.0,
+            ..Config::default()
+        };
 
         let mut dashboard = Dashboard::new(db, cfg);
         dashboard.sessions = vec![budget_session("sess-1", 1_000, 9.0)];
@@ -12319,9 +12332,11 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn sync_budget_alerts_sets_operator_note_when_threshold_is_crossed() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.token_budget = 1_000;
-        cfg.cost_budget_usd = 10.0;
+        let cfg = Config {
+            token_budget: 1_000,
+            cost_budget_usd: 10.0,
+            ..Config::default()
+        };
 
         let mut dashboard = Dashboard::new(db, cfg);
         dashboard.sessions = vec![budget_session("sess-1", 760, 2.0)];
@@ -12339,13 +12354,15 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn sync_budget_alerts_uses_custom_threshold_labels() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.token_budget = 1_000;
-        cfg.cost_budget_usd = 10.0;
-        cfg.budget_alert_thresholds = crate::config::BudgetAlertThresholds {
-            advisory: 0.40,
-            warning: 0.70,
-            critical: 0.85,
+        let cfg = Config {
+            token_budget: 1_000,
+            cost_budget_usd: 10.0,
+            budget_alert_thresholds: crate::config::BudgetAlertThresholds {
+                advisory: 0.40,
+                warning: 0.70,
+                critical: 0.85,
+            },
+            ..Config::default()
         };
 
         let mut dashboard = Dashboard::new(db, cfg);
@@ -12364,9 +12381,11 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn refresh_auto_pauses_over_budget_sessions_and_sets_operator_note() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.token_budget = 100;
-        cfg.cost_budget_usd = 0.0;
+        let cfg = Config {
+            token_budget: 100,
+            cost_budget_usd: 0.0,
+            ..Config::default()
+        };
 
         db.insert_session(&budget_session("sess-1", 120, 0.0))
             .expect("insert session");
@@ -12628,8 +12647,10 @@ diff --git a/src/lib.rs b/src/lib.rs
         })
         .unwrap();
 
-        let mut cfg = Config::default();
-        cfg.db_path = db_path;
+        let cfg = Config {
+            db_path,
+            ..Config::default()
+        };
 
         let mut dashboard = Dashboard::new(db, cfg);
         fs::write(
@@ -12650,8 +12671,10 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn refresh_flags_stale_sessions_and_sets_operator_note() {
         let db = StateStore::open(Path::new(":memory:")).unwrap();
-        let mut cfg = Config::default();
-        cfg.session_timeout_secs = 60;
+        let cfg = Config {
+            session_timeout_secs: 60,
+            ..Config::default()
+        };
         let now = Utc::now();
 
         db.insert_session(&Session {
@@ -14342,9 +14365,11 @@ diff --git a/src/lib.rs b/src/lib.rs
             metrics: SessionMetrics::default(),
         })?;
 
-        let mut cfg = Config::default();
-        cfg.db_path = db_path.clone();
-        cfg.worktree_retention_secs = 3600;
+        let cfg = Config {
+            db_path: db_path.clone(),
+            worktree_retention_secs: 3600,
+            ..Config::default()
+        };
 
         let dashboard_store = StateStore::open(&db_path)?;
         let mut dashboard = Dashboard::new(dashboard_store, cfg);
@@ -14707,7 +14732,7 @@ diff --git a/src/lib.rs b/src/lib.rs
             0,
         );
         dashboard.cfg.pane_layout = PaneLayout::Grid;
-        dashboard.pane_size_percent = DEFAULT_GRID_SIZE_PERCENT;
+        dashboard.pane_size_percent = Config::default().grid_pane_size_percent;
 
         let areas = dashboard.pane_areas(Rect::new(0, 0, 100, 40));
         let output_area = areas.output.expect("grid layout should include output");
@@ -14784,7 +14809,7 @@ diff --git a/src/lib.rs b/src/lib.rs
     fn collapsed_grid_reflows_to_horizontal_detail_stack() {
         let mut dashboard = test_dashboard(Vec::new(), 0);
         dashboard.cfg.pane_layout = PaneLayout::Grid;
-        dashboard.pane_size_percent = DEFAULT_GRID_SIZE_PERCENT;
+        dashboard.pane_size_percent = Config::default().grid_pane_size_percent;
         dashboard.selected_pane = Pane::Log;
         dashboard.collapse_selected_pane();
 
@@ -14802,7 +14827,7 @@ diff --git a/src/lib.rs b/src/lib.rs
     fn pane_resize_clamps_to_bounds() {
         let mut dashboard = test_dashboard(Vec::new(), 0);
         dashboard.cfg.pane_layout = PaneLayout::Grid;
-        dashboard.pane_size_percent = DEFAULT_GRID_SIZE_PERCENT;
+        dashboard.pane_size_percent = Config::default().grid_pane_size_percent;
 
         for _ in 0..20 {
             dashboard.adjust_pane_size_with_save(5, Path::new("/tmp/ecc2-noop.toml"), |_| Ok(()));
@@ -14824,7 +14849,7 @@ diff --git a/src/lib.rs b/src/lib.rs
         assert_eq!(dashboard.selected_pane, Pane::Sessions);
 
         dashboard.cfg.pane_layout = PaneLayout::Grid;
-        dashboard.pane_size_percent = DEFAULT_GRID_SIZE_PERCENT;
+        dashboard.pane_size_percent = Config::default().grid_pane_size_percent;
         dashboard.next_pane();
         dashboard.next_pane();
         dashboard.next_pane();
@@ -14856,7 +14881,7 @@ diff --git a/src/lib.rs b/src/lib.rs
     fn directional_pane_focus_uses_grid_neighbors() {
         let mut dashboard = test_dashboard(Vec::new(), 0);
         dashboard.cfg.pane_layout = PaneLayout::Grid;
-        dashboard.pane_size_percent = DEFAULT_GRID_SIZE_PERCENT;
+        dashboard.pane_size_percent = Config::default().grid_pane_size_percent;
 
         dashboard.focus_pane_right();
         assert_eq!(dashboard.selected_pane, Pane::Output);
@@ -15380,20 +15405,6 @@ diff --git a/src/lib.rs b/src/lib.rs
             grid_pane_size_percent: 50,
             risk_thresholds: Config::RISK_THRESHOLDS,
         }
-    }
-
-    fn init_git_repo(path: &Path) -> Result<()> {
-        fs::create_dir_all(path)?;
-        run_git(path, &["init", "-q"])?;
-        run_git(path, &["config", "user.name", "ECC Tests"])?;
-        run_git(path, &["config", "user.email", "ecc-tests@example.com"])?;
-        // Keep fixtures hermetic: a global core.hooksPath (e.g. identity-checking
-        // pre-push hooks) must not run inside test repos.
-        run_git(path, &["config", "core.hooksPath", "hooks-disabled"])?;
-        fs::write(path.join("README.md"), "hello\n")?;
-        run_git(path, &["add", "README.md"])?;
-        run_git(path, &["commit", "-qm", "init"])?;
-        Ok(())
     }
 
     fn run_git(path: &Path, args: &[&str]) -> Result<()> {

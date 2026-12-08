@@ -109,12 +109,6 @@ pub struct GitStatusPatchView {
     pub hunks: Vec<GitPatchHunk>,
 }
 
-/// Create a new git worktree for an agent session.
-pub fn create_for_session(session_id: &str, cfg: &Config) -> Result<WorktreeInfo> {
-    let repo_root = std::env::current_dir().context("Failed to resolve repository root")?;
-    create_for_session_in_repo(session_id, cfg, &repo_root)
-}
-
 pub(crate) fn create_for_session_in_repo(
     session_id: &str,
     cfg: &Config,
@@ -250,23 +244,6 @@ pub fn remove(worktree: &WorktreeInfo) -> Result<()> {
     Ok(())
 }
 
-/// List all active worktrees.
-pub fn list() -> Result<Vec<String>> {
-    let output = Command::new("git")
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .context("Failed to list worktrees")?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let worktrees: Vec<String> = stdout
-        .lines()
-        .filter(|l| l.starts_with("worktree "))
-        .map(|l| l.trim_start_matches("worktree ").to_string())
-        .collect();
-
-    Ok(worktrees)
-}
-
 pub fn diff_summary(worktree: &WorktreeInfo) -> Result<Option<String>> {
     let base_ref = format!("{}...HEAD", worktree.base_branch);
     let committed = git_diff_shortstat(&worktree.path, &[&base_ref])?;
@@ -382,9 +359,13 @@ pub fn git_status_patch_view(
         return Ok(None);
     }
 
-    let staged_patch =
-        git_diff_patch_text_for_paths(&worktree.path, &["--cached"], &[entry.path.clone()])?;
-    let unstaged_patch = git_diff_patch_text_for_paths(&worktree.path, &[], &[entry.path.clone()])?;
+    let staged_patch = git_diff_patch_text_for_paths(
+        &worktree.path,
+        &["--cached"],
+        std::slice::from_ref(&entry.path),
+    )?;
+    let unstaged_patch =
+        git_diff_patch_text_for_paths(&worktree.path, &[], std::slice::from_ref(&entry.path))?;
 
     let mut sections = Vec::new();
     let mut hunks = Vec::new();
@@ -521,10 +502,6 @@ pub fn latest_commit_subject(worktree: &WorktreeInfo) -> Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
-pub fn create_draft_pr(worktree: &WorktreeInfo, title: &str, body: &str) -> Result<String> {
-    create_draft_pr_with_options(worktree, title, body, &DraftPrOptions::default())
 }
 
 pub fn create_draft_pr_with_options(
@@ -1705,9 +1682,11 @@ mod tests {
     fn create_for_session_uses_configured_branch_prefix() -> Result<()> {
         let root = std::env::temp_dir().join(format!("ecc2-worktree-prefix-{}", Uuid::new_v4()));
         let repo = init_repo(&root)?;
-        let mut cfg = Config::default();
-        cfg.worktree_root = root.join("worktrees");
-        cfg.worktree_branch_prefix = "bots/ecc".to_string();
+        let cfg = Config {
+            worktree_root: root.join("worktrees"),
+            worktree_branch_prefix: "bots/ecc".to_string(),
+            ..Config::default()
+        };
 
         let worktree = create_for_session_in_repo("worker-123", &cfg, &repo)?;
         assert_eq!(worktree.branch, "bots/ecc/worker-123");
@@ -1733,9 +1712,11 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("ecc2-worktree-invalid-prefix-{}", Uuid::new_v4()));
         let repo = init_repo(&root)?;
-        let mut cfg = Config::default();
-        cfg.worktree_root = root.join("worktrees");
-        cfg.worktree_branch_prefix = "bad prefix".to_string();
+        let cfg = Config {
+            worktree_root: root.join("worktrees"),
+            worktree_branch_prefix: "bad prefix".to_string(),
+            ..Config::default()
+        };
 
         let error = create_for_session_in_repo("worker-123", &cfg, &repo).unwrap_err();
         let message = error.to_string();
@@ -2766,8 +2747,10 @@ mod tests {
         run_git(&repo, &["add", "package.json", "package-lock.json"])?;
         run_git(&repo, &["commit", "-m", "add node deps"])?;
 
-        let mut cfg = Config::default();
-        cfg.worktree_root = root.join("worktrees");
+        let cfg = Config {
+            worktree_root: root.join("worktrees"),
+            ..Config::default()
+        };
         let worktree = create_for_session_in_repo("worker-123", &cfg, &repo)?;
 
         let node_modules = worktree.path.join("node_modules");
@@ -2796,8 +2779,10 @@ mod tests {
         run_git(&repo, &["add", "package.json", "package-lock.json"])?;
         run_git(&repo, &["commit", "-m", "add node deps"])?;
 
-        let mut cfg = Config::default();
-        cfg.worktree_root = root.join("worktrees");
+        let cfg = Config {
+            worktree_root: root.join("worktrees"),
+            ..Config::default()
+        };
         let worktree = create_for_session_in_repo("worker-123", &cfg, &repo)?;
 
         let node_modules = worktree.path.join("node_modules");
@@ -2837,8 +2822,10 @@ mod tests {
         run_git(&repo, &["add", "Cargo.toml", "Cargo.lock"])?;
         run_git(&repo, &["commit", "-m", "add cargo deps"])?;
 
-        let mut cfg = Config::default();
-        cfg.worktree_root = root.join("worktrees");
+        let cfg = Config {
+            worktree_root: root.join("worktrees"),
+            ..Config::default()
+        };
         let worktree = create_for_session_in_repo("worker-123", &cfg, &repo)?;
 
         let target = worktree.path.join("target");

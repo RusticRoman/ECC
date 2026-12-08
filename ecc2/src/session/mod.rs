@@ -622,17 +622,13 @@ pub struct ContextGraphRecallEntry {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ContextObservationPriority {
     Low,
+    #[default]
     Normal,
     High,
     Critical,
-}
-
-impl Default for ContextObservationPriority {
-    fn default() -> Self {
-        Self::Normal
-    }
 }
 
 impl fmt::Display for ContextObservationPriority {

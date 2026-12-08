@@ -46,7 +46,7 @@ impl Home {
     }
 
     fn session_files(&self, uuid: &str) -> Vec<PathBuf> {
-        let suffix = format!("-{}-session.tmp", &uuid[uuid.len() - 8..].to_lowercase());
+        let suffix = format!("-{}-session.tmp", uuid[uuid.len() - 8..].to_lowercase());
         let Ok(entries) = std::fs::read_dir(self.sessions()) else {
             return Vec::new();
         };

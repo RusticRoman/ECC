@@ -1,8 +1,12 @@
-use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, RiskThresholds};
+#[cfg(test)]
+use crate::config::Config;
+use crate::config::RiskThresholds;
+#[cfg(test)]
 use crate::session::store::StateStore;
+#[cfg(test)]
+use anyhow::{bail, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallEvent {
@@ -33,6 +37,7 @@ pub enum SuggestedAction {
 }
 
 impl ToolCallEvent {
+    #[cfg(test)]
     pub fn new(
         session_id: impl Into<String>,
         tool_name: impl Into<String>,
@@ -258,10 +263,12 @@ pub struct ToolLogPage {
     pub total: u64,
 }
 
+#[cfg(test)]
 pub struct ToolLogger<'a> {
     db: &'a StateStore,
 }
 
+#[cfg(test)]
 impl<'a> ToolLogger<'a> {
     pub fn new(db: &'a StateStore) -> Self {
         Self { db }
@@ -290,10 +297,6 @@ impl<'a> ToolLogger<'a> {
 
         self.db.query_tool_logs(session_id, page.max(1), page_size)
     }
-}
-
-pub fn log_tool_call(db: &StateStore, event: &ToolCallEvent) -> Result<ToolLogEntry> {
-    ToolLogger::new(db).log(event)
 }
 
 #[cfg(test)]

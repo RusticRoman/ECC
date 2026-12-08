@@ -124,24 +124,6 @@ async fn maybe_run_remote_dispatch(db: &StateStore, cfg: &Config) -> Result<usiz
     Ok(routed)
 }
 
-async fn maybe_auto_dispatch(db: &StateStore, cfg: &Config) -> Result<usize> {
-    let summary = maybe_auto_dispatch_with_recorder(
-        cfg,
-        || {
-            manager::auto_dispatch_backlog(
-                db,
-                cfg,
-                &cfg.default_agent,
-                cfg.auto_create_worktrees,
-                cfg.max_parallel_sessions,
-            )
-        },
-        |routed, deferred, leads| db.record_daemon_dispatch_pass(routed, deferred, leads),
-    )
-    .await?;
-    Ok(summary.routed)
-}
-
 async fn coordinate_backlog_cycle(db: &StateStore, cfg: &Config) -> Result<()> {
     let activity = db.daemon_activity()?;
     coordinate_backlog_cycle_with(
@@ -245,18 +227,6 @@ where
     Ok((first_dispatch, rebalanced, recovery_dispatch))
 }
 
-async fn maybe_auto_dispatch_with<F, Fut>(cfg: &Config, dispatch: F) -> Result<usize>
-where
-    F: Fn() -> Fut,
-    Fut: Future<Output = Result<Vec<manager::LeadDispatchOutcome>>>,
-{
-    Ok(
-        maybe_auto_dispatch_with_recorder(cfg, dispatch, |_, _, _| Ok(()))
-            .await?
-            .routed,
-    )
-}
-
 async fn maybe_auto_dispatch_with_recorder<F, Fut, R>(
     cfg: &Config,
     dispatch: F,
@@ -312,31 +282,6 @@ where
     })
 }
 
-async fn maybe_auto_rebalance(db: &StateStore, cfg: &Config) -> Result<usize> {
-    maybe_auto_rebalance_with_recorder(
-        cfg,
-        || {
-            manager::rebalance_all_teams(
-                db,
-                cfg,
-                &cfg.default_agent,
-                cfg.auto_create_worktrees,
-                cfg.max_parallel_sessions,
-            )
-        },
-        |rerouted, leads| db.record_daemon_rebalance_pass(rerouted, leads),
-    )
-    .await
-}
-
-async fn maybe_auto_rebalance_with<F, Fut>(cfg: &Config, rebalance: F) -> Result<usize>
-where
-    F: Fn() -> Fut,
-    Fut: Future<Output = Result<Vec<manager::LeadRebalanceOutcome>>>,
-{
-    maybe_auto_rebalance_with_recorder(cfg, rebalance, |_, _| Ok(())).await
-}
-
 async fn maybe_auto_rebalance_with_recorder<F, Fut, R>(
     cfg: &Config,
     rebalance: F,
@@ -374,14 +319,6 @@ async fn maybe_auto_merge_ready_worktrees(db: &StateStore, cfg: &Config) -> Resu
         },
     )
     .await
-}
-
-async fn maybe_auto_merge_ready_worktrees_with<F, Fut>(cfg: &Config, merge: F) -> Result<usize>
-where
-    F: Fn() -> Fut,
-    Fut: Future<Output = Result<manager::WorktreeBulkMergeOutcome>>,
-{
-    maybe_auto_merge_ready_worktrees_with_recorder(cfg, merge, |_, _, _, _, _| Ok(())).await
 }
 
 async fn maybe_auto_merge_ready_worktrees_with_recorder<F, Fut, R>(
@@ -434,14 +371,6 @@ async fn maybe_auto_prune_inactive_worktrees(db: &StateStore, cfg: &Config) -> R
         |pruned, active| db.record_daemon_auto_prune_pass(pruned, active),
     )
     .await
-}
-
-async fn maybe_auto_prune_inactive_worktrees_with<F, Fut>(prune: F) -> Result<usize>
-where
-    F: Fn() -> Fut,
-    Fut: Future<Output = Result<manager::WorktreePruneOutcome>>,
-{
-    maybe_auto_prune_inactive_worktrees_with_recorder(prune, |_, _| Ok(())).await
 }
 
 async fn maybe_auto_prune_inactive_worktrees_with_recorder<F, Fut, R>(
@@ -581,14 +510,19 @@ mod tests {
         let invoked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let invoked_flag = invoked.clone();
 
-        let routed = maybe_auto_dispatch_with(&cfg, move || {
-            let invoked_flag = invoked_flag.clone();
-            async move {
-                invoked_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                Ok(Vec::new())
-            }
-        })
-        .await?;
+        let routed = maybe_auto_dispatch_with_recorder(
+            &cfg,
+            move || {
+                let invoked_flag = invoked_flag.clone();
+                async move {
+                    invoked_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Ok(Vec::new())
+                }
+            },
+            |_, _, _| Ok(()),
+        )
+        .await?
+        .routed;
 
         assert_eq!(routed, 0);
         assert!(!invoked.load(std::sync::atomic::Ordering::SeqCst));
@@ -600,42 +534,49 @@ mod tests {
     async fn maybe_auto_dispatch_reports_total_routed_work() -> Result<()> {
         let path = temp_db_path();
         let _store = StateStore::open(&path)?;
-        let mut cfg = Config::default();
-        cfg.auto_dispatch_unread_handoffs = true;
+        let cfg = Config {
+            auto_dispatch_unread_handoffs: true,
+            ..Config::default()
+        };
 
-        let routed = maybe_auto_dispatch_with(&cfg, || async move {
-            Ok(vec![
-                LeadDispatchOutcome {
-                    lead_session_id: "lead-a".to_string(),
-                    unread_count: 2,
-                    routed: vec![
-                        InboxDrainOutcome {
-                            message_id: 1,
-                            task: "Task A".to_string(),
-                            session_id: "worker-a".to_string(),
-                            action: AssignmentAction::Spawned,
-                        },
-                        InboxDrainOutcome {
-                            message_id: 2,
-                            task: "Task B".to_string(),
-                            session_id: "worker-b".to_string(),
-                            action: AssignmentAction::ReusedIdle,
-                        },
-                    ],
-                },
-                LeadDispatchOutcome {
-                    lead_session_id: "lead-b".to_string(),
-                    unread_count: 1,
-                    routed: vec![InboxDrainOutcome {
-                        message_id: 3,
-                        task: "Task C".to_string(),
-                        session_id: "worker-c".to_string(),
-                        action: AssignmentAction::ReusedActive,
-                    }],
-                },
-            ])
-        })
-        .await?;
+        let routed = maybe_auto_dispatch_with_recorder(
+            &cfg,
+            || async move {
+                Ok(vec![
+                    LeadDispatchOutcome {
+                        lead_session_id: "lead-a".to_string(),
+                        unread_count: 2,
+                        routed: vec![
+                            InboxDrainOutcome {
+                                message_id: 1,
+                                task: "Task A".to_string(),
+                                session_id: "worker-a".to_string(),
+                                action: AssignmentAction::Spawned,
+                            },
+                            InboxDrainOutcome {
+                                message_id: 2,
+                                task: "Task B".to_string(),
+                                session_id: "worker-b".to_string(),
+                                action: AssignmentAction::ReusedIdle,
+                            },
+                        ],
+                    },
+                    LeadDispatchOutcome {
+                        lead_session_id: "lead-b".to_string(),
+                        unread_count: 1,
+                        routed: vec![InboxDrainOutcome {
+                            message_id: 3,
+                            task: "Task C".to_string(),
+                            session_id: "worker-c".to_string(),
+                            action: AssignmentAction::ReusedActive,
+                        }],
+                    },
+                ])
+            },
+            |_, _, _| Ok(()),
+        )
+        .await?
+        .routed;
 
         assert_eq!(routed, 3);
         let _ = std::fs::remove_file(path);
@@ -645,8 +586,10 @@ mod tests {
     #[tokio::test]
     async fn maybe_auto_dispatch_records_latest_pass() -> Result<()> {
         let path = temp_db_path();
-        let mut cfg = Config::default();
-        cfg.auto_dispatch_unread_handoffs = true;
+        let cfg = Config {
+            auto_dispatch_unread_handoffs: true,
+            ..Config::default()
+        };
 
         let recorded = std::sync::Arc::new(std::sync::Mutex::new(None));
         let recorded_clone = recorded.clone();
@@ -1125,13 +1068,17 @@ mod tests {
         let invoked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let invoked_flag = invoked.clone();
 
-        let rerouted = maybe_auto_rebalance_with(&cfg, move || {
-            let invoked_flag = invoked_flag.clone();
-            async move {
-                invoked_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                Ok(Vec::new())
-            }
-        })
+        let rerouted = maybe_auto_rebalance_with_recorder(
+            &cfg,
+            move || {
+                let invoked_flag = invoked_flag.clone();
+                async move {
+                    invoked_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Ok(Vec::new())
+                }
+            },
+            |_, _| Ok(()),
+        )
         .await?;
 
         assert_eq!(rerouted, 0);
@@ -1144,42 +1091,48 @@ mod tests {
     async fn maybe_auto_rebalance_reports_total_rerouted_work() -> Result<()> {
         let path = temp_db_path();
         let _store = StateStore::open(&path)?;
-        let mut cfg = Config::default();
-        cfg.auto_dispatch_unread_handoffs = true;
+        let cfg = Config {
+            auto_dispatch_unread_handoffs: true,
+            ..Config::default()
+        };
 
-        let rerouted = maybe_auto_rebalance_with(&cfg, || async move {
-            Ok(vec![
-                LeadRebalanceOutcome {
-                    lead_session_id: "lead-a".to_string(),
-                    rerouted: vec![
-                        RebalanceOutcome {
-                            from_session_id: "worker-a".to_string(),
-                            message_id: 1,
-                            task: "Task A".to_string(),
-                            session_id: "worker-b".to_string(),
-                            action: AssignmentAction::ReusedIdle,
-                        },
-                        RebalanceOutcome {
-                            from_session_id: "worker-a".to_string(),
-                            message_id: 2,
-                            task: "Task B".to_string(),
-                            session_id: "worker-c".to_string(),
-                            action: AssignmentAction::Spawned,
-                        },
-                    ],
-                },
-                LeadRebalanceOutcome {
-                    lead_session_id: "lead-b".to_string(),
-                    rerouted: vec![RebalanceOutcome {
-                        from_session_id: "worker-d".to_string(),
-                        message_id: 3,
-                        task: "Task C".to_string(),
-                        session_id: "worker-e".to_string(),
-                        action: AssignmentAction::ReusedActive,
-                    }],
-                },
-            ])
-        })
+        let rerouted = maybe_auto_rebalance_with_recorder(
+            &cfg,
+            || async move {
+                Ok(vec![
+                    LeadRebalanceOutcome {
+                        lead_session_id: "lead-a".to_string(),
+                        rerouted: vec![
+                            RebalanceOutcome {
+                                from_session_id: "worker-a".to_string(),
+                                message_id: 1,
+                                task: "Task A".to_string(),
+                                session_id: "worker-b".to_string(),
+                                action: AssignmentAction::ReusedIdle,
+                            },
+                            RebalanceOutcome {
+                                from_session_id: "worker-a".to_string(),
+                                message_id: 2,
+                                task: "Task B".to_string(),
+                                session_id: "worker-c".to_string(),
+                                action: AssignmentAction::Spawned,
+                            },
+                        ],
+                    },
+                    LeadRebalanceOutcome {
+                        lead_session_id: "lead-b".to_string(),
+                        rerouted: vec![RebalanceOutcome {
+                            from_session_id: "worker-d".to_string(),
+                            message_id: 3,
+                            task: "Task C".to_string(),
+                            session_id: "worker-e".to_string(),
+                            action: AssignmentAction::ReusedActive,
+                        }],
+                    },
+                ])
+            },
+            |_, _| Ok(()),
+        )
         .await?;
 
         assert_eq!(rerouted, 3);
@@ -1190,8 +1143,10 @@ mod tests {
     #[tokio::test]
     async fn maybe_auto_rebalance_records_latest_pass() -> Result<()> {
         let path = temp_db_path();
-        let mut cfg = Config::default();
-        cfg.auto_dispatch_unread_handoffs = true;
+        let cfg = Config {
+            auto_dispatch_unread_handoffs: true,
+            ..Config::default()
+        };
 
         let recorded = std::sync::Arc::new(std::sync::Mutex::new(None));
         let recorded_clone = recorded.clone();
@@ -1225,27 +1180,33 @@ mod tests {
 
     #[tokio::test]
     async fn maybe_auto_merge_ready_worktrees_noops_when_disabled() -> Result<()> {
-        let mut cfg = Config::default();
-        cfg.auto_merge_ready_worktrees = false;
+        let cfg = Config {
+            auto_merge_ready_worktrees: false,
+            ..Config::default()
+        };
 
         let invoked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let invoked_flag = invoked.clone();
 
-        let merged = maybe_auto_merge_ready_worktrees_with(&cfg, move || {
-            let invoked_flag = invoked_flag.clone();
-            async move {
-                invoked_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                Ok(manager::WorktreeBulkMergeOutcome {
-                    merged: Vec::new(),
-                    rebased: Vec::new(),
-                    active_with_worktree_ids: Vec::new(),
-                    conflicted_session_ids: Vec::new(),
-                    dirty_worktree_ids: Vec::new(),
-                    blocked_by_queue_session_ids: Vec::new(),
-                    failures: Vec::new(),
-                })
-            }
-        })
+        let merged = maybe_auto_merge_ready_worktrees_with_recorder(
+            &cfg,
+            move || {
+                let invoked_flag = invoked_flag.clone();
+                async move {
+                    invoked_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Ok(manager::WorktreeBulkMergeOutcome {
+                        merged: Vec::new(),
+                        rebased: Vec::new(),
+                        active_with_worktree_ids: Vec::new(),
+                        conflicted_session_ids: Vec::new(),
+                        dirty_worktree_ids: Vec::new(),
+                        blocked_by_queue_session_ids: Vec::new(),
+                        failures: Vec::new(),
+                    })
+                }
+            },
+            |_, _, _, _, _| Ok(()),
+        )
         .await?;
 
         assert_eq!(merged, 0);
@@ -1255,40 +1216,46 @@ mod tests {
 
     #[tokio::test]
     async fn maybe_auto_merge_ready_worktrees_merges_ready_worktrees_when_enabled() -> Result<()> {
-        let mut cfg = Config::default();
-        cfg.auto_merge_ready_worktrees = true;
+        let cfg = Config {
+            auto_merge_ready_worktrees: true,
+            ..Config::default()
+        };
 
-        let merged = maybe_auto_merge_ready_worktrees_with(&cfg, || async move {
-            Ok(manager::WorktreeBulkMergeOutcome {
-                merged: vec![
-                    manager::WorktreeMergeOutcome {
-                        session_id: "worker-a".to_string(),
-                        branch: "ecc/worker-a".to_string(),
+        let merged = maybe_auto_merge_ready_worktrees_with_recorder(
+            &cfg,
+            || async move {
+                Ok(manager::WorktreeBulkMergeOutcome {
+                    merged: vec![
+                        manager::WorktreeMergeOutcome {
+                            session_id: "worker-a".to_string(),
+                            branch: "ecc/worker-a".to_string(),
+                            base_branch: "main".to_string(),
+                            already_up_to_date: false,
+                            cleaned_worktree: true,
+                        },
+                        manager::WorktreeMergeOutcome {
+                            session_id: "worker-b".to_string(),
+                            branch: "ecc/worker-b".to_string(),
+                            base_branch: "main".to_string(),
+                            already_up_to_date: true,
+                            cleaned_worktree: true,
+                        },
+                    ],
+                    rebased: vec![manager::WorktreeRebaseOutcome {
+                        session_id: "worker-r".to_string(),
+                        branch: "ecc/worker-r".to_string(),
                         base_branch: "main".to_string(),
                         already_up_to_date: false,
-                        cleaned_worktree: true,
-                    },
-                    manager::WorktreeMergeOutcome {
-                        session_id: "worker-b".to_string(),
-                        branch: "ecc/worker-b".to_string(),
-                        base_branch: "main".to_string(),
-                        already_up_to_date: true,
-                        cleaned_worktree: true,
-                    },
-                ],
-                rebased: vec![manager::WorktreeRebaseOutcome {
-                    session_id: "worker-r".to_string(),
-                    branch: "ecc/worker-r".to_string(),
-                    base_branch: "main".to_string(),
-                    already_up_to_date: false,
-                }],
-                active_with_worktree_ids: vec!["worker-c".to_string()],
-                conflicted_session_ids: vec!["worker-d".to_string()],
-                dirty_worktree_ids: vec!["worker-e".to_string()],
-                blocked_by_queue_session_ids: vec!["worker-f".to_string()],
-                failures: Vec::new(),
-            })
-        })
+                    }],
+                    active_with_worktree_ids: vec!["worker-c".to_string()],
+                    conflicted_session_ids: vec!["worker-d".to_string()],
+                    dirty_worktree_ids: vec!["worker-e".to_string()],
+                    blocked_by_queue_session_ids: vec!["worker-f".to_string()],
+                    failures: Vec::new(),
+                })
+            },
+            |_, _, _, _, _| Ok(()),
+        )
         .await?;
 
         assert_eq!(merged, 2);

@@ -44,6 +44,33 @@ pub(crate) mod test_support {
             let _ = std::env::set_current_dir(&self.original_dir);
         }
     }
+
+    pub(crate) fn init_git_repo(path: &Path) -> Result<()> {
+        std::fs::create_dir_all(path)?;
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "ECC Tests"],
+            &["config", "user.email", "ecc-tests@example.com"],
+            &["config", "core.hooksPath", "hooks-disabled"],
+        ] {
+            git(path, args)?;
+        }
+        std::fs::write(path.join("README.md"), "hello\n")?;
+        git(path, &["add", "README.md"])?;
+        git(path, &["commit", "-qm", "init"])
+    }
+
+    fn git(path: &Path, args: &[&str]) -> Result<()> {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(args)
+            .output()?;
+        if !output.status.success() {
+            anyhow::bail!("{}", String::from_utf8_lossy(&output.stderr));
+        }
+        Ok(())
+    }
 }
 
 use anyhow::{Context, Result};
@@ -2719,14 +2746,20 @@ async fn main() -> Result<()> {
                     );
                 }
             }
-            ScheduleCommands::Update { schedule_id, task, json } => {
-                let schedule = session::manager::update_scheduled_task_text(&db, schedule_id, &task)?;
+            ScheduleCommands::Update {
+                schedule_id,
+                task,
+                json,
+            } => {
+                let schedule =
+                    session::manager::update_scheduled_task_text(&db, schedule_id, &task)?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&schedule)?);
                 } else {
                     println!(
                         "Updated schedule {} without changing its next run {}",
-                        schedule.id, schedule.next_run_at.to_rfc3339()
+                        schedule.id,
+                        schedule.next_run_at.to_rfc3339()
                     );
                 }
             }
@@ -3375,6 +3408,7 @@ fn sync_markdown_directory_memory_connector(
     Ok(stats)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sync_markdown_memory_path(
     db: &session::store::StateStore,
     name: &str,
@@ -4232,9 +4266,9 @@ fn handle_remote_dispatch_connection(
     }
 }
 
-fn read_http_request(
-    stream: &mut TcpStream,
-) -> Result<(String, String, BTreeMap<String, String>, Vec<u8>)> {
+type HttpRequest = (String, String, BTreeMap<String, String>, Vec<u8>);
+
+fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest> {
     let mut buffer = Vec::new();
     let mut temp = [0_u8; 1024];
     let header_end = loop {
@@ -5661,9 +5695,7 @@ fn load_legacy_remote_dispatch_jsonl_file(
     Ok(drafts)
 }
 
-fn extract_legacy_remote_dispatch_entries<'a>(
-    value: &'a serde_json::Value,
-) -> Vec<&'a serde_json::Value> {
+fn extract_legacy_remote_dispatch_entries(value: &serde_json::Value) -> Vec<&serde_json::Value> {
     match value {
         serde_json::Value::Array(items) => items
             .iter()
@@ -8246,7 +8278,7 @@ fn format_graph_sync_stats_human(
     let scope = session_id
         .map(short_session)
         .unwrap_or_else(|| "all sessions".to_string());
-    vec![
+    [
         format!("Context graph sync complete for {scope}"),
         format!("- sessions scanned {}", stats.sessions_scanned),
         format!("- decisions processed {}", stats.decisions_processed),
@@ -8815,8 +8847,10 @@ mod tests {
 
     #[test]
     fn worktree_policy_explicit_flags_override_config_setting() {
-        let mut cfg = Config::default();
-        cfg.auto_create_worktrees = false;
+        let mut cfg = Config {
+            auto_create_worktrees: false,
+            ..Config::default()
+        };
 
         assert!(WorktreePolicyArgs {
             worktree: true,
@@ -8953,7 +8987,10 @@ mod tests {
         let mut preview = Vec::new();
         write_message_inbox(&db, "lead", 2, false, &mut preview)?;
         let preview_text = String::from_utf8(preview)?;
-        assert!(!preview_text.contains(&full_question), "preview must remain short");
+        assert!(
+            !preview_text.contains(&full_question),
+            "preview must remain short"
+        );
         assert_eq!(
             db.unread_message_counts()?.get("lead"),
             Some(&3),
@@ -9051,13 +9088,23 @@ mod tests {
     #[test]
     fn cli_parses_native_schedule_update_without_identity_mutation_options() {
         let cli = Cli::try_parse_from([
-            "ecc", "schedule", "update", "16", "--task",
-            "Read original ECC native READY items", "--json",
+            "ecc",
+            "schedule",
+            "update",
+            "16",
+            "--task",
+            "Read original ECC native READY items",
+            "--json",
         ])
         .expect("native schedule update must parse");
         match cli.command {
             Some(Commands::Schedule {
-                command: ScheduleCommands::Update { schedule_id, task, json }
+                command:
+                    ScheduleCommands::Update {
+                        schedule_id,
+                        task,
+                        json,
+                    },
             }) => {
                 assert_eq!(schedule_id, 16);
                 assert!(task.contains("READY items"));
@@ -9065,14 +9112,34 @@ mod tests {
             }
             _ => panic!("expected native existing schedule update"),
         }
-        assert!(Cli::try_parse_from([
-            "ecc", "schedule", "update", "16", "--task",
-            "New instructions", "--cron", "* * * * *",
-        ]).is_err(), "schedule update must not mutate cron");
-        assert!(Cli::try_parse_from([
-            "ecc", "schedule", "update", "16", "--task",
-            "New instructions", "--agent", "codex",
-        ]).is_err(), "schedule update must not mutate the agent");
+        assert!(
+            Cli::try_parse_from([
+                "ecc",
+                "schedule",
+                "update",
+                "16",
+                "--task",
+                "New instructions",
+                "--cron",
+                "* * * * *",
+            ])
+            .is_err(),
+            "schedule update must not mutate cron"
+        );
+        assert!(
+            Cli::try_parse_from([
+                "ecc",
+                "schedule",
+                "update",
+                "16",
+                "--task",
+                "New instructions",
+                "--agent",
+                "codex",
+            ])
+            .is_err(),
+            "schedule update must not mutate the agent"
+        );
     }
 
     #[test]

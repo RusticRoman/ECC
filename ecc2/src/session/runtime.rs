@@ -7,7 +7,7 @@ use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{self, MissedTickBehavior};
 
-use super::output::{OutputStream, SessionOutputStore};
+use super::output::OutputStream;
 use super::store::StateStore;
 use super::SessionState;
 
@@ -138,7 +138,6 @@ pub async fn capture_command_output(
     db_path: PathBuf,
     session_id: String,
     mut command: Command,
-    output_store: SessionOutputStore,
     heartbeat_interval: std::time::Duration,
 ) -> Result<ExitStatus> {
     let db_writer = DbWriter::start(db_path, session_id.clone());
@@ -187,17 +186,13 @@ pub async fn capture_command_output(
         });
 
         let stdout_task = tokio::spawn(capture_stream(
-            session_id.clone(),
             stdout,
             OutputStream::Stdout,
-            output_store.clone(),
             db_writer.clone(),
         ));
         let stderr_task = tokio::spawn(capture_stream(
-            session_id.clone(),
             stderr,
             OutputStream::Stderr,
-            output_store,
             db_writer.clone(),
         ));
 
@@ -227,21 +222,14 @@ pub async fn capture_command_output(
     result
 }
 
-async fn capture_stream<R>(
-    session_id: String,
-    reader: R,
-    stream: OutputStream,
-    output_store: SessionOutputStore,
-    db_writer: DbWriter,
-) -> Result<()>
+async fn capture_stream<R>(reader: R, stream: OutputStream, db_writer: DbWriter) -> Result<()>
 where
     R: AsyncRead + Unpin,
 {
     let mut lines = BufReader::new(reader).lines();
 
     while let Some(line) = lines.next_line().await? {
-        db_writer.append_output_line(stream, line.clone()).await?;
-        output_store.push_line(&session_id, stream, line);
+        db_writer.append_output_line(stream, line).await?;
     }
 
     Ok(())
@@ -258,12 +246,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::capture_command_output;
-    use crate::session::output::{SessionOutputStore, OUTPUT_BUFFER_LIMIT};
+    use crate::session::output::OUTPUT_BUFFER_LIMIT;
     use crate::session::store::StateStore;
     use crate::session::{Session, SessionMetrics, SessionState};
 
     #[tokio::test]
-    async fn capture_command_output_persists_lines_and_events() -> Result<()> {
+    async fn capture_command_output_persists_lines() -> Result<()> {
         let db_path = env::temp_dir().join(format!("ecc2-runtime-{}.db", Uuid::new_v4()));
         let db = StateStore::open(&db_path)?;
         let session_id = "session-1".to_string();
@@ -285,8 +273,6 @@ mod tests {
             metrics: SessionMetrics::default(),
         })?;
 
-        let output_store = SessionOutputStore::default();
-        let mut rx = output_store.subscribe();
         let mut command = Command::new("/bin/sh");
         command
             .arg("-c")
@@ -296,7 +282,6 @@ mod tests {
             db_path.clone(),
             session_id.clone(),
             command,
-            output_store,
             std::time::Duration::from_millis(10),
         )
         .await?;
@@ -315,15 +300,6 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(texts.contains("alpha"));
         assert!(texts.contains("beta"));
-
-        let mut events = Vec::new();
-        while let Ok(event) = rx.try_recv() {
-            events.push(event.line.text);
-        }
-
-        assert_eq!(events.len(), 2);
-        assert!(events.iter().any(|line| line == "alpha"));
-        assert!(events.iter().any(|line| line == "beta"));
 
         let _ = std::fs::remove_file(db_path);
 
@@ -360,7 +336,6 @@ mod tests {
             db_path.clone(),
             session_id.clone(),
             command,
-            SessionOutputStore::default(),
             std::time::Duration::from_millis(10),
         )
         .await?;

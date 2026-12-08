@@ -10,7 +10,6 @@ use std::process::Stdio;
 use std::str::FromStr;
 use tokio::process::Command;
 
-use super::output::SessionOutputStore;
 use super::runtime::capture_command_output;
 use super::store::StateStore;
 use super::{
@@ -20,27 +19,8 @@ use super::{
 };
 use crate::comms::{self, MessageType, TaskPriority};
 use crate::config::Config;
-use crate::observability::{log_tool_call, ToolCallEvent, ToolLogEntry, ToolLogPage, ToolLogger};
-use crate::worktree;
 
-pub async fn create_session(
-    db: &StateStore,
-    cfg: &Config,
-    task: &str,
-    agent_type: &str,
-    use_worktree: bool,
-) -> Result<String> {
-    create_session_with_profile_and_grouping(
-        db,
-        cfg,
-        task,
-        agent_type,
-        use_worktree,
-        None,
-        SessionGrouping::default(),
-    )
-    .await
-}
+use crate::worktree;
 
 pub async fn create_session_with_grouping(
     db: &StateStore,
@@ -87,6 +67,7 @@ pub async fn create_session_with_profile_and_grouping(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn create_session_from_source_with_profile_and_grouping(
     db: &StateStore,
     cfg: &Config,
@@ -203,6 +184,7 @@ pub fn get_team_status(db: &StateStore, id: &str, depth: usize) -> Result<TeamSt
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn create_scheduled_task(
     db: &StateStore,
     cfg: &Config,
@@ -406,7 +388,7 @@ fn create_remote_dispatch_request_inner(
         .project
         .as_deref()
         .and_then(normalize_group_label)
-        .unwrap_or_else(|| default_project_label(&working_dir));
+        .unwrap_or_else(|| default_project_label(working_dir));
     let task_group = grouping
         .task_group
         .as_deref()
@@ -429,7 +411,7 @@ fn create_remote_dispatch_request_inner(
         priority,
         &agent_type,
         profile_name,
-        &working_dir,
+        working_dir,
         &project,
         &task_group,
         use_worktree,
@@ -508,7 +490,7 @@ async fn run_remote_dispatch_requests_with_runner_program(
                 &request.agent_type,
                 request.use_worktree,
                 &request.working_dir,
-                &runner_program,
+                runner_program,
                 request.profile_name.as_deref(),
                 grouping,
             )
@@ -559,7 +541,7 @@ async fn run_remote_dispatch_requests_with_runner_program(
                 &request.agent_type,
                 request.use_worktree,
                 &request.working_dir,
-                &runner_program,
+                runner_program,
                 request.profile_name.as_deref(),
                 None,
                 grouping,
@@ -865,28 +847,7 @@ pub async fn assign_session(
     .await
 }
 
-pub async fn assign_session_with_grouping(
-    db: &StateStore,
-    cfg: &Config,
-    lead_id: &str,
-    task: &str,
-    agent_type: &str,
-    use_worktree: bool,
-    grouping: SessionGrouping,
-) -> Result<AssignmentOutcome> {
-    assign_session_with_profile_and_grouping(
-        db,
-        cfg,
-        lead_id,
-        task,
-        agent_type,
-        use_worktree,
-        None,
-        grouping,
-    )
-    .await
-}
-
+#[allow(clippy::too_many_arguments)]
 pub async fn assign_session_with_profile_and_grouping(
     db: &StateStore,
     cfg: &Config,
@@ -931,9 +892,8 @@ pub async fn drain_inbox(
 ) -> Result<Vec<InboxDrainOutcome>> {
     // Explicit CLI/TUI recovery is operator-directed and may target terminal
     // sessions. Automatic sweeps have separate, stricter eligibility.
-    drain_inbox_with_native_live_check(
-        db, cfg, lead_id, agent_type, use_worktree, limit, false,
-    ).await
+    drain_inbox_with_native_live_check(db, cfg, lead_id, agent_type, use_worktree, limit, false)
+        .await
 }
 
 async fn drain_inbox_with_native_live_check(
@@ -953,8 +913,12 @@ async fn drain_inbox_with_native_live_check(
     let mut outcomes = Vec::new();
 
     for message in messages {
-        if require_live && !matches!(db.session_state_exact(&lead.id)?,
-                     Some(SessionState::Running | SessionState::Idle)) {
+        if require_live
+            && !matches!(
+                db.session_state_exact(&lead.id)?,
+                Some(SessionState::Running | SessionState::Idle)
+            )
+        {
             break;
         }
         let task =
@@ -987,8 +951,12 @@ async fn drain_inbox_with_native_live_check(
         });
         // A lead that finished during the awaited assignment may not authorize
         // further unread historical handoffs on this pass.
-        if require_live && !matches!(db.session_state_exact(&lead.id)?,
-                     Some(SessionState::Running | SessionState::Idle)) {
+        if require_live
+            && !matches!(
+                db.session_state_exact(&lead.id)?,
+                Some(SessionState::Running | SessionState::Idle)
+            )
+        {
             break;
         }
     }
@@ -1529,44 +1497,6 @@ fn choose_conflict_resolution(
     }
 }
 
-pub fn record_tool_call(
-    db: &StateStore,
-    session_id: &str,
-    tool_name: &str,
-    input_summary: &str,
-    output_summary: &str,
-    duration_ms: u64,
-) -> Result<ToolLogEntry> {
-    let session = db
-        .get_session(session_id)?
-        .ok_or_else(|| anyhow::anyhow!("Session not found: {session_id}"))?;
-
-    let event = ToolCallEvent::new(
-        session.id.clone(),
-        tool_name,
-        input_summary,
-        output_summary,
-        duration_ms,
-    );
-    let entry = log_tool_call(db, &event)?;
-    db.increment_tool_calls(&session.id)?;
-
-    Ok(entry)
-}
-
-pub fn query_tool_calls(
-    db: &StateStore,
-    session_id: &str,
-    page: u64,
-    page_size: u64,
-) -> Result<ToolLogPage> {
-    let session = db
-        .get_session(session_id)?
-        .ok_or_else(|| anyhow::anyhow!("Session not found: {session_id}"))?;
-
-    ToolLogger::new(db).query(&session.id, page, page_size)
-}
-
 pub async fn resume_session(db: &StateStore, cfg: &Config, id: &str) -> Result<String> {
     resume_session_with_program(db, cfg, id, None).await
 }
@@ -1612,6 +1542,7 @@ async fn resume_session_with_program(
     Ok(session.id)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn assign_session_in_dir_with_runner_program(
     db: &StateStore,
     cfg: &Config,
@@ -2483,7 +2414,6 @@ pub async fn run_session(
         cfg.db_path.clone(),
         session_id.to_string(),
         command,
-        SessionOutputStore::default(),
         std::time::Duration::from_secs(cfg.heartbeat_interval_secs),
     )
     .await?;
@@ -2598,6 +2528,7 @@ where
     Ok(started)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn queue_session_in_dir(
     db: &StateStore,
     cfg: &Config,
@@ -2624,6 +2555,7 @@ async fn queue_session_in_dir(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn queue_session_in_dir_with_runner_program(
     db: &StateStore,
     cfg: &Config,
@@ -2652,6 +2584,7 @@ async fn queue_session_in_dir_with_runner_program(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn queue_session_with_resolved_profile_and_runner_program(
     db: &StateStore,
     cfg: &Config,
@@ -2670,7 +2603,7 @@ async fn queue_session_with_resolved_profile_and_runner_program(
     let session = build_session_record(
         db,
         task,
-        &effective_agent_type,
+        effective_agent_type,
         use_worktree,
         cfg,
         repo_root,
@@ -2765,56 +2698,6 @@ fn build_session_record(
     })
 }
 
-async fn create_session_in_dir(
-    db: &StateStore,
-    cfg: &Config,
-    task: &str,
-    agent_type: &str,
-    use_worktree: bool,
-    repo_root: &Path,
-    agent_program: &Path,
-) -> Result<String> {
-    let session = build_session_record(
-        db,
-        task,
-        agent_type,
-        use_worktree,
-        cfg,
-        repo_root,
-        SessionGrouping::default(),
-    )?;
-
-    db.insert_session(&session)?;
-
-    if use_worktree && session.worktree.is_none() {
-        db.enqueue_pending_worktree(&session.id, repo_root)?;
-        return Ok(session.id);
-    }
-
-    let working_dir = session
-        .worktree
-        .as_ref()
-        .map(|worktree| worktree.path.as_path())
-        .unwrap_or(repo_root);
-
-    match spawn_claude_code(agent_program, task, &session.id, working_dir).await {
-        Ok(pid) => {
-            db.update_pid(&session.id, Some(pid))?;
-            db.update_state(&session.id, &SessionState::Running)?;
-            Ok(session.id)
-        }
-        Err(error) => {
-            db.update_state(&session.id, &SessionState::Failed)?;
-
-            if let Some(worktree) = session.worktree.as_ref() {
-                let _ = crate::worktree::remove(worktree);
-            }
-
-            Err(error.context(format!("Failed to start session {}", session.id)))
-        }
-    }
-}
-
 fn resolve_launch_profile(
     db: &StateStore,
     cfg: &Config,
@@ -2855,22 +2738,6 @@ fn merge_queue_priority(session: &Session) -> (u8, chrono::DateTime<chrono::Utc>
         | SessionState::Stale => 1,
     };
     (active_rank, session.updated_at)
-}
-
-async fn spawn_session_runner(
-    task: &str,
-    session_id: &str,
-    agent_type: &str,
-    working_dir: &Path,
-) -> Result<()> {
-    spawn_session_runner_for_program(
-        task,
-        session_id,
-        agent_type,
-        working_dir,
-        &std::env::current_exe().context("Failed to resolve ECC executable path")?,
-    )
-    .await
 }
 
 fn direct_delegate_sessions(
@@ -3131,7 +2998,9 @@ fn configure_background_runner_command(command: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
 
-        command.as_std_mut().creation_flags(detached_creation_flags());
+        command
+            .as_std_mut()
+            .creation_flags(detached_creation_flags());
     }
 }
 
@@ -3610,37 +3479,6 @@ fn render_task_with_profile_projection(
 
     sections.push(format!("Task:\n{task}"));
     sections.join("\n\n")
-}
-
-async fn spawn_claude_code(
-    agent_program: &Path,
-    task: &str,
-    session_id: &str,
-    working_dir: &Path,
-) -> Result<u32> {
-    let mut command = build_agent_command(
-        &Config::default(),
-        "claude",
-        agent_program,
-        task,
-        session_id,
-        working_dir,
-        None,
-    );
-    let child = command
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .with_context(|| {
-            format!(
-                "Failed to spawn Claude Code from {}",
-                agent_program.display()
-            )
-        })?;
-
-    child
-        .id()
-        .ok_or_else(|| anyhow::anyhow!("Claude Code did not expose a process id"))
 }
 
 async fn stop_session_with_options(
@@ -4287,6 +4125,7 @@ mod tests {
     use super::*;
     use crate::config::{Config, PaneLayout, Theme};
     use crate::session::{Session, SessionAgentProfile, SessionMetrics, SessionState};
+    use crate::test_support::init_git_repo;
     use anyhow::{Context, Result};
     use chrono::{Duration, Utc};
     use std::fs;
@@ -4295,6 +4134,87 @@ mod tests {
     use std::process::Command as StdCommand;
     use std::thread;
     use std::time::Duration as StdDuration;
+
+    async fn create_session_in_dir(
+        db: &StateStore,
+        cfg: &Config,
+        task: &str,
+        agent_type: &str,
+        use_worktree: bool,
+        repo_root: &Path,
+        agent_program: &Path,
+    ) -> Result<String> {
+        let session = build_session_record(
+            db,
+            task,
+            agent_type,
+            use_worktree,
+            cfg,
+            repo_root,
+            SessionGrouping::default(),
+        )?;
+
+        db.insert_session(&session)?;
+
+        if use_worktree && session.worktree.is_none() {
+            db.enqueue_pending_worktree(&session.id, repo_root)?;
+            return Ok(session.id);
+        }
+
+        let working_dir = session
+            .worktree
+            .as_ref()
+            .map(|worktree| worktree.path.as_path())
+            .unwrap_or(repo_root);
+
+        match spawn_claude_code(agent_program, task, &session.id, working_dir).await {
+            Ok(pid) => {
+                db.update_pid(&session.id, Some(pid))?;
+                db.update_state(&session.id, &SessionState::Running)?;
+                Ok(session.id)
+            }
+            Err(error) => {
+                db.update_state(&session.id, &SessionState::Failed)?;
+
+                if let Some(worktree) = session.worktree.as_ref() {
+                    let _ = crate::worktree::remove(worktree);
+                }
+
+                Err(error.context(format!("Failed to start session {}", session.id)))
+            }
+        }
+    }
+
+    async fn spawn_claude_code(
+        agent_program: &Path,
+        task: &str,
+        session_id: &str,
+        working_dir: &Path,
+    ) -> Result<u32> {
+        let mut command = build_agent_command(
+            &Config::default(),
+            "claude",
+            agent_program,
+            task,
+            session_id,
+            working_dir,
+            None,
+        );
+        let child = command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| {
+                format!(
+                    "Failed to spawn Claude Code from {}",
+                    agent_program.display()
+                )
+            })?;
+
+        child
+            .id()
+            .ok_or_else(|| anyhow::anyhow!("Claude Code did not expose a process id"))
+    }
 
     struct TestDir {
         path: PathBuf,
@@ -5179,20 +5099,6 @@ mod tests {
         }
     }
 
-    fn init_git_repo(path: &Path) -> Result<()> {
-        fs::create_dir_all(path)?;
-        run_git(path, ["init", "-q"])?;
-        run_git(path, ["config", "user.name", "ECC Tests"])?;
-        run_git(path, ["config", "user.email", "ecc-tests@example.com"])?;
-        // Keep fixtures hermetic: a global core.hooksPath (e.g. identity-checking
-        // pre-push hooks) must not run inside test repos.
-        run_git(path, ["config", "core.hooksPath", "hooks-disabled"])?;
-        fs::write(path.join("README.md"), "hello\n")?;
-        run_git(path, ["add", "README.md"])?;
-        run_git(path, ["commit", "-qm", "init"])?;
-        Ok(())
-    }
-
     fn run_git<const N: usize>(path: &Path, args: [&str; N]) -> Result<()> {
         let status = StdCommand::new("git")
             .args(args)
@@ -5313,8 +5219,7 @@ mod tests {
 
     #[test]
     fn background_runner_stderr_log_path_is_session_scoped() {
-        let path =
-            background_runner_stderr_log_path(Path::new("/tmp/ecc-repo"), "session-123");
+        let path = background_runner_stderr_log_path(Path::new("/tmp/ecc-repo"), "session-123");
         assert_eq!(
             path,
             PathBuf::from("/tmp/ecc-repo/.claude/ecc2/logs/session-123.runner-stderr.log")
@@ -7078,7 +6983,9 @@ mod tests {
             SessionGrouping::default(),
         )
         .await;
-        let error = result.err().context("relative Lead path must fail closed")?;
+        let error = result
+            .err()
+            .context("relative Lead path must fail closed")?;
         assert!(
             format!("{error:#}").contains("must be absolute"),
             "error must describe the invalid persisted Lead working directory"
@@ -7721,7 +7628,10 @@ mod tests {
             .context("assigned worker must have an explicit profile")?;
         assert_eq!(worker.profile_name, "pace_dev");
         assert_eq!(worker.model.as_deref(), Some("dev-model"));
-        assert_eq!(db.get_session(&routed[0].session_id)?.unwrap().state, SessionState::Pending);
+        assert_eq!(
+            db.get_session(&routed[0].session_id)?.unwrap().state,
+            SessionState::Pending
+        );
 
         // Preserve the original inheritance behavior when no worker default
         // is configured; do not silently change other deployments.
@@ -7789,8 +7699,13 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn manual_drain_inbox_preserves_terminal_and_pending_recovery() -> Result<()> {
         for (index, state) in [
-            SessionState::Completed, SessionState::Stopped, SessionState::Pending,
-        ].into_iter().enumerate() {
+            SessionState::Completed,
+            SessionState::Stopped,
+            SessionState::Pending,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let tempdir = TestDir::new(&format!("manual-recovery-state-{index}"))?;
             let repo_root = tempdir.path().join("repo");
             init_git_repo(&repo_root)?;
@@ -7815,12 +7730,17 @@ mod tests {
                 metrics: SessionMetrics::default(),
             })?;
             db.send_message(
-                "operator", "manual-lead",
+                "operator",
+                "manual-lead",
                 r#"{"task":"authorized human recovery","priority":"normal"}"#,
                 "task_handoff",
             )?;
             let routed = drain_inbox(&db, &cfg, "manual-lead", "claude", false, 1).await?;
-            assert_eq!(routed.len(), 1, "manual recovery must not be silently skipped");
+            assert_eq!(
+                routed.len(),
+                1,
+                "manual recovery must not be silently skipped"
+            );
             assert!(assignment_action_routes_work(routed[0].action));
             assert_eq!(db.unread_task_handoff_count("manual-lead")?, 0);
         }
@@ -8000,7 +7920,8 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn auto_dispatch_skips_orphan_and_terminal_priority_without_starving_live() -> Result<()> {
+    async fn auto_dispatch_skips_orphan_and_terminal_priority_without_starving_live() -> Result<()>
+    {
         let tempdir = TestDir::new("manager-atomic-pr3902-live-priority")?;
         let repo_root = tempdir.path().join("repo");
         init_git_repo(&repo_root)?;
@@ -8031,16 +7952,25 @@ mod tests {
             })?;
         }
         for recipient in ["orphan-1", "orphan-2", "terminal"] {
-            db.send_message("planner", recipient,
+            db.send_message(
+                "planner",
+                recipient,
                 r#"{"task":"historical task","priority":"critical"}"#,
-                "task_handoff")?;
+                "task_handoff",
+            )?;
         }
-        db.send_message("planner", "lead-high",
+        db.send_message(
+            "planner",
+            "lead-high",
             r#"{"task":"current work","priority":"high"}"#,
-            "task_handoff")?;
-        db.send_message("planner", "lead-idle",
+            "task_handoff",
+        )?;
+        db.send_message(
+            "planner",
+            "lead-idle",
             r#"{"task":"later work","priority":"normal"}"#,
-            "task_handoff")?;
+            "task_handoff",
+        )?;
         let outcomes = auto_dispatch_backlog(&db, &cfg, "claude", false, 1).await?;
         assert_eq!(outcomes.len(), 1);
         assert_eq!(outcomes[0].lead_session_id, "lead-high");
@@ -8142,9 +8072,9 @@ mod tests {
         );
         let db = StateStore::open(&cfg.db_path)?;
         let _cwd_guard = crate::test_support::CurrentDirGuard::enter(&repo_root)?;
-        let launch = launch_orchestration_template(
-            &db, &cfg, "two-step", None, None, BTreeMap::new(),
-        ).await?;
+        let launch =
+            launch_orchestration_template(&db, &cfg, "two-step", None, None, BTreeMap::new())
+                .await?;
         assert_eq!(launch.created.len(), 2);
         let second_id = &launch.created[1].session_id;
         assert_eq!(db.unread_task_handoff_count(second_id)?, 1);
@@ -8188,7 +8118,8 @@ mod tests {
             "task_handoff",
         )?;
 
-        let first_tick = auto_dispatch_backlog(&db, &cfg, "claude", cfg.auto_create_worktrees, 10).await?;
+        let first_tick =
+            auto_dispatch_backlog(&db, &cfg, "claude", cfg.auto_create_worktrees, 10).await?;
         assert_eq!(first_tick.len(), 1);
         assert_eq!(first_tick[0].routed.len(), 1);
         let child_id = first_tick[0].routed[0].session_id.clone();
@@ -8209,7 +8140,8 @@ mod tests {
         })?;
         db.send_native_assignment_notice("parent", &child_id, &native_notice)?;
         assert_eq!(db.unread_task_handoff_count(&child_id)?, 2);
-        let second_tick = auto_dispatch_backlog(&db, &cfg, "claude", cfg.auto_create_worktrees, 10).await?;
+        let second_tick =
+            auto_dispatch_backlog(&db, &cfg, "claude", cfg.auto_create_worktrees, 10).await?;
         assert!(second_tick.is_empty());
         assert_eq!(db.delegated_children("parent", 10)?, vec![child_id.clone()]);
         assert!(db.delegated_children(&child_id, 10)?.is_empty());
@@ -8226,7 +8158,8 @@ mod tests {
         )?;
         assert_eq!(db.unread_task_handoff_count(&child_id)?, 3);
         db.update_state(&child_id, &SessionState::Running)?;
-        let explicit_tick = auto_dispatch_backlog(&db, &cfg, "claude", cfg.auto_create_worktrees, 10).await?;
+        let explicit_tick =
+            auto_dispatch_backlog(&db, &cfg, "claude", cfg.auto_create_worktrees, 10).await?;
         assert!(explicit_tick
             .iter()
             .any(|outcome| { outcome.lead_session_id == child_id && outcome.routed.len() == 1 }));
@@ -8297,7 +8230,9 @@ mod tests {
         assert_eq!(outcome.remaining_saturated_sessions, 0);
         let child_id = &outcome.dispatched[0].routed[0].session_id;
         assert_eq!(db.unread_task_handoff_count(child_id)?, 1);
-        assert!(db.unread_task_handoffs_for_session(child_id, 10)?.is_empty());
+        assert!(db
+            .unread_task_handoffs_for_session(child_id, 10)?
+            .is_empty());
 
         Ok(())
     }
@@ -8376,7 +8311,9 @@ mod tests {
         assert_eq!(outcome.remaining_absorbable_sessions, 0);
         assert_eq!(outcome.remaining_saturated_sessions, 1);
         assert_eq!(db.unread_task_handoff_count("delegate")?, 1);
-        assert!(db.unread_task_handoffs_for_session("delegate", 10)?.is_empty());
+        assert!(db
+            .unread_task_handoffs_for_session("delegate", 10)?
+            .is_empty());
 
         Ok(())
     }
