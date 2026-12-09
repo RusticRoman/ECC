@@ -15,12 +15,19 @@ from llm.core.interface import (
 )
 from llm.core.types import LLMInput, LLMOutput, ModelInfo, ProviderType, Role, ToolCall
 
-_DEFAULT_MODEL = "claude-sonnet-4-6"
-_OPUS_ADAPTIVE_ONLY_PREFIXES = ("claude-opus-4-7", "claude-opus-4-8")
+_DEFAULT_MODEL = "claude-sonnet-5-5"
+_ADAPTIVE_ONLY_PREFIXES = (
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-fable-5",
+)
 
 
 def _uses_adaptive_thinking_only(model: str) -> bool:
-    return any(model.startswith(prefix) for prefix in _OPUS_ADAPTIVE_ONLY_PREFIXES)
+    return any(model.startswith(prefix) for prefix in _ADAPTIVE_ONLY_PREFIXES)
 
 
 class ClaudeProvider(LLMProvider):
@@ -36,29 +43,14 @@ class ClaudeProvider(LLMProvider):
         self.default_model = default_model or _DEFAULT_MODEL
         self._models = [
             ModelInfo(
-                name="claude-opus-4-8",
+                name=name,
                 provider=ProviderType.CLAUDE,
                 supports_tools=True,
                 supports_vision=True,
-                max_tokens=64000,
+                max_tokens=128000,
                 context_window=1_000_000,
-            ),
-            ModelInfo(
-                name="claude-sonnet-4-6",
-                provider=ProviderType.CLAUDE,
-                supports_tools=True,
-                supports_vision=True,
-                max_tokens=64000,
-                context_window=1_000_000,
-            ),
-            ModelInfo(
-                name="claude-haiku-4-5",
-                provider=ProviderType.CLAUDE,
-                supports_tools=True,
-                supports_vision=True,
-                max_tokens=16000,
-                context_window=200_000,
-            ),
+            )
+            for name in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
         ]
 
     def generate(self, input: LLMInput) -> LLMOutput:
