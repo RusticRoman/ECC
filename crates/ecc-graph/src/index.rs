@@ -1,5 +1,5 @@
 use std::collections::btree_map::Entry;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
@@ -14,7 +14,7 @@ use crate::fresh::check;
 use crate::load::normalize;
 use crate::lock::RebuildLock;
 use crate::manifest::{hash_file, index_dir, now_secs, Failure, Manifest, RootEntry};
-use crate::model::{GraphError, RootIndex};
+use crate::model::{Graph, GraphError, Kind, RootIndex};
 use crate::roots::{crates, discover, git, git_files, own_files, rust_files_under};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -114,10 +114,39 @@ pub fn index(
         fingerprint: check(git_root, &roots, Some(&m)).fingerprint,
     });
     m.write_atomic(&dir)?;
+    let built = m.built(git_root, &roots);
+    if !built.is_empty() && (!report.built.is_empty() || !dir.join(SYMBOLS).is_file()) {
+        if let Err(e) = write_symbols(git_root, &dir, &built) {
+            eprintln!("[ecc-graph] symbols.txt: {e}");
+        }
+    }
     if no_indexer {
         return Err(GraphError::IndexerMissing);
     }
     Ok(report)
+}
+
+const SYMBOLS: &str = "symbols.txt";
+
+fn write_symbols(git_root: &Path, dir: &Path, roots: &[RootIndex]) -> Result<(), GraphError> {
+    let g = Graph::load(git_root, roots)?;
+    let names: BTreeSet<&str> = g
+        .defs
+        .iter()
+        .filter(|d| {
+            !d.is_test
+                && matches!(
+                    d.kind,
+                    Kind::Function | Kind::Method | Kind::Struct | Kind::Enum | Kind::Trait
+                )
+        })
+        .map(|d| d.name.as_str())
+        .collect();
+    let text: String = names.into_iter().flat_map(|n| [n, "\n"]).collect();
+    let tmp = dir.join(format!("{SYMBOLS}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(tmp, dir.join(SYMBOLS))?;
+    Ok(())
 }
 
 fn build(

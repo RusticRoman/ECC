@@ -9,7 +9,7 @@ use ecc_graph::{
     render, render_deps, render_error, render_gain_json, render_gain_text, render_reaches,
     render_rebuild_cost, render_tests_for, render_untested, render_unused, repo_path, resolve,
     sources, status_lines, target, tests_for, untested, unused, Def, Filter, Graph, GraphError,
-    Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
+    Hit, Manifest, Rebuild, Resolved, Runner,
 };
 
 #[derive(Parser)]
@@ -199,17 +199,10 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     };
     let fresh = check(&git_root, &roots, manifest.as_ref());
     let rebuild = ensure_rebuild(&git_root, &fresh, manifest.as_ref(), &Runner::from_env());
-    let built: Vec<RootIndex> = roots
-        .iter()
-        .filter(|r| {
-            git_root.join(&r.scip).is_file()
-                && manifest
-                    .as_ref()
-                    .and_then(|m| m.roots.get(&r.name))
-                    .is_some_and(|e| e.dir == r.dir)
-        })
-        .cloned()
-        .collect();
+    let built = manifest
+        .as_ref()
+        .map(|m| m.built(&git_root, &roots))
+        .unwrap_or_default();
     let mut out = Out {
         status: if built.is_empty() {
             note_lines(&fresh, &rebuild)
