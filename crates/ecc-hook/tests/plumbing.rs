@@ -667,7 +667,7 @@ fn panic_exit_code_follows_fail_closed_policy() {
     ];
     for (id, extra, expected) in cases {
         let hook = registry::find(id).unwrap();
-        let (_, code) = run_native(hook, broken, &input, 1024, "", &env_of(extra.as_slice()));
+        let code = run_native(hook, broken, &input, 1024, "", &env_of(extra.as_slice())).code;
         assert_eq!(code, expected, "{id} {extra:?}");
     }
 }

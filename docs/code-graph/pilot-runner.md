@@ -221,13 +221,40 @@ uv run tools/code-graph/score_pilot.py --key docs/code-graph/pilot-key.json \
 ```
 
 It writes `docs/code-graph/pilot-results.csv` (and `pilot-results-errata.csv` with `--errata`),
-one row per tool question and agent run:
+one row per tool question and agent run. `--out <csv>` writes elsewhere; the errata file is then
+`<csv stem>-errata.csv` next to it. `--questions Q2` (comma-separated) scores only those
+questions: other tool files and run dirs are skipped without a warning. Round 3 (Q2 only, for
+the `ecc-graph gain` calibration):
+
+```sh
+ECC_PILOT_REPO=/home/romankagan/source/products/workboard-pilot \
+uv run tools/code-graph/score_pilot.py --key docs/code-graph/pilot-key.json \
+  --runs ~/work-archive/ECC/code-graph-pilot/r3 --questions Q2 \
+  --out docs/code-graph/pilot-results-r3.csv >target/gain-gates/r3-score.txt 2>&1
+```
+
+Round 3 ran on nuc1, so its answers carry nuc1 paths: `ECC_PILOT_REPO` names the workboard
+clone the runs saw, and the scorer strips that prefix. Its plugin copies were
+`~/.local/share/ecc-plugin-r3` and `ecc-plugin-r3-grep`, so the plugin-path warnings are expected.
+
+Columns:
 
 - `arm`: `tool`, `graph` or `grep`; `run`: repeat number, 1 for tool rows.
 - `tool_calls`: `tool_use` blocks in `stream.jsonl`, deduplicated by id; for tool rows, the
   number of queries.
-- `tokens`: input, output, cache creation and cache read tokens from the last `result` event's
-  `usage`. `wall_s`: that event's `duration_ms` in seconds. Both empty for tool rows.
+- `tokens`: input, output, cache creation and cache read tokens from the `usage` of every
+  `result` event, summed. A run whose background task wakes the session after its first answer
+  writes one `result` event per wake, each with the usage of its own segment, so all of them
+  count. `input_tokens`, `output_tokens`, `cache_write_tokens` (cache creation) and
+  `cache_read_tokens`: the same four kinds, one column each, so each can be priced at its own
+  rate. `wall_s`: the `duration_ms` of those events, summed, in seconds. All empty for tool
+  rows.
+- `graph_calls`: `ecc-graph` query subcommands run through Bash, as `kind:n` sorted by kind and
+  joined with `;` (`callers:2;impact:1;refs:1`). A call is `ecc-graph`, after a word boundary or
+  a path (`rtk ecc-graph`, `bin/ecc-graph`), then any global flags (`--json`), then the
+  subcommand. Only the query subcommands `ecc-graph` records in its gain ledger count: `index`,
+  `health` and `gain` do not, nor does a call with `--help` or `-h`. Each call written in a
+  command counts once, so a shell loop counts once. Empty for tool rows and runs with no query.
 - `required_found` of `required_total`: distinct Required rows matched.
 - `exclude_hits`: reported sites that match an Exclude row (for Q3 and Q5 these include the
   other `session_items`).

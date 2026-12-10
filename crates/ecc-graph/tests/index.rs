@@ -260,3 +260,51 @@ fn manifest_entry_for_other_dir_is_not_loaded() {
     let text = defs_total(&root);
     assert!(!text.lines().any(|l| l.starts_with("ws/")), "{text}");
 }
+
+fn symbols(root: &Path) -> Vec<String> {
+    std::fs::read_to_string(index_dir(root).join("symbols.txt"))
+        .expect("symbols.txt written")
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// Index writes symbols.txt: sorted, unique, non-test definition names only.
+#[test]
+fn symbols_file_written() {
+    let root = indexed("symbols-written");
+    let names = symbols(&root);
+    let mut sorted = names.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(names, sorted);
+    assert!(names.iter().any(|n| n == "never_called"), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n == "only_tested_is_six"),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n == "integration_calls_it"),
+        "{names:?}"
+    );
+}
+
+/// A fresh index run rewrites a deleted symbols.txt with the same content.
+#[test]
+fn symbols_file_written_when_fresh() {
+    let root = indexed("symbols-fresh");
+    let before = symbols(&root);
+    std::fs::remove_file(index_dir(&root).join("symbols.txt")).unwrap();
+    let report = index(&root, true, &runner(&[])).unwrap();
+    assert!(report.built.is_empty(), "{report:?}");
+    assert_eq!(symbols(&root), before);
+}
+
+/// symbols.txt holds no struct field names.
+#[test]
+fn symbols_file_has_no_fields() {
+    let root = indexed("symbols-no-fields");
+    let names = symbols(&root);
+    assert!(names.iter().any(|n| n == "Config"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "a"), "{names:?}");
+}

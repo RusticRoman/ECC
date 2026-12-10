@@ -61,6 +61,17 @@ impl Manifest {
         std::fs::rename(tmp, dir.join("manifest.json"))?;
         Ok(())
     }
+
+    pub fn built(&self, git_root: &Path, roots: &[RootIndex]) -> Vec<RootIndex> {
+        roots
+            .iter()
+            .filter(|r| {
+                git_root.join(&r.scip).is_file()
+                    && self.roots.get(&r.name).is_some_and(|e| e.dir == r.dir)
+            })
+            .cloned()
+            .collect()
+    }
 }
 
 impl RootEntry {

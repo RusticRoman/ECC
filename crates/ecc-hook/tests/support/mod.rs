@@ -81,6 +81,7 @@ pub fn run_hook(
         .env("ECC_PLUGIN_ROOT", &root)
         .env("ECC_HOOK_PROFILE", "standard")
         .env("ECC_AGENT_DATA_HOME", cwd.join("data"))
+        .env("ECC_GAIN", "0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

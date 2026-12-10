@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::command_log;
+use super::gain_miss;
 use super::governance_capture::tool_result_text;
 use super::posttooluse_dispatcher::append_line;
 use crate::common::js::Json;
@@ -75,6 +76,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
             append_line(&mut stderr, &text);
         }
     }
+    gain_miss::run(ctx);
     HookResult::Object {
         stdout: Some(String::new()),
         stderr: Some(stderr),

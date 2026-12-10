@@ -24,3 +24,4 @@ sha1 = "0.10"
 sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 fancy-regex = "0.11"
+ecc-gain = { path = "../ecc-gain" }

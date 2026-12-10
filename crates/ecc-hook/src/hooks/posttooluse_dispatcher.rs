@@ -1,8 +1,9 @@
 use std::panic::{self, AssertUnwindSafe};
 
 use super::{
-    ecc_context_monitor, ecc_metrics_bridge, governance_capture, hookify, observe_runner,
-    post_bash, post_edit, quality_gate, session_activity_tracker, skill_run_tracker,
+    ecc_context_monitor, ecc_metrics_bridge, gain_miss, governance_capture, hookify,
+    observe_runner, post_bash, post_edit, quality_gate, session_activity_tracker,
+    skill_run_tracker,
 };
 use crate::common::js::Json;
 use crate::dispatch::panic_message;
@@ -91,7 +92,7 @@ pub const SYNC_HOOKS: [SubHook; 8] = [
     ),
 ];
 
-pub const ASYNC_HOOKS: [SubHook; 4] = [
+pub const ASYNC_HOOKS: [SubHook; 5] = [
     sub(
         "post:bash:dispatcher",
         "Bash",
@@ -116,6 +117,12 @@ pub const ASYNC_HOOKS: [SubHook; 4] = [
         STD,
         Runner::Native(skill_run_tracker::run),
     ),
+    sub(
+        "post:grep:gain-miss",
+        "Grep",
+        ALL,
+        Runner::Native(gain_miss::run),
+    ),
 ];
 
 fn hookify_post(ctx: &HookCtx) -> HookResult {
@@ -127,6 +134,7 @@ fn hookify_post(ctx: &HookCtx) -> HookResult {
             extract_tool_name(ctx.raw)
         },
         stop_hook_active: None,
+        ..ctx.context.clone()
     };
     hookify::run(&HookCtx {
         context: &context,

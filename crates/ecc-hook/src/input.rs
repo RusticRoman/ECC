@@ -10,12 +10,15 @@ pub const DEFAULT_STDIN_IDLE_TIMEOUT_MS: u64 = 3000;
 pub const MAX_STDIN_IDLE_TIMEOUT_MS: u64 = (1 << 31) - 1;
 
 const MAX_CONTEXT_TOKEN_UNITS: usize = 256;
+const CONTEXT_KEYS: [&str; 4] = ["hook_event_name", "tool_name", "cwd", "session_id"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HookContext {
     pub hook_event_name: String,
     pub tool_name: String,
     pub stop_hook_active: Option<bool>,
+    pub cwd: String,
+    pub session_id: String,
 }
 
 impl HookContext {
@@ -53,6 +56,7 @@ pub struct ContextScanner {
     role: StringRole,
     buffer: String,
     buffer_units: usize,
+    overflow: bool,
     current_key: String,
     state: ScanState,
     primitive: String,
@@ -69,6 +73,7 @@ impl Default for ContextScanner {
             role: StringRole::None,
             buffer: String::new(),
             buffer_units: 0,
+            overflow: false,
             current_key: String::new(),
             state: ScanState::Root,
             primitive: String::new(),
@@ -132,21 +137,44 @@ impl ContextScanner {
     }
 
     fn buffer_char(&mut self, c: char) {
-        if self.role != StringRole::None && self.buffer_units < MAX_CONTEXT_TOKEN_UNITS {
+        if self.role == StringRole::None {
+            return;
+        }
+        if self.buffer_units < MAX_CONTEXT_TOKEN_UNITS {
             self.buffer.push(c);
             self.buffer_units += c.len_utf16();
+        } else {
+            self.overflow = true;
         }
+    }
+
+    fn reset_buffer(&mut self) {
+        self.buffer.clear();
+        self.buffer_units = 0;
+        self.overflow = false;
+    }
+
+    fn context_for(mut self, truncated: bool) -> HookContext {
+        self.finish();
+        if truncated {
+            self.context.cwd.clear();
+            self.context.session_id.clear();
+        }
+        self.context
     }
 
     pub fn push(&mut self, chunk: &str) {
         for c in chunk.chars() {
             if self.in_string {
                 if self.escaped {
-                    if self.role != StringRole::None && self.buffer_units < MAX_CONTEXT_TOKEN_UNITS
-                    {
-                        self.buffer.push('\\');
-                        self.buffer.push(c);
-                        self.buffer_units += 1 + c.len_utf16();
+                    if self.role != StringRole::None {
+                        if self.buffer_units < MAX_CONTEXT_TOKEN_UNITS {
+                            self.buffer.push('\\');
+                            self.buffer.push(c);
+                            self.buffer_units += 1 + c.len_utf16();
+                        } else {
+                            self.overflow = true;
+                        }
                     }
                     self.escaped = false;
                     continue;
@@ -163,10 +191,15 @@ impl ContextScanner {
                             self.state = ScanState::Colon;
                         }
                         StringRole::Value => {
-                            if self.current_key == "hook_event_name" {
-                                self.context.hook_event_name = value;
-                            } else if self.current_key == "tool_name" {
-                                self.context.tool_name = value;
+                            let key = self.current_key.as_str();
+                            let capped = self.overflow && matches!(key, "cwd" | "session_id");
+                            let value = if capped { String::new() } else { value };
+                            match key {
+                                "hook_event_name" => self.context.hook_event_name = value,
+                                "tool_name" => self.context.tool_name = value,
+                                "cwd" => self.context.cwd = value,
+                                "session_id" => self.context.session_id = value,
+                                _ => {}
                             }
                             self.state = ScanState::AfterValue;
                         }
@@ -174,8 +207,7 @@ impl ContextScanner {
                     }
                     self.in_string = false;
                     self.role = StringRole::None;
-                    self.buffer.clear();
-                    self.buffer_units = 0;
+                    self.reset_buffer();
                     continue;
                 }
                 self.buffer_char(c);
@@ -187,14 +219,13 @@ impl ContextScanner {
                     StringRole::Key
                 } else if self.depth == 1
                     && self.state == ScanState::Value
-                    && (self.current_key == "hook_event_name" || self.current_key == "tool_name")
+                    && CONTEXT_KEYS.contains(&self.current_key.as_str())
                 {
                     StringRole::Value
                 } else {
                     StringRole::None
                 };
-                self.buffer.clear();
-                self.buffer_units = 0;
+                self.reset_buffer();
                 continue;
             }
             if c == '{' || c == '[' {
@@ -387,8 +418,6 @@ pub fn read_bounded<R: Read + Send + 'static>(
                 Ok(chunk) => Some(chunk),
                 Err(mpsc::RecvTimeoutError::Disconnected) => None,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    scanner.finish();
-                    let context = scanner.context;
                     let raw = if truncated {
                         decode(&accepted, true)
                     } else {
@@ -397,7 +426,7 @@ pub fn read_bounded<R: Read + Send + 'static>(
                             return Input {
                                 raw: pending,
                                 truncated: false,
-                                context,
+                                context: scanner.context_for(false),
                             };
                         }
                         pending
@@ -408,7 +437,7 @@ pub fn read_bounded<R: Read + Send + 'static>(
                     return Input {
                         raw,
                         truncated: true,
-                        context,
+                        context: scanner.context_for(true),
                     };
                 }
             }
@@ -432,11 +461,10 @@ pub fn read_bounded<R: Read + Send + 'static>(
             }
         }
     }
-    scanner.finish();
     Input {
         raw: decode(&accepted, truncated),
         truncated,
-        context: scanner.context,
+        context: scanner.context_for(truncated),
     }
 }
 

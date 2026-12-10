@@ -1,0 +1,10 @@
+arm,question,run,tool_calls,tokens,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,graph_calls,wall_s,required_found,required_total,exclude_hits,extra_hits,flags
+graph,Q2,1,42,3406477,84,14036,122963,3269394,callees:14;callers:16,680.9,31,31,1,8,outside-cwd:Bash
+graph,Q2,2,42,3788653,86,11696,119317,3657554,,128.5,30,31,1,8,outside-cwd:Bash
+graph,Q2,3,55,5010428,110,23254,111069,4875995,,264.5,31,31,1,5,outside-cwd:Bash
+graph,Q2,4,21,1653999,44,8109,77028,1568818,,83.2,22,31,1,9,outside-cwd:Bash
+graph,Q2,5,52,4885126,114,20531,100855,4763626,,969.3,27,31,1,6,outside-cwd:Bash
+graph,Q2,6,42,3712646,86,12963,102355,3597242,,148.9,28,31,1,8,outside-cwd:Bash
+grep,Q2,1,17,1297352,36,9497,100793,1187026,,95.6,27,31,1,5,outside-cwd:Bash;outside-cwd:Read
+grep,Q2,2,53,3759505,108,25522,99254,3634621,,291.4,31,31,1,25,outside-cwd:Bash
+grep,Q2,3,40,3373218,82,23910,101164,3248062,,275.3,29,31,0,5,outside-cwd:Bash

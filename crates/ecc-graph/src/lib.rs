@@ -1,6 +1,7 @@
 mod changed;
 mod cost;
 mod fresh;
+mod gain;
 pub mod health;
 mod index;
 mod load;
@@ -17,6 +18,10 @@ mod testfns;
 pub use changed::{changed, status_lines as changed_status_lines, Changed};
 pub use cost::{rebuild_cost, CrateCost, RebuildCost, Relation};
 pub use fresh::{check, ensure_rebuild, note_lines, status_lines, Freshness, Rebuild};
+pub use gain::{
+    build as gain_build, calibration, parse_since, render_json as render_gain_json,
+    render_text as render_gain_text, Calibration, Filter, Report, Row, TokenKinds, Totals,
+};
 pub use index::{index, Built, IndexReport, Runner};
 pub use manifest::{index_dir, Failure, Manifest, RootEntry};
 pub use model::{owner_of, Def, Graph, GraphError, Kind, Loc, Ref, RootIndex};

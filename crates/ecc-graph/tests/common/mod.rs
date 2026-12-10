@@ -103,6 +103,7 @@ pub fn run(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+        .env("ECC_GAIN", "0")
         .output()
         .unwrap()
 }

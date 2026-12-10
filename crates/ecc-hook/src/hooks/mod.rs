@@ -6,6 +6,7 @@ pub mod cost_tracker;
 pub mod desktop_notify;
 pub mod doc_file_warning;
 pub mod evaluate_session;
+pub mod gain_miss;
 pub mod governance_capture;
 pub mod hookify;
 pub mod llm_summary;

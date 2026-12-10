@@ -116,6 +116,38 @@ allowed. That clears the tool's one exclude hit; the two Q2 misses from the uncl
 `on()` form remain. The earlier note calling this a bare-name lookup bug in `q2_recall.py` was
 wrong: the script asks for the exact path.
 
+## Round 3 (gain calibration, Q2 only)
+
+Purpose: seed the `graph` values of `crates/ecc-graph/calibration.json` for `ecc-graph gain`.
+Rounds 1 and 2 recorded one token total per run, not which graph queries ran, and predate the
+2026-12-07 skill change (f394a612), so Q2 was rerun with the four token kinds and the graph
+calls per subcommand recorded. Setup: nuc1, a fresh `workboard-pilot` clone at 14e3d61d,
+`ecc-hook` and `ecc-graph` built from f15324db, plugin copies `ecc-plugin-r3` and
+`ecc-plugin-r3-grep`, `ECC_GAIN=0`, model `claude-opus-5-5`. Driver
+`tools/code-graph/pilot-r3.sh`, log `~/work-archive/ECC/code-graph-pilot/r3/driver.log`, scores
+`pilot-results-r3.csv`. Details and the refresh method: `gain-calibration.md`.
+
+| arm | runs | required_found per run | median | runs with graph queries | tokens min, median, max |
+|---|---:|---|---:|---|---|
+| grep | 3 | 27, 31, 29 | 29 | - | 1297352, 3373218, 3759505 |
+| graph | 6 | 31, 30, 31, 22, 27, 28 | 29 | 1 (r1 `callees:14;callers:16`) | 1653999, 3750649.5, 5010428 |
+
+G is the set of graph runs that called a query and found at least the grep median (29). G has
+1 run (r1); r4 only ran `ecc-graph unused --help` and found 22. With fewer than 3 runs in G after the 6-run cap, the
+`graph` table stays `{}`. All 9 runs used 30887404 tokens.
+
+What it says: with the current skill text, 5 of 6 graph-arm runs answered Q2 with grep alone,
+the same trigger gap as rounds 1 and 2. The one run that used the graph found all 31 Required
+rows with 3406477 tokens, against a grep-arm mean of 2810025; one run is not a measurement.
+
+Three driver and scorer fixes came out of the round. The driver's success check
+`.is_error // true` read a false `is_error` as true and is now `(.is_error != false)`. Graph r5
+had 3 `result` events, because a background task woke the session twice after the first
+answer; the scorer and driver now sum the usage of every `result` event (4885126 tokens, not
+the last segment's 133152), so the driver log's total of 26135430 is lower than the CSV's.
+The scorer also stopped counting `ecc-graph <subcommand> --help` as a query; the driver log
+shows the earlier counts (r1 `callers:17`, r4 `unused:1`).
+
 ## Next
 
 Round 2 answered the trigger question: a stronger description does not get the graph used on

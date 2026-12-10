@@ -1,14 +1,18 @@
+use std::cell::Cell;
 use std::path::Path;
+use std::time::Instant;
 
 use clap::{Parser, Subcommand};
+use ecc_gain::TestSel;
 use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
-    callees, callers, changed, changed_status_lines, check, def_hit, deps, diff_impact, discover,
-    effects, ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate,
-    nextest_lines, note_lines, reaches, rebuild_cost, refs, render, render_deps, render_error,
-    render_reaches, render_rebuild_cost, render_tests_for, render_untested, render_unused,
-    repo_path, resolve, sources, status_lines, target, tests_for, untested, unused, Def, Graph,
-    GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
+    calibration, callees, callers, changed, changed_status_lines, check, def_hit, deps,
+    diff_impact, discover, effects, ensure_rebuild, gain_build, git_root, impact, index, index_dir,
+    is_path_module, locate, nextest_lines, note_lines, parse_since, reaches, rebuild_cost, refs,
+    render, render_deps, render_error, render_gain_json, render_gain_text, render_reaches,
+    render_rebuild_cost, render_tests_for, render_untested, render_unused, repo_path, resolve,
+    sources, status_lines, target, tests_for, untested, unused, Def, Filter, Graph, GraphError,
+    Hit, Manifest, Rebuild, Resolved, Runner,
 };
 
 #[derive(Parser)]
@@ -84,6 +88,18 @@ enum Command {
     RebuildCost {
         file: String,
     },
+    Gain {
+        #[arg(long, conflicts_with = "all")]
+        project: Option<String>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        since: Option<String>,
+        #[arg(long)]
+        history: bool,
+        #[arg(long, default_value = "claude-opus-5-5")]
+        model: String,
+    },
     Health {
         #[arg(long)]
         root: Option<String>,
@@ -122,6 +138,20 @@ fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Index { all } => run_index(all),
+        Command::Gain {
+            project,
+            all,
+            since,
+            history,
+            model,
+        } => run_gain(
+            project.as_deref(),
+            all,
+            since.as_deref(),
+            history,
+            &model,
+            cli.json,
+        ),
         Command::Health {
             root,
             only,
@@ -136,24 +166,105 @@ fn main() {
             },
             cli.json,
         ),
-        query => run_query(&query, cli.json),
+        query => {
+            let start = Instant::now();
+            let q = run_query(&query, cli.json);
+            record_query(&query, &q, start.elapsed().as_micros() as u64);
+            q.code
+        }
     };
     std::process::exit(code);
+}
+
+fn record_query(cmd: &Command, q: &QueryOut, us: u64) {
+    let get = |k: &str| std::env::var(k).ok();
+    let project = std::env::current_dir()
+        .map(|cwd| ecc_gain::project_of(&cwd))
+        .unwrap_or_default();
+    ecc_gain::record(
+        &ecc_gain::Event {
+            v: ecc_gain::SCHEMA,
+            ts: ecc_gain::now_secs(),
+            tool: "graph".to_string(),
+            kind: kind_of(cmd).to_string(),
+            project,
+            session_id: ecc_gain::session_id("", get),
+            measured: ecc_gain::Amount {
+                tokens: ecc_gain::tokens_of(q.bytes as usize),
+                us,
+                calls: 1,
+            },
+            tests: q.tests,
+            ok: q.code == 0,
+        },
+        get,
+    );
+}
+
+fn kind_of(cmd: &Command) -> &'static str {
+    match cmd {
+        Command::Index { .. } => "index",
+        Command::Defs { .. } => "defs",
+        Command::Refs { .. } => "refs",
+        Command::Callers { .. } => "callers",
+        Command::Callees { .. } => "callees",
+        Command::Impact { .. } => "impact",
+        Command::Unused { .. } => "unused",
+        Command::Deps { .. } => "deps",
+        Command::TestsFor { .. } => "tests-for",
+        Command::DiffImpact { .. } => "diff-impact",
+        Command::Reaches { .. } => "reaches",
+        Command::Effects { .. } => "effects",
+        Command::Untested { .. } => "untested",
+        Command::RebuildCost { .. } => "rebuild-cost",
+        Command::Gain { .. } => "gain",
+        Command::Health { .. } => "health",
+    }
 }
 
 struct Out {
     status: Vec<String>,
     json: bool,
+    bytes: Cell<u64>,
+    tests: Cell<Option<TestSel>>,
 }
 
 impl Out {
+    fn emit(&self, text: &str) {
+        print!("{text}");
+        self.bytes.set(self.bytes.get() + text.len() as u64);
+    }
+
     fn error(&self, error: &str, hits: &[Hit]) -> i32 {
-        print!("{}", render_error(&self.status, error, hits, self.json));
+        self.emit(&render_error(&self.status, error, hits, self.json));
         2
+    }
+
+    fn count_tests(&self, selected: usize, g: &Graph) {
+        let total = g.defs().filter(|d| d.is_test).count();
+        self.tests.set(Some(TestSel {
+            selected: selected as u64,
+            total: total as u64,
+        }));
     }
 }
 
-fn run_query(cmd: &Command, json: bool) -> i32 {
+struct QueryOut {
+    code: i32,
+    bytes: u64,
+    tests: Option<TestSel>,
+}
+
+fn run_query(cmd: &Command, json: bool) -> QueryOut {
+    let mut sink = None;
+    let code = query(cmd, json, &mut sink);
+    let (bytes, tests) = sink
+        .map(|o: Out| (o.bytes.get(), o.tests.get()))
+        .unwrap_or_default();
+    QueryOut { code, bytes, tests }
+}
+
+fn query(cmd: &Command, json: bool, sink: &mut Option<Out>) -> i32 {
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
         Err(e) => return fail(&e.into(), json),
@@ -172,25 +283,20 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
     };
     let fresh = check(&git_root, &roots, manifest.as_ref());
     let rebuild = ensure_rebuild(&git_root, &fresh, manifest.as_ref(), &Runner::from_env());
-    let built: Vec<RootIndex> = roots
-        .iter()
-        .filter(|r| {
-            git_root.join(&r.scip).is_file()
-                && manifest
-                    .as_ref()
-                    .and_then(|m| m.roots.get(&r.name))
-                    .is_some_and(|e| e.dir == r.dir)
-        })
-        .cloned()
-        .collect();
-    let mut out = Out {
+    let built = manifest
+        .as_ref()
+        .map(|m| m.built(&git_root, &roots))
+        .unwrap_or_default();
+    let out = sink.insert(Out {
         status: if built.is_empty() {
             note_lines(&fresh, &rebuild)
         } else {
             status_lines(&fresh, &rebuild, manifest.as_ref())
         },
         json,
-    };
+        bytes: Cell::new(0),
+        tests: Cell::new(None),
+    });
     match cmd {
         Command::Unused { .. } => out.status.insert(0, UNUSED_BLIND.to_string()),
         Command::Deps { .. } => out.status.insert(0, DEPS_BLIND.to_string()),
@@ -217,14 +323,14 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
     };
     let hits = match cmd {
-        Command::Index { .. } | Command::Health { .. } => unreachable!(),
+        Command::Index { .. } | Command::Health { .. } | Command::Gain { .. } => unreachable!(),
         Command::Unused { crate_name } => {
             let Some(u) = unused(&g, crate_name.as_deref(), &git_root) else {
                 let name = crate_name.as_deref().unwrap_or_default();
                 return out.error(&format!("[ecc-graph] no crate matches {name}"), &[]);
             };
             out.status.extend(u.unreadable);
-            print!("{}", render_unused(&u.hits, &out.status, json));
+            out.emit(&render_unused(&u.hits, &out.status, json));
             return 0;
         }
         Command::Untested { crate_name, all } => {
@@ -232,13 +338,13 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 let name = crate_name.as_deref().unwrap_or_default();
                 return out.error(&format!("[ecc-graph] no crate matches {name}"), &[]);
             };
-            print!("{}", render_untested(&u, &out.status, json));
+            out.emit(&render_untested(&u, &out.status, json));
             return 0;
         }
         Command::RebuildCost { file } => {
             let file = repo_path(file, &cwd, &git_root);
             match rebuild_cost(&g, &git_root, &roots, &file) {
-                Ok(Some(c)) => print!("{}", render_rebuild_cost(&c, &out.status, json)),
+                Ok(Some(c)) => out.emit(&render_rebuild_cost(&c, &out.status, json)),
                 Ok(None) => return out.error(&format!("[ecc-graph] no crate owns {file}"), &[]),
                 Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
             }
@@ -253,7 +359,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             let Some(d) = deps(&g, &module) else {
                 return out.error(&format!("[ecc-graph] no module matches {module}"), &[]);
             };
-            print!("{}", render_deps(&d, &out.status, json));
+            out.emit(&render_deps(&d, &out.status, json));
             return 0;
         }
         Command::TestsFor {
@@ -263,13 +369,13 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         } => {
             let mut targets: Vec<&Def> = Vec::new();
             if symbols.is_empty() {
-                match changed_defs(&mut out, &g, &git_root, manifest, base.as_deref()) {
+                match changed_defs(out, &g, &git_root, manifest, base.as_deref()) {
                     Ok(defs) => targets.extend(defs.iter().filter_map(|s| g.def(s))),
                     Err(code) => return code,
                 }
             }
             for s in symbols {
-                match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
+                match one_def(out, &g, &locate(s, &cwd, &git_root), s) {
                     Ok(d) => targets.push(d),
                     Err(code) => return code,
                 }
@@ -283,18 +389,17 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             }
             out.status.extend(t.unreadable.iter().cloned());
             let lines = nextest.then(|| nextest_lines(&t.tests, &built));
-            print!(
-                "{}",
-                render_tests_for(&t, lines.as_deref(), &out.status, json)
-            );
+            out.count_tests(t.tests.len(), &g);
+            out.emit(&render_tests_for(&t, lines.as_deref(), &out.status, json));
             return 0;
         }
         Command::DiffImpact { base, depth } => {
-            let defs = match changed_defs(&mut out, &g, &git_root, manifest, base.as_deref()) {
+            let defs = match changed_defs(out, &g, &git_root, manifest, base.as_deref()) {
                 Ok(defs) => defs,
                 Err(code) => return code,
             };
             let d = diff_impact(&g, &defs, *depth);
+            out.count_tests(d.hits.iter().filter(|h| h.is_test).count(), &g);
             if !d.lone.is_empty() {
                 out.status.push(format!(
                     "[ecc-graph] no callers outside the change: {}",
@@ -337,7 +442,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                     Vec::new()
                 }
             };
-            print!("{}", render_reaches(&hits, &out.status, json));
+            out.emit(&render_reaches(&hits, &out.status, json));
             return 0;
         }
         Command::Defs { name } => match resolve(&g, &locate(name, &cwd, &git_root)).into_vec() {
@@ -348,7 +453,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         | Command::Callers { symbol: s, .. }
         | Command::Callees { symbol: s }
         | Command::Impact { symbol: s, .. } => {
-            let d = match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
+            let d = match one_def(out, &g, &locate(s, &cwd, &git_root), s) {
                 Ok(d) => d,
                 Err(code) => return code,
             };
@@ -360,7 +465,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             }
         }
     };
-    print!("{}", render(&hits, &out.status, json));
+    out.emit(&render(&hits, &out.status, json));
     0
 }
 
@@ -449,4 +554,55 @@ fn run_index(all: bool) -> i32 {
         }
         Err(e) => fail(&e, false),
     }
+}
+
+fn run_gain(
+    project: Option<&str>,
+    all: bool,
+    since: Option<&str>,
+    history: bool,
+    model: &str,
+    json: bool,
+) -> i32 {
+    let get = |k: &str| std::env::var(k).ok();
+    let since = match since.map(|s| (s, parse_since(s, ecc_gain::now_secs()))) {
+        Some((s, None)) => {
+            let msg = format!("--since takes YYYY-MM-DD or Nd, got {s}");
+            if json {
+                print!("{}", render_error(&[], &msg, &[], true));
+            } else {
+                eprintln!("[ecc-graph] {msg}");
+            }
+            return 2;
+        }
+        Some((_, at)) => at,
+        None => None,
+    };
+    let project = match (all, project) {
+        (true, _) => None,
+        (false, Some(p)) => Some(ecc_gain::project_of(Path::new(p))),
+        (false, None) => match std::env::current_dir() {
+            Ok(cwd) => Some(ecc_gain::project_of(&cwd)),
+            Err(e) => return fail(&e.into(), json),
+        },
+    };
+    let mut events = Vec::new();
+    let mut skipped = 0;
+    if let Some(ledger) = ecc_gain::ledger_path(get) {
+        skipped += ecc_gain::read(&ledger, |e| events.push(e));
+        skipped += ecc_gain::read(&ecc_gain::hooks_path(&ledger), |e| events.push(e));
+    }
+    let report = gain_build(
+        events,
+        skipped,
+        &Filter { project, since },
+        &calibration(get),
+        model,
+    );
+    if json {
+        print!("{}", render_gain_json(&report));
+    } else {
+        print!("{}", render_gain_text(&report, history));
+    }
+    0
 }

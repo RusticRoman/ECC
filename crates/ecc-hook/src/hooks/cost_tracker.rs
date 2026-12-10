@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use ecc_gain::rates::{rates_for, Rates};
+
 use crate::common::fs::{node_tmpdir, read_text_lossy};
 use crate::common::js::{js_trim, Json};
 use crate::common::session_bridge::sanitize_bridge_session_id;
@@ -11,67 +13,6 @@ use crate::root;
 use crate::{HookCtx, HookResult};
 
 const HARNESS_COST_MAX_AGE_SECONDS: f64 = 300.0;
-
-#[derive(Clone, Copy)]
-struct Rates {
-    input: f64,
-    output: f64,
-    cache_write: f64,
-    cache_read: f64,
-}
-
-const fn rates(input: f64, output: f64, cache_write: f64, cache_read: f64) -> Rates {
-    Rates {
-        input,
-        output,
-        cache_write,
-        cache_read,
-    }
-}
-
-const HAIKU: Rates = rates(1.00, 5.0, 1.25, 0.10);
-const HAIKU55: Rates = rates(0.10, 0.5, 0.125, 0.01);
-const HAIKU55_LONG: Rates = rates(0.50, 2.5, 0.625, 0.05);
-const SONNET: Rates = rates(3.00, 15.0, 3.75, 0.30);
-const SONNET5: Rates = rates(2.00, 10.0, 2.50, 0.20);
-const SONNET55: Rates = rates(2.00, 10.0, 2.50, 0.10);
-const OPUS: Rates = rates(5.00, 25.0, 6.25, 0.50);
-const OPUS55: Rates = rates(4.00, 20.0, 5.00, 0.20);
-const OPUS_LEGACY: Rates = rates(15.00, 75.0, 18.75, 1.50);
-const FABLE: Rates = rates(10.00, 50.0, 12.50, 1.00);
-
-fn has_token(model: &str, token: &str) -> bool {
-    let bytes = model.as_bytes();
-    let boundary =
-        |b: Option<&u8>| b.is_none_or(|b| !b.is_ascii_lowercase() && !b.is_ascii_digit());
-    model.match_indices(token).any(|(i, _)| {
-        let before = if i == 0 { None } else { bytes.get(i - 1) };
-        boundary(before) && boundary(bytes.get(i + token.len()))
-    })
-}
-
-fn not_followed_by_digit(model: &str, token: &str) -> bool {
-    let bytes = model.as_bytes();
-    model
-        .match_indices(token)
-        .any(|(i, _)| !bytes.get(i + token.len()).is_some_and(u8::is_ascii_digit))
-}
-
-fn is_legacy_opus(model: &str) -> bool {
-    if model.contains("3-opus")
-        || not_followed_by_digit(model, "opus-4-0")
-        || not_followed_by_digit(model, "opus-4-1")
-    {
-        return true;
-    }
-    let bytes = model.as_bytes();
-    model.match_indices("opus-4").any(|(i, _)| {
-        let rest = &bytes[i + 6..];
-        rest.len() >= 9
-            && (rest[0] == b'-' || rest[0] == b'@')
-            && rest[1..9].iter().all(u8::is_ascii_digit)
-    })
-}
 
 fn to_number(value: Option<&Json>) -> f64 {
     clamp(value.map_or(f64::NAN, Json::to_number))
@@ -87,42 +28,14 @@ fn clamp(n: f64) -> f64 {
 
 fn get_rates(model: &Json, usage: &Json) -> Rates {
     let m = if model.truthy() {
-        model.to_js_string().to_lowercase()
+        model.to_js_string()
     } else {
         String::new()
     };
-    if m.contains("fable") || m.contains("mythos") {
-        return FABLE;
-    }
-    if has_token(&m, "haiku-5-5") {
-        let prompt = to_number(usage.get("input_tokens"))
-            + to_number(usage.get("cache_creation_input_tokens"))
-            + to_number(usage.get("cache_read_input_tokens"));
-        return if prompt > 100_000.0 {
-            HAIKU55_LONG
-        } else {
-            HAIKU55
-        };
-    }
-    if m.contains("haiku") {
-        return HAIKU;
-    }
-    if has_token(&m, "sonnet-5-5") {
-        return SONNET55;
-    }
-    if has_token(&m, "sonnet-5") {
-        return SONNET5;
-    }
-    if is_legacy_opus(&m) {
-        return OPUS_LEGACY;
-    }
-    if has_token(&m, "opus-5-5") {
-        return OPUS55;
-    }
-    if m.contains("opus") {
-        return OPUS;
-    }
-    SONNET
+    let prompt = to_number(usage.get("input_tokens"))
+        + to_number(usage.get("cache_creation_input_tokens"))
+        + to_number(usage.get("cache_read_input_tokens"));
+    rates_for(&m, prompt > 100_000.0)
 }
 
 struct Totals {
