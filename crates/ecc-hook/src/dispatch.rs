@@ -1,5 +1,6 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde_json::Value;
 
@@ -107,7 +108,11 @@ fn run_direct(hook: &Hook, root: &Path, env: &Env) -> i32 {
         env,
         context: &input.context,
     };
-    match panic::catch_unwind(AssertUnwindSafe(|| handler(&ctx))) {
+    let start = Instant::now();
+    let result = panic::catch_unwind(AssertUnwindSafe(|| handler(&ctx)));
+    let us = micros_since(start);
+    let returned = result.is_ok();
+    let (stdout, code) = match result {
         Ok(HookResult::Object {
             stdout,
             stderr,
@@ -115,22 +120,30 @@ fn run_direct(hook: &Hook, root: &Path, env: &Env) -> i32 {
             ..
         }) => {
             write_stderr(stderr.as_deref().unwrap_or(""));
-            write_stdout(stdout.as_deref().unwrap_or("").as_bytes());
-            exit_code.unwrap_or(0)
+            (stdout.unwrap_or_default(), exit_code.unwrap_or(0))
         }
-        Ok(other) => {
-            let (stdout, code) = resolve_hook_result(other);
-            write_stdout(stdout.as_bytes());
-            code
-        }
+        Ok(other) => resolve_hook_result(other),
         Err(payload) => {
             write_stderr(&format!(
                 "[Hook] PostToolUse dispatcher failed: {}\n",
                 panic_message(payload.as_ref())
             ));
-            panic_exit_code(hook, env)
+            (String::new(), panic_exit_code(hook, env))
         }
-    }
+    };
+    write_stdout(stdout.as_bytes());
+    let ran = hook.id != "--list"
+        && flags::is_hook_enabled(hook.flag_id, Some(hook.profiles), env)
+        && !flags::is_dry_run(env);
+    let run = NativeRun {
+        stdout,
+        code,
+        us,
+        returned,
+        ran,
+    };
+    record_native(hook, &run, &input, env);
+    code
 }
 
 fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
@@ -154,9 +167,10 @@ fn run_bootstrap(hook: &Hook, mut env: Env) -> i32 {
         return 0;
     }
     let Route::Native(handler) = hook.route;
-    let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_dir, &env);
-    output::bootstrap_passthrough(raw, stdout.as_bytes(), Some(code));
-    code
+    let run = run_native(hook, handler, &input, max_stdin, &root_dir, &env);
+    output::bootstrap_passthrough(raw, run.stdout.as_bytes(), Some(run.code));
+    record_native(hook, &run, &input, &env);
+    run.code
 }
 
 fn run_lifecycle(hook: &Hook, budget_ms: u64, mut env: Env) -> i32 {
@@ -194,11 +208,126 @@ fn run_lifecycle(hook: &Hook, budget_ms: u64, mut env: Env) -> i32 {
         return 0;
     }
     let Route::Native(handler) = hook.route;
-    let (stdout, code) = run_native(hook, handler, &input, max_stdin, &root_text, &env);
-    if stdout != input.raw {
-        write_stdout(stdout.as_bytes());
+    let run = run_native(hook, handler, &input, max_stdin, &root_text, &env);
+    if run.stdout != input.raw {
+        write_stdout(run.stdout.as_bytes());
     }
-    code
+    record_native(hook, &run, &input, &env);
+    run.code
+}
+
+fn micros_since(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
+pub struct NativeRun {
+    pub stdout: String,
+    pub code: i32,
+    pub us: u64,
+    pub returned: bool,
+    pub ran: bool,
+}
+
+impl NativeRun {
+    fn skipped(code: i32) -> NativeRun {
+        NativeRun {
+            stdout: String::new(),
+            code,
+            us: 0,
+            returned: false,
+            ran: false,
+        }
+    }
+}
+
+pub struct HookRun<'a> {
+    pub id: &'a str,
+    pub event: &'a str,
+    pub us: u64,
+    pub stdout: &'a str,
+    pub code: i32,
+    pub returned: bool,
+    pub cwd: &'a str,
+    pub session_id: &'a str,
+}
+
+fn is_catch(run: &HookRun) -> bool {
+    if !run.returned {
+        return false;
+    }
+    if run.code == 2 {
+        return true;
+    }
+    let Ok(out) = serde_json::from_str::<Value>(run.stdout.trim()) else {
+        return false;
+    };
+    out.pointer("/hookSpecificOutput/permissionDecision")
+        .and_then(Value::as_str)
+        == Some("deny")
+        || (out.get("decision").and_then(Value::as_str) == Some("block")
+            && matches!(run.event, "PreToolUse" | "PostToolUse"))
+}
+
+pub fn record_hook(run: &HookRun, env: &Env) {
+    let get = |k: &str| env.get(k).cloned();
+    if ecc_gain::write_path(get).is_none() {
+        return;
+    }
+    let cwd = if run.cwd.is_empty() {
+        root::cwd()
+    } else {
+        PathBuf::from(run.cwd)
+    };
+    let hook = ecc_gain::Event {
+        v: ecc_gain::SCHEMA,
+        ts: ecc_gain::now_secs(),
+        tool: "hook".to_string(),
+        kind: run.id.to_string(),
+        project: ecc_gain::project_of(&cwd),
+        session_id: ecc_gain::session_id(run.session_id, get),
+        measured: ecc_gain::Amount {
+            tokens: 0,
+            us: run.us,
+            calls: 1,
+        },
+        tests: None,
+        ok: run.code == 0,
+    };
+    ecc_gain::record(&hook, get);
+    if is_catch(run) {
+        let catch = ecc_gain::Event {
+            tool: "catch".to_string(),
+            measured: ecc_gain::Amount {
+                calls: 1,
+                ..ecc_gain::Amount::default()
+            },
+            ..hook
+        };
+        ecc_gain::record(&catch, get);
+    }
+}
+
+fn record_safely(run: &HookRun, env: &Env) {
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| record_hook(run, env)));
+}
+
+fn record_native(hook: &Hook, run: &NativeRun, input: &Input, env: &Env) {
+    if !run.ran {
+        return;
+    }
+    record_safely(
+        &HookRun {
+            id: hook.id,
+            event: &input.context.hook_event_name,
+            us: run.us,
+            stdout: &run.stdout,
+            code: run.code,
+            returned: run.returned,
+            cwd: &input.context.cwd,
+            session_id: &input.context.session_id,
+        },
+        env,
+    );
 }
 
 pub fn showing_recovery_hints(env: &Env) -> bool {
@@ -292,7 +421,7 @@ pub fn run_native(
     max_stdin: usize,
     plugin_root: &str,
     env: &Env,
-) -> (String, i32) {
+) -> NativeRun {
     if input.truncated {
         write_stderr(&format!(
             "[Hook] stdin exceeded {max_stdin} bytes for {}; suppressing raw passthrough\n",
@@ -300,16 +429,16 @@ pub fn run_native(
         ));
     }
     if !flags::is_hook_enabled(hook.flag_id, Some(hook.profiles), env) {
-        return (String::new(), 0);
+        return NativeRun::skipped(0);
     }
     if flags::is_dry_run(env) {
         write_stderr(&dry_run_preview(hook, hook.id, &input.raw));
-        return (String::new(), 0);
+        return NativeRun::skipped(0);
     }
     if input.truncated {
         if let Some(block) = truncation_block(hook, max_stdin, env) {
             write_stderr_line(&block);
-            return (String::new(), 2);
+            return NativeRun::skipped(2);
         }
     }
     let ctx = HookCtx {
@@ -321,7 +450,11 @@ pub fn run_native(
         env,
         context: &input.context,
     };
-    let (stdout, code) = match panic::catch_unwind(AssertUnwindSafe(|| handler(&ctx))) {
+    let start = Instant::now();
+    let result = panic::catch_unwind(AssertUnwindSafe(|| handler(&ctx)));
+    let us = micros_since(start);
+    let returned = result.is_ok();
+    let (stdout, code) = match result {
         Ok(result) => resolve_hook_result(result),
         Err(payload) => {
             write_stderr(&format!(
@@ -332,8 +465,16 @@ pub fn run_native(
             (String::new(), panic_exit_code(hook, env))
         }
     };
-    if input.truncated && stdout == input.raw {
-        return (String::new(), code);
+    let stdout = if input.truncated && stdout == input.raw {
+        String::new()
+    } else {
+        stdout
+    };
+    NativeRun {
+        stdout,
+        code,
+        us,
+        returned,
+        ran: true,
     }
-    (stdout, code)
 }

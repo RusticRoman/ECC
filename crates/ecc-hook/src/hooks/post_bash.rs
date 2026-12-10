@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::command_log;
+use super::gain_miss;
 use super::governance_capture::tool_result_text;
 use super::posttooluse_dispatcher::append_line;
 use crate::common::js::Json;
@@ -53,6 +54,9 @@ fn build_complete(input: &Json) -> Option<String> {
 
 pub fn run(ctx: &HookCtx) -> HookResult {
     let env = ctx.env;
+    if !ctx.truncated {
+        gain_miss::check(ctx.raw, env);
+    }
     let mut stderr = String::new();
     for (id, mode) in [
         ("post:bash:command-log-audit", "audit"),
