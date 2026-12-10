@@ -336,3 +336,54 @@ fn calibration_bad_file_falls_back() {
     assert_eq!(v["calibration_source"], builtin["source"]);
     assert_eq!(v["totals"]["graph_queries"], 6);
 }
+
+fn query_events(name: &str, args: &[&str]) -> (Output, Vec<Event>) {
+    let root = common::indexed("gain", name);
+    let ledger = common::tmp("gain", &format!("{name}_ledger")).join("gain.jsonl");
+    let out = common::runner(&[])
+        .apply(&mut Command::new(env!("CARGO_BIN_EXE_ecc-graph")))
+        .args(args)
+        .current_dir(&root)
+        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+        .env("ECC_GAIN", "1")
+        .env("ECC_GAIN_LEDGER", &ledger)
+        .output()
+        .unwrap();
+    let mut events = Vec::new();
+    ecc_gain::read(&ledger, |e| events.push(e));
+    (out, events)
+}
+
+/// A callers query writes one graph event whose tokens are its stdout bytes / 4.
+#[test]
+fn query_records_event() {
+    let (out, events) = query_events("query_event", &["callers", "alpha::session_items"]);
+    assert_eq!(out.status.code(), Some(0), "{}", common::stdout(&out));
+    assert_eq!(events.len(), 1, "{events:?}");
+    let e = &events[0];
+    assert_eq!((e.tool.as_str(), e.kind.as_str()), ("graph", "callers"));
+    assert_eq!(e.measured.tokens, out.stdout.len() as u64 / 4);
+    assert_eq!(e.measured.calls, 1);
+    assert!(e.ok);
+}
+
+/// tests-for records the number of tests it printed as tests.selected.
+#[test]
+fn query_tests_for_records_counts() {
+    let (out, events) = query_events("query_tests_for", &["tests-for", "beta::only_tested"]);
+    assert_eq!(out.status.code(), Some(0), "{}", common::stdout(&out));
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].kind, "tests-for");
+    let t = events[0].tests.expect("tests recorded");
+    assert_eq!(t.selected, 1);
+    assert!(t.total >= t.selected, "{t:?}");
+}
+
+/// A query for an unknown symbol writes one event with ok false.
+#[test]
+fn query_failure_records_not_ok() {
+    let (out, events) = query_events("query_failure", &["callers", "no_such_symbol_xyz"]);
+    assert_ne!(out.status.code(), Some(0));
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(!events[0].ok);
+}

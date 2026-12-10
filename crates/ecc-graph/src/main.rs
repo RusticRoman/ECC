@@ -1,6 +1,9 @@
+use std::cell::Cell;
 use std::path::Path;
+use std::time::Instant;
 
 use clap::{Parser, Subcommand};
+use ecc_gain::TestSel;
 use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
     calibration, callees, callers, changed, changed_status_lines, check, def_hit, deps,
@@ -163,24 +166,105 @@ fn main() {
             },
             cli.json,
         ),
-        query => run_query(&query, cli.json),
+        query => {
+            let start = Instant::now();
+            let q = run_query(&query, cli.json);
+            record_query(&query, &q, start.elapsed().as_micros() as u64);
+            q.code
+        }
     };
     std::process::exit(code);
+}
+
+fn record_query(cmd: &Command, q: &QueryOut, us: u64) {
+    let get = |k: &str| std::env::var(k).ok();
+    let project = std::env::current_dir()
+        .map(|cwd| ecc_gain::project_of(&cwd))
+        .unwrap_or_default();
+    ecc_gain::record(
+        &ecc_gain::Event {
+            v: ecc_gain::SCHEMA,
+            ts: ecc_gain::now_secs(),
+            tool: "graph".to_string(),
+            kind: kind_of(cmd).to_string(),
+            project,
+            session_id: ecc_gain::session_id("", get),
+            measured: ecc_gain::Amount {
+                tokens: ecc_gain::tokens_of(q.bytes as usize),
+                us,
+                calls: 1,
+            },
+            tests: q.tests,
+            ok: q.code == 0,
+        },
+        get,
+    );
+}
+
+fn kind_of(cmd: &Command) -> &'static str {
+    match cmd {
+        Command::Index { .. } => "index",
+        Command::Defs { .. } => "defs",
+        Command::Refs { .. } => "refs",
+        Command::Callers { .. } => "callers",
+        Command::Callees { .. } => "callees",
+        Command::Impact { .. } => "impact",
+        Command::Unused { .. } => "unused",
+        Command::Deps { .. } => "deps",
+        Command::TestsFor { .. } => "tests-for",
+        Command::DiffImpact { .. } => "diff-impact",
+        Command::Reaches { .. } => "reaches",
+        Command::Effects { .. } => "effects",
+        Command::Untested { .. } => "untested",
+        Command::RebuildCost { .. } => "rebuild-cost",
+        Command::Gain { .. } => "gain",
+        Command::Health { .. } => "health",
+    }
 }
 
 struct Out {
     status: Vec<String>,
     json: bool,
+    bytes: Cell<u64>,
+    tests: Cell<Option<TestSel>>,
 }
 
 impl Out {
+    fn emit(&self, text: &str) {
+        print!("{text}");
+        self.bytes.set(self.bytes.get() + text.len() as u64);
+    }
+
     fn error(&self, error: &str, hits: &[Hit]) -> i32 {
-        print!("{}", render_error(&self.status, error, hits, self.json));
+        self.emit(&render_error(&self.status, error, hits, self.json));
         2
+    }
+
+    fn count_tests(&self, selected: usize, g: &Graph) {
+        let total = g.defs().filter(|d| d.is_test).count();
+        self.tests.set(Some(TestSel {
+            selected: selected as u64,
+            total: total as u64,
+        }));
     }
 }
 
-fn run_query(cmd: &Command, json: bool) -> i32 {
+struct QueryOut {
+    code: i32,
+    bytes: u64,
+    tests: Option<TestSel>,
+}
+
+fn run_query(cmd: &Command, json: bool) -> QueryOut {
+    let mut sink = None;
+    let code = query(cmd, json, &mut sink);
+    let (bytes, tests) = sink
+        .map(|o: Out| (o.bytes.get(), o.tests.get()))
+        .unwrap_or_default();
+    QueryOut { code, bytes, tests }
+}
+
+fn query(cmd: &Command, json: bool, sink: &mut Option<Out>) -> i32 {
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
         Err(e) => return fail(&e.into(), json),
@@ -203,14 +287,16 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         .as_ref()
         .map(|m| m.built(&git_root, &roots))
         .unwrap_or_default();
-    let mut out = Out {
+    let out = sink.insert(Out {
         status: if built.is_empty() {
             note_lines(&fresh, &rebuild)
         } else {
             status_lines(&fresh, &rebuild, manifest.as_ref())
         },
         json,
-    };
+        bytes: Cell::new(0),
+        tests: Cell::new(None),
+    });
     match cmd {
         Command::Unused { .. } => out.status.insert(0, UNUSED_BLIND.to_string()),
         Command::Deps { .. } => out.status.insert(0, DEPS_BLIND.to_string()),
@@ -244,7 +330,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 return out.error(&format!("[ecc-graph] no crate matches {name}"), &[]);
             };
             out.status.extend(u.unreadable);
-            print!("{}", render_unused(&u.hits, &out.status, json));
+            out.emit(&render_unused(&u.hits, &out.status, json));
             return 0;
         }
         Command::Untested { crate_name, all } => {
@@ -252,13 +338,13 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                 let name = crate_name.as_deref().unwrap_or_default();
                 return out.error(&format!("[ecc-graph] no crate matches {name}"), &[]);
             };
-            print!("{}", render_untested(&u, &out.status, json));
+            out.emit(&render_untested(&u, &out.status, json));
             return 0;
         }
         Command::RebuildCost { file } => {
             let file = repo_path(file, &cwd, &git_root);
             match rebuild_cost(&g, &git_root, &roots, &file) {
-                Ok(Some(c)) => print!("{}", render_rebuild_cost(&c, &out.status, json)),
+                Ok(Some(c)) => out.emit(&render_rebuild_cost(&c, &out.status, json)),
                 Ok(None) => return out.error(&format!("[ecc-graph] no crate owns {file}"), &[]),
                 Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
             }
@@ -273,7 +359,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             let Some(d) = deps(&g, &module) else {
                 return out.error(&format!("[ecc-graph] no module matches {module}"), &[]);
             };
-            print!("{}", render_deps(&d, &out.status, json));
+            out.emit(&render_deps(&d, &out.status, json));
             return 0;
         }
         Command::TestsFor {
@@ -283,13 +369,13 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         } => {
             let mut targets: Vec<&Def> = Vec::new();
             if symbols.is_empty() {
-                match changed_defs(&mut out, &g, &git_root, manifest, base.as_deref()) {
+                match changed_defs(out, &g, &git_root, manifest, base.as_deref()) {
                     Ok(defs) => targets.extend(defs.iter().filter_map(|s| g.def(s))),
                     Err(code) => return code,
                 }
             }
             for s in symbols {
-                match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
+                match one_def(out, &g, &locate(s, &cwd, &git_root), s) {
                     Ok(d) => targets.push(d),
                     Err(code) => return code,
                 }
@@ -303,18 +389,17 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             }
             out.status.extend(t.unreadable.iter().cloned());
             let lines = nextest.then(|| nextest_lines(&t.tests, &built));
-            print!(
-                "{}",
-                render_tests_for(&t, lines.as_deref(), &out.status, json)
-            );
+            out.count_tests(t.tests.len(), &g);
+            out.emit(&render_tests_for(&t, lines.as_deref(), &out.status, json));
             return 0;
         }
         Command::DiffImpact { base, depth } => {
-            let defs = match changed_defs(&mut out, &g, &git_root, manifest, base.as_deref()) {
+            let defs = match changed_defs(out, &g, &git_root, manifest, base.as_deref()) {
                 Ok(defs) => defs,
                 Err(code) => return code,
             };
             let d = diff_impact(&g, &defs, *depth);
+            out.count_tests(d.hits.iter().filter(|h| h.is_test).count(), &g);
             if !d.lone.is_empty() {
                 out.status.push(format!(
                     "[ecc-graph] no callers outside the change: {}",
@@ -357,7 +442,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
                     Vec::new()
                 }
             };
-            print!("{}", render_reaches(&hits, &out.status, json));
+            out.emit(&render_reaches(&hits, &out.status, json));
             return 0;
         }
         Command::Defs { name } => match resolve(&g, &locate(name, &cwd, &git_root)).into_vec() {
@@ -368,7 +453,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         | Command::Callers { symbol: s, .. }
         | Command::Callees { symbol: s }
         | Command::Impact { symbol: s, .. } => {
-            let d = match one_def(&out, &g, &locate(s, &cwd, &git_root), s) {
+            let d = match one_def(out, &g, &locate(s, &cwd, &git_root), s) {
                 Ok(d) => d,
                 Err(code) => return code,
             };
@@ -380,7 +465,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
             }
         }
     };
-    print!("{}", render(&hits, &out.status, json));
+    out.emit(&render(&hits, &out.status, json));
     0
 }
 
