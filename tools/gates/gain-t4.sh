@@ -21,8 +21,8 @@ import csv
 import sys
 
 rows = {r["arm"]: r for r in csv.DictReader(open(sys.argv[1]))}
-want = {"input_tokens": "10", "output_tokens": "20", "cache_write_tokens": "30",
-        "cache_read_tokens": "40", "tokens": "100"}
+want = {"input_tokens": "11", "output_tokens": "22", "cache_write_tokens": "33",
+        "cache_read_tokens": "44", "tokens": "110"}
 calls = {"graph": "callers:2;impact:1;refs:1", "grep": ""}
 bad = []
 for arm in ("graph", "grep"):
@@ -41,7 +41,7 @@ print("ok" if not bad else "bad " + "; ".join(bad))
 EOF
   r=$(tail -n 1 "$out/fixture-check.txt")
   case "$r" in
-    ok) report "scorer fixture" ok "tokens 10/20/30/40 sum 100, graph_calls callers:2;impact:1;refs:1 and empty" ;;
+    ok) report "scorer fixture" ok "tokens 11/22/33/44 sum 110 over both result events, graph_calls callers:2;impact:1;refs:1 and empty" ;;
     *) report "scorer fixture" bad "$r" ;;
   esac
 else
