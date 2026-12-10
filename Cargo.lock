@@ -592,10 +592,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecc-gain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ecc-graph"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "ecc-gain",
  "libc",
  "protobuf",
  "scip",
@@ -610,6 +619,7 @@ name = "ecc-hook"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "ecc-gain",
  "fancy-regex",
  "libc",
  "regex",

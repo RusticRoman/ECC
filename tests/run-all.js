@@ -26,6 +26,9 @@ const serialPatterns = splitPatterns(process.env.ECC_TEST_SERIAL);
 // processes. The default is 1: the original synchronous loop, unchanged.
 // Output stays grouped per file whatever the pool size.
 const jobs = Math.max(1, Math.floor(Number(process.env.ECC_TEST_JOBS)) || 1);
+if (process.env.ECC_GAIN === undefined) {
+  process.env.ECC_GAIN = '0';
+}
 
 function matchesTestGlob(relativePath) {
   const normalized = relativePath.split(path.sep).join('/');
