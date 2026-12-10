@@ -3,12 +3,13 @@ use std::path::Path;
 use clap::{Parser, Subcommand};
 use ecc_graph::health::{health, HealthArgs, Section};
 use ecc_graph::{
-    callees, callers, changed, changed_status_lines, check, def_hit, deps, diff_impact, discover,
-    effects, ensure_rebuild, git_root, impact, index, index_dir, is_path_module, locate,
-    nextest_lines, note_lines, reaches, rebuild_cost, refs, render, render_deps, render_error,
-    render_reaches, render_rebuild_cost, render_tests_for, render_untested, render_unused,
-    repo_path, resolve, sources, status_lines, target, tests_for, untested, unused, Def, Graph,
-    GraphError, Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
+    calibration, callees, callers, changed, changed_status_lines, check, def_hit, deps,
+    diff_impact, discover, effects, ensure_rebuild, gain_build, git_root, impact, index, index_dir,
+    is_path_module, locate, nextest_lines, note_lines, parse_since, reaches, rebuild_cost, refs,
+    render, render_deps, render_error, render_gain_json, render_gain_text, render_reaches,
+    render_rebuild_cost, render_tests_for, render_untested, render_unused, repo_path, resolve,
+    sources, status_lines, target, tests_for, untested, unused, Def, Filter, Graph, GraphError,
+    Hit, Manifest, Rebuild, Resolved, RootIndex, Runner,
 };
 
 #[derive(Parser)]
@@ -84,6 +85,18 @@ enum Command {
     RebuildCost {
         file: String,
     },
+    Gain {
+        #[arg(long, conflicts_with = "all")]
+        project: Option<String>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        since: Option<String>,
+        #[arg(long)]
+        history: bool,
+        #[arg(long, default_value = "claude-opus-5-5")]
+        model: String,
+    },
     Health {
         #[arg(long)]
         root: Option<String>,
@@ -122,6 +135,20 @@ fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Index { all } => run_index(all),
+        Command::Gain {
+            project,
+            all,
+            since,
+            history,
+            model,
+        } => run_gain(
+            project.as_deref(),
+            all,
+            since.as_deref(),
+            history,
+            &model,
+            cli.json,
+        ),
         Command::Health {
             root,
             only,
@@ -217,7 +244,7 @@ fn run_query(cmd: &Command, json: bool) -> i32 {
         Err(e) => return out.error(&format!("[ecc-graph] {e}"), &[]),
     };
     let hits = match cmd {
-        Command::Index { .. } | Command::Health { .. } => unreachable!(),
+        Command::Index { .. } | Command::Health { .. } | Command::Gain { .. } => unreachable!(),
         Command::Unused { crate_name } => {
             let Some(u) = unused(&g, crate_name.as_deref(), &git_root) else {
                 let name = crate_name.as_deref().unwrap_or_default();
@@ -449,4 +476,55 @@ fn run_index(all: bool) -> i32 {
         }
         Err(e) => fail(&e, false),
     }
+}
+
+fn run_gain(
+    project: Option<&str>,
+    all: bool,
+    since: Option<&str>,
+    history: bool,
+    model: &str,
+    json: bool,
+) -> i32 {
+    let get = |k: &str| std::env::var(k).ok();
+    let since = match since.map(|s| (s, parse_since(s, ecc_gain::now_secs()))) {
+        Some((s, None)) => {
+            let msg = format!("--since takes YYYY-MM-DD or Nd, got {s}");
+            if json {
+                print!("{}", render_error(&[], &msg, &[], true));
+            } else {
+                eprintln!("[ecc-graph] {msg}");
+            }
+            return 2;
+        }
+        Some((_, at)) => at,
+        None => None,
+    };
+    let project = match (all, project) {
+        (true, _) => None,
+        (false, Some(p)) => Some(ecc_gain::project_of(Path::new(p))),
+        (false, None) => match std::env::current_dir() {
+            Ok(cwd) => Some(ecc_gain::project_of(&cwd)),
+            Err(e) => return fail(&e.into(), json),
+        },
+    };
+    let mut events = Vec::new();
+    let mut skipped = 0;
+    if let Some(ledger) = ecc_gain::ledger_path(get) {
+        skipped += ecc_gain::read(&ledger, |e| events.push(e));
+        skipped += ecc_gain::read(&ecc_gain::hooks_path(&ledger), |e| events.push(e));
+    }
+    let report = gain_build(
+        events,
+        skipped,
+        &Filter { project, since },
+        &calibration(get),
+        model,
+    );
+    if json {
+        print!("{}", render_gain_json(&report));
+    } else {
+        print!("{}", render_gain_text(&report, history));
+    }
+    0
 }
