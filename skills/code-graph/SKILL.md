@@ -115,6 +115,10 @@ Queries never wait for a rebuild. `ecc-graph index` rebuilds in the foreground i
 - A name that a library and a test target under `tests/` both define resolves to the library
   copy; reach the test-target copy by `path:line`.
 
+### Is it paying off?
+
+Run `ecc-graph gain` for a report of graph queries, hook catches and grep misses, with an estimate of tokens and time saved. The estimates come from the pilot calibration in `docs/code-graph/gain-calibration.md`. A miss is a grep for a name the fresh graph holds. Names under 5 characters never count, and a grep within 10 minutes of a graph query in the same session never counts, whatever it was for. A branch switch that rewrites file times reads as stale, so no misses count until the next index. Set `ECC_GAIN=0` to turn recording off; the report still reads what is already recorded.
+
 ## Examples
 
 ```text
