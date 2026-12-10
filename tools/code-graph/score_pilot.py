@@ -26,6 +26,11 @@ COLUMNS = [
     "run",
     "tool_calls",
     "tokens",
+    "input_tokens",
+    "output_tokens",
+    "cache_write_tokens",
+    "cache_read_tokens",
+    "graph_calls",
     "wall_s",
     "required_found",
     "required_total",
@@ -47,6 +52,25 @@ TOKEN_FIELDS = (
     "cache_creation_input_tokens",
     "cache_read_input_tokens",
 )
+QUERY_KINDS = {
+    "defs",
+    "refs",
+    "callers",
+    "callees",
+    "impact",
+    "unused",
+    "deps",
+    "tests-for",
+    "diff-impact",
+    "reaches",
+    "effects",
+    "untested",
+    "rebuild-cost",
+}
+GRAPH_CALL = re.compile(
+    r"(?<![\w.-])ecc-graph((?:\s+-[\w-]+)*)\s+([a-z][a-z-]*)([^;&|\n]*)"
+)
+HELP = re.compile(r"(?<!\S)(?:--help|-h)(?!\S)")
 ROW_KEY = ("question", "path", "line", "class")
 KEY_TEXT = re.compile(r'pilot-key|"class"\s*:\s*"required"')
 PATH_TOOLS = {"Read": ("file_path",), "Grep": ("path",), "Glob": ("path", "pattern")}
@@ -174,6 +198,20 @@ def outside(path, cwd):
     return not full.is_relative_to(Path(cwd).resolve())
 
 
+def graph_calls(uses):
+    """Count ecc-graph query subcommands in Bash tool inputs as kind:n joined with ;."""
+    counts = {}
+    for u in uses:
+        if u.get("name") != "Bash":
+            continue
+        for _, kind, rest in GRAPH_CALL.findall(
+            (u.get("input") or {}).get("command", "")
+        ):
+            if kind in QUERY_KINDS and not HELP.search(rest):
+                counts[kind] = counts.get(kind, 0) + 1
+    return ";".join(f"{k}:{n}" for k, n in sorted(counts.items()))
+
+
 def leak_flags(events, uses, cwd):
     """Key text in tool inputs or results, and file tools or Bash reaching outside the run cwd."""
     flags = []
@@ -210,10 +248,9 @@ def agent_run(arm, run_dir, models):
     result = results[-1] if results else {}
     if not result:
         warn(f"{run_dir}: no result event")
-    elif result.get("is_error") or result.get("subtype") != "success":
-        warn(
-            f"{run_dir}: result {result.get('subtype')} is_error={result.get('is_error')}"
-        )
+    for r in results:
+        if r.get("is_error") or r.get("subtype") != "success":
+            warn(f"{run_dir}: result {r.get('subtype')} is_error={r.get('is_error')}")
     cwd = PILOT
     for e in events:
         if e.get("type") == "system" and e.get("subtype") == "init":
@@ -231,23 +268,25 @@ def agent_run(arm, run_dir, models):
         if arm == "grep" and "ecc-graph" in text:
             warn(f"{run_dir}: grep arm called ecc-graph")
     flags = leak_flags(events, uses, cwd)
-    usage = result.get("usage") or {}
-    tokens = sum(usage.get(k) or 0 for k in TOKEN_FIELDS)
-    wall = round(result["duration_ms"] / 1000, 1) if "duration_ms" in result else ""
+    kinds = tuple(
+        sum((r.get("usage") or {}).get(k) or 0 for r in results) for k in TOKEN_FIELDS
+    )
+    durations = [r["duration_ms"] for r in results if "duration_ms" in r]
+    wall = round(sum(durations) / 1000, 1) if durations else ""
     answer = run_dir / "answer.txt"
     text = answer.read_text() if answer.is_file() else result.get("result", "")
     sites = {(norm(p), int(n)) for p, n in SITE.findall(text)}
-    return len(uses), tokens, wall, sites, flags
+    return len(uses), sum(kinds), kinds, graph_calls(uses), wall, sites, flags
 
 
-def collect(runs):
-    """Read every tool file and agent run once: (arm, question, run, tool_calls, tokens, wall_s, sites, flags)."""
+def collect(runs, questions):
+    """Read every tool file and agent run once: (arm, question, run, tool_calls, tokens, kinds, graph_calls, wall_s, sites, flags)."""
     out = []
-    for q in QUESTIONS:
+    for q in questions:
         f = runs / "tool" / f"{q}.json"
         if f.is_file():
             calls, sites = tool_run(f)
-            out.append(("tool", q, 1, calls, "", "", sites, []))
+            out.append(("tool", q, 1, calls, "", ("",) * 4, "", "", sites, []))
         else:
             warn(f"missing {f}")
     models = set()
@@ -256,7 +295,9 @@ def collect(runs):
         dirs = sorted(base.iterdir()) if base.is_dir() else []
         for d in dirs:
             m = RUN_DIR.match(d.name)
-            if not m or not (d / "stream.jsonl").is_file():
+            if not m or m.group(1) not in questions:
+                continue
+            if not (d / "stream.jsonl").is_file():
                 continue
             out.append((arm, m.group(1), int(m.group(2)), *agent_run(arm, d, models)))
     if len(models) > 1:
@@ -265,16 +306,17 @@ def collect(runs):
     return sorted(out, key=lambda r: (order[r[0]], r[1], r[2]))
 
 
-def write(path, key, runs, label):
+def write(path, key, runs, label, questions):
     rows = []
     with path.open("w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(COLUMNS)
-        for arm, q, n, calls, tokens, wall, sites, flags in runs:
+        for arm, q, n, calls, tokens, kinds, gcalls, wall, sites, flags in runs:
             found, total, exc, extra, missed = score(key, q, sites)
-            kinds = ";".join(sorted({f for f, _ in flags}))
+            flagged = ";".join(sorted({f for f, _ in flags}))
             w.writerow(
-                [arm, q, n, calls, tokens, wall, found, total, exc, extra, kinds]
+                [arm, q, n, calls, tokens, *kinds, gcalls, wall]
+                + [found, total, exc, extra, flagged]
             )
             rows.append((arm, q, calls, found, total))
             for p, line in missed:
@@ -283,7 +325,7 @@ def write(path, key, runs, label):
                 print(f"{label} flag {arm} {q} r{n}: {kind} {detail}")
     print(f"{label}: wrote {path}")
     for arm in ["tool", *ARMS]:
-        for q in QUESTIONS:
+        for q in questions:
             sel = [r for r in rows if r[0] == arm and r[1] == q]
             if sel:
                 med = statistics.median(r[2] for r in sel)
@@ -302,13 +344,23 @@ def main():
     ap.add_argument(
         "--out", type=Path, default=root / "docs/code-graph/pilot-results.csv"
     )
+    ap.add_argument(
+        "--questions",
+        type=lambda s: [q for q in s.split(",") if q],
+        default=QUESTIONS,
+        help="comma-separated questions to score, e.g. Q2",
+    )
     args = ap.parse_args()
+    unknown = sorted(set(args.questions) - set(QUESTIONS))
+    if unknown:
+        ap.error(f"unknown questions: {', '.join(unknown)}")
     key = json.loads(args.key.read_text())
-    runs = collect(args.runs.expanduser())
-    write(args.out, key, runs, "key")
+    runs = collect(args.runs.expanduser(), args.questions)
+    write(args.out, key, runs, "key", args.questions)
     if args.errata:
         fixed = apply_errata(key, json.loads(args.errata.read_text()))
-        write(args.out.with_name("pilot-results-errata.csv"), fixed, runs, "errata")
+        out = args.out.with_name(args.out.stem + "-errata.csv")
+        write(out, fixed, runs, "errata", args.questions)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,147 @@
+{
+  "host": "MacBook-Air-4",
+  "date": "2026-12-09",
+  "runs": 50,
+  "old_ref": "edb6096d^",
+  "ids": {
+    "pre:bash:dispatcher": {
+      "old": "PreToolUse Bash scripts/hooks/pre-bash-dispatcher.js",
+      "node_us": 129015,
+      "rust_us": 16571
+    },
+    "pre:powershell:gateguard-fact-force": {
+      "old": "PreToolUse PowerShell run-with-flags pre:powershell:gateguard-fact-force scripts/hooks/gateguard-fact-force.js",
+      "node_us": 69755,
+      "rust_us": 16586
+    },
+    "pre:write:doc-file-warning": {
+      "old": "PreToolUse Write run-with-flags pre:write:doc-file-warning scripts/hooks/doc-file-warning.js",
+      "node_us": 63688,
+      "rust_us": 11302
+    },
+    "pre:edit-write:suggest-compact": {
+      "old": "PreToolUse Edit|Write run-with-flags pre:edit-write:suggest-compact scripts/hooks/suggest-compact.js",
+      "node_us": 120118,
+      "rust_us": 11643
+    },
+    "pre:observe:continuous-learning": {
+      "old": "PreToolUse .* run-with-flags pre:observe scripts/hooks/observe-runner.js",
+      "node_us": 158791,
+      "rust_us": 103709
+    },
+    "pre:governance-capture": {
+      "old": "PreToolUse Bash|PowerShell|Write|Edit|MultiEdit run-with-flags pre:governance-capture scripts/hooks/governance-capture.js",
+      "node_us": 73668,
+      "rust_us": 12317
+    },
+    "pre:config-protection": {
+      "old": "PreToolUse Write|Edit|MultiEdit run-with-flags pre:config-protection scripts/hooks/config-protection.js",
+      "node_us": 67188,
+      "rust_us": 11712
+    },
+    "pre:mcp-health-check": {
+      "old": "PreToolUse ^mcp__ run-with-flags pre:mcp-health-check scripts/hooks/mcp-health-check.js",
+      "node_us": 129198,
+      "rust_us": 12079
+    },
+    "pre:edit-write:gateguard-fact-force": {
+      "old": "PreToolUse Edit|Write|MultiEdit|NotebookEdit run-with-flags pre:edit-write:gateguard-fact-force scripts/hooks/gateguard-fact-force.js",
+      "node_us": 78182,
+      "rust_us": 14324
+    },
+    "pre:hookify-runtime": {
+      "old": "PreToolUse .* run-with-flags pre:hookify-runtime scripts/hooks/hookify-runtime.js",
+      "node_us": 65016,
+      "rust_us": 11538
+    },
+    "prompt:hookify-runtime": {
+      "old": "UserPromptSubmit - run-with-flags prompt:hookify-runtime scripts/hooks/hookify-runtime.js",
+      "node_us": 63626,
+      "rust_us": 11404
+    },
+    "user-prompt:context-gate": {
+      "old": "UserPromptSubmit - run-with-flags user-prompt:context-gate scripts/hooks/context-gate.js",
+      "node_us": 62728,
+      "rust_us": 11143
+    },
+    "pre:compact": {
+      "old": "PreCompact .* run-with-flags pre:compact scripts/hooks/pre-compact.js",
+      "node_us": 114543,
+      "rust_us": 11776
+    },
+    "session:start": {
+      "old": "SessionStart .* scripts/hooks/session-start-bootstrap.js",
+      "node_us": 243732,
+      "rust_us": 18989
+    },
+    "session-start:plan-canvas-sessions": {
+      "old": "SessionStart .* run-with-flags session-start:plan-canvas-sessions scripts/hooks/plan-canvas-sessions.js",
+      "node_us": 66301,
+      "rust_us": 11625
+    },
+    "post:dispatcher:sync": {
+      "old": "PostToolUse .* scripts/hooks/posttooluse-dispatcher.js sync",
+      "node_us": 71756,
+      "rust_us": 12316
+    },
+    "post:dispatcher:async": {
+      "old": "PostToolUse .* scripts/hooks/posttooluse-dispatcher.js async",
+      "node_us": 157327,
+      "rust_us": 100030
+    },
+    "post:mcp-health-check": {
+      "old": "PostToolUseFailure ^mcp__ run-with-flags post:mcp-health-check scripts/hooks/mcp-health-check.js",
+      "node_us": 116812,
+      "rust_us": 12325
+    },
+    "post:skill:track": {
+      "old": "PostToolUseFailure Skill run-with-flags post:skill:track scripts/hooks/skill-run-tracker.js",
+      "node_us": 87535,
+      "rust_us": 19225
+    },
+    "stop:hookify-runtime": {
+      "old": "Stop .* lifecycle-bootstrap stop:hookify-runtime scripts/hooks/hookify-runtime.js",
+      "node_us": 120971,
+      "rust_us": 12737
+    },
+    "stop:plan-canvas-pending": {
+      "old": "Stop .* lifecycle-bootstrap stop:plan-canvas-pending scripts/hooks/plan-canvas-pending.js",
+      "node_us": 113743,
+      "rust_us": 11452
+    },
+    "stop:format-typecheck": {
+      "old": "Stop .* lifecycle-bootstrap stop:format-typecheck scripts/hooks/stop-format-typecheck.js",
+      "node_us": 113844,
+      "rust_us": 11268
+    },
+    "stop:check-console-log": {
+      "old": "Stop .* lifecycle-bootstrap stop:check-console-log scripts/hooks/check-console-log.js",
+      "node_us": 174024,
+      "rust_us": 16701
+    },
+    "stop:session-end": {
+      "old": "Stop .* lifecycle-bootstrap stop:session-end scripts/hooks/session-end.js",
+      "node_us": 205946,
+      "rust_us": 35880
+    },
+    "stop:evaluate-session": {
+      "old": "Stop .* lifecycle-bootstrap stop:evaluate-session scripts/hooks/evaluate-session.js",
+      "node_us": 177038,
+      "rust_us": 12912
+    },
+    "stop:cost-tracker": {
+      "old": "Stop .* lifecycle-bootstrap stop:cost-tracker scripts/hooks/cost-tracker.js",
+      "node_us": 322288,
+      "rust_us": 34235
+    },
+    "stop:desktop-notify": {
+      "old": "Stop .* lifecycle-bootstrap stop:desktop-notify scripts/hooks/desktop-notify.js",
+      "skipped": "posts a macOS notification on every run whatever the stdin says; not looped to avoid outside side effects"
+    },
+    "session:end:marker": {
+      "old": "SessionEnd .* lifecycle-bootstrap session:end:marker scripts/hooks/session-end-marker.js",
+      "node_us": 220421,
+      "rust_us": 32847
+    }
+  }
+}
