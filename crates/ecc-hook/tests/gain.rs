@@ -258,6 +258,23 @@ fn miss_logged_for_grep_tool() {
 }
 
 #[test]
+fn no_miss_for_grep_tool_on_non_rust_file() {
+    //! The built-in Grep tool over a non-.rs file logs nothing.
+    let f = Fixture::new();
+    let payload = json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Grep",
+        "session_id": SESSION,
+        "cwd": f.root(),
+        "tool_input": { "pattern": "load_rows", "path": "Cargo.toml" },
+        "tool_response": { "filenames": ["Cargo.toml"] },
+    });
+    let run = f.run(ASYNC, &payload, &[]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(f.misses().is_empty(), "{}", run.stderr);
+}
+
+#[test]
 fn no_miss_for_unknown_symbol() {
     //! A name absent from symbols.txt logs nothing.
     assert_no_miss(&Fixture::new(), "rg unknown_symbol src");

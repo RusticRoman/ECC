@@ -1,4 +1,5 @@
 use std::fs;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -150,6 +151,9 @@ pub fn tool_symbol(tool_input: &Json) -> Option<String> {
         if kind != "rust" {
             return None;
         }
+    }
+    if !tool_input.get_str("path").is_none_or(path_is_rust) {
+        return None;
     }
     name_of(tool_input.get_str("pattern")?)
 }
@@ -311,7 +315,7 @@ pub fn check(raw: &str, env: &Env) {
 
 pub fn run(ctx: &HookCtx) -> HookResult {
     if !ctx.truncated {
-        check(ctx.raw, ctx.env);
+        let _ = panic::catch_unwind(AssertUnwindSafe(|| check(ctx.raw, ctx.env)));
     }
     HookResult::Empty
 }

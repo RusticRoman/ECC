@@ -54,9 +54,6 @@ fn build_complete(input: &Json) -> Option<String> {
 
 pub fn run(ctx: &HookCtx) -> HookResult {
     let env = ctx.env;
-    if !ctx.truncated {
-        gain_miss::check(ctx.raw, env);
-    }
     let mut stderr = String::new();
     for (id, mode) in [
         ("post:bash:command-log-audit", "audit"),
@@ -79,6 +76,7 @@ pub fn run(ctx: &HookCtx) -> HookResult {
             append_line(&mut stderr, &text);
         }
     }
+    gain_miss::run(ctx);
     HookResult::Object {
         stdout: Some(String::new()),
         stderr: Some(stderr),

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
 
-use ecc_gain::{rates_for, Event, Rates};
+use ecc_gain::{civil_from_days, days_from_civil, rates_for, Event, Rates};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -184,7 +184,7 @@ fn totals_of(rows: &[Row], c: &Calibration, r: &Rates) -> Totals {
                 t.graph_queries += row.count;
                 t.graph_tokens_out += row.measured_tokens;
                 if row.has_estimate {
-                    t.est_tokens_saved += row.estimated_tokens;
+                    t.est_tokens_saved = t.est_tokens_saved.saturating_add(row.estimated_tokens);
                     if let Some(k) = c.graph.get(&row.kind) {
                         t.est_usd += row.count as f64 * k.usd(r);
                     }
@@ -193,7 +193,7 @@ fn totals_of(rows: &[Row], c: &Calibration, r: &Rates) -> Totals {
             "hook" => {
                 t.hook_us_measured += row.measured_us;
                 if row.has_estimate {
-                    t.hook_us_saved += row.estimated_us;
+                    t.hook_us_saved = t.hook_us_saved.saturating_add(row.estimated_us);
                 }
             }
             "catch" => t.catches += row.count,
@@ -205,28 +205,6 @@ fn totals_of(rows: &[Row], c: &Calibration, r: &Rates) -> Totals {
         }
     }
     t
-}
-
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 fn day_of(ts: u64) -> String {
@@ -294,7 +272,7 @@ fn tokens(n: i64) -> String {
     let sign = if n < 0 { "-" } else { "" };
     if a < 1000 {
         format!("{sign}{a}")
-    } else if a < 1_000_000 {
+    } else if a < 999_500 {
         format!("{sign}{}K", (a + 500) / 1000)
     } else {
         format!("{sign}{:.1}M", a as f64 / 1e6)
