@@ -181,7 +181,7 @@ fn record_query(cmd: &Command, q: &QueryOut, us: u64) {
     let project = std::env::current_dir()
         .map(|cwd| ecc_gain::project_of(&cwd))
         .unwrap_or_default();
-    ecc_gain::record(
+    if let Err(err) = ecc_gain::record(
         &ecc_gain::Event {
             v: ecc_gain::SCHEMA,
             ts: ecc_gain::now_secs(),
@@ -198,7 +198,9 @@ fn record_query(cmd: &Command, q: &QueryOut, us: u64) {
             ok: q.code == 0,
         },
         get,
-    );
+    ) {
+        eprintln!("[ecc-gain] {err}");
+    }
 }
 
 fn kind_of(cmd: &Command) -> &'static str {

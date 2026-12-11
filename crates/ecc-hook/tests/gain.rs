@@ -541,7 +541,7 @@ fn missing_cwd_uses_process_cwd() {
 
 #[test]
 fn ledger_write_failure_keeps_exit_code() {
-    //! A ledger path under a regular file changes neither stdout nor the exit code.
+    //! A ledger path under a regular file changes neither stdout nor the exit code, and adds no stderr line.
     let f = Fixture::new();
     let blocker = f.ledger_dir.path().join("file");
     fs::write(&blocker, "x").unwrap();
@@ -573,7 +573,7 @@ fn ledger_write_failure_keeps_exit_code() {
         );
         assert_eq!(on.status, off.status, "{id}");
         assert_eq!(on.stdout, off.stdout, "{id}");
-        assert!(on.stderr.contains("[ecc-gain]"), "{id}: {}", on.stderr);
+        assert!(!on.stderr.contains("[ecc-gain]"), "{id}: {}", on.stderr);
     }
 }
 

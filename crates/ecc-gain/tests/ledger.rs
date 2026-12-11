@@ -245,8 +245,8 @@ fn record_routes_hook_events() {
     ]);
     let hook = ev("hook", "pre:bash:dispatcher", "s", "/p", 1);
     let graph = ev("graph", "callers", "s", "/p", 2);
-    record(&hook, &get);
-    record(&graph, &get);
+    record(&hook, &get).unwrap();
+    record(&graph, &get).unwrap();
     assert_eq!(hooks_path(&ledger), dir.join("gain-hooks.jsonl"));
     assert_eq!(read_all(&hooks_path(&ledger)), (vec![hook.clone()], 0));
     assert_eq!(read_all(&ledger), (vec![graph.clone()], 0));
@@ -257,8 +257,8 @@ fn record_routes_hook_events() {
         ("ECC_GAIN", "0"),
         ("ECC_GAIN_LEDGER", off_ledger.to_str().unwrap()),
     ]);
-    record(&hook, &get);
-    record(&graph, &get);
+    record(&hook, &get).unwrap();
+    record(&graph, &get).unwrap();
     assert_eq!(std::fs::read_dir(&off).unwrap().count(), 0);
 }
 
@@ -272,8 +272,8 @@ fn record_error_is_one_stderr_line() {
         ("ECC_GAIN", "1"),
         ("ECC_GAIN_LEDGER", ledger.to_str().unwrap()),
     ]);
-    record(&ev("graph", "callers", "s", "/p", 1), &get);
-    record(&ev("hook", "pre:bash:dispatcher", "s", "/p", 1), &get);
+    assert!(record(&ev("graph", "callers", "s", "/p", 1), &get).is_err());
+    assert!(record(&ev("hook", "pre:bash:dispatcher", "s", "/p", 1), &get).is_err());
     assert!(blocker.is_file());
     assert!(!ledger.exists());
 }

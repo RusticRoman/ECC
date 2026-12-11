@@ -293,7 +293,7 @@ pub fn record_hook(run: &HookRun, env: &Env) {
         tests: None,
         ok: run.code == 0,
     };
-    ecc_gain::record(&hook, get);
+    let _ = ecc_gain::record(&hook, get);
     if is_catch(run) {
         let catch = ecc_gain::Event {
             tool: "catch".to_string(),
@@ -303,7 +303,7 @@ pub fn record_hook(run: &HookRun, env: &Env) {
             },
             ..hook
         };
-        ecc_gain::record(&catch, get);
+        let _ = ecc_gain::record(&catch, get);
     }
 }
 
