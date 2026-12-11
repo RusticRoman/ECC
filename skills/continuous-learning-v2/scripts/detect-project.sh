@@ -403,7 +403,16 @@ _clv2_project_cache_prepare() {
   case "$key" in *$'\n'*|*$'\r'*) return 1 ;; esac
 
   local name="${key//[^A-Za-z0-9._-]/_}"
-  [ "${#name}" -gt 200 ] && return 1
+  # Long keys (deep CLAUDE_PROJECT_DIR plus PWD) keep a prefix and an FNV-1a
+  # hash of the full key, computed with builtins only, to stay under NAME_MAX.
+  if [ "${#name}" -gt 200 ]; then
+    local i code hash=2166136261
+    for ((i = 0; i < ${#key}; i++)); do
+      printf -v code '%d' "'${key:i:1}"
+      hash=$(( ((hash ^ (code & 255)) * 16777619) & 4294967295 ))
+    done
+    printf -v name '%s-%08x' "${name:0:150}" "$hash"
+  fi
 
   printf -v _CLV2_PROJECT_CACHE_DAY '%(%Y%m%d)T' -1
   _CLV2_PROJECT_CACHE_KEY="$key"
