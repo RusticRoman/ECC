@@ -274,6 +274,19 @@ test('an explicit parent project still wins after the current directory becomes 
   } finally { cleanupDir(tmp); }
 });
 
+test('a key longer than a file name is still cached', () => {
+  const tmp = createTempDir();
+  try {
+    const home = path.join(tmp, 'home'); fs.mkdirSync(home);
+    const parent = makeRepo(tmp, 'p'.repeat(120), 'https://github.com/example/long.git');
+    const nested = path.join(parent, 'n'.repeat(120));
+    fs.mkdirSync(nested);
+    const env = { CLAUDE_PROJECT_DIR: parent };
+    assert.strictEqual(detect(nested, home, env).hit, '0');
+    assert.strictEqual(detect(nested, home, env).hit, '1');
+  } finally { cleanupDir(tmp); }
+});
+
 test('a nearer malformed .git file or broken link invalidates cached parent discovery', () => {
   for (const link of [false, true]) {
     const tmp = createTempDir();
