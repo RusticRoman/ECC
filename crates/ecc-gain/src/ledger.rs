@@ -59,18 +59,16 @@ pub fn append_capped(path: &Path, e: &Event, max_bytes: u64) -> io::Result<()> {
     open_options().open(path)?.write_all(line.as_bytes())
 }
 
-pub fn record(e: &Event, get: impl Fn(&str) -> Option<String>) {
+pub fn record(e: &Event, get: impl Fn(&str) -> Option<String>) -> io::Result<()> {
     let Some(path) = write_path(get) else {
-        return;
+        return Ok(());
     };
     let target = if e.tool == "hook" {
         hooks_path(&path)
     } else {
         path
     };
-    if let Err(err) = append(&target, e) {
-        let _ = writeln!(io::stderr(), "[ecc-gain] {err}");
-    }
+    append(&target, e)
 }
 
 fn parse(line: &[u8]) -> Option<Event> {

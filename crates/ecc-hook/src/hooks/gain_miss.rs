@@ -310,7 +310,7 @@ pub fn check(raw: &str, env: &Env) {
         tests: None,
         ok: true,
     };
-    ecc_gain::record(&event, get);
+    let _ = ecc_gain::record(&event, get);
 }
 
 pub fn run(ctx: &HookCtx) -> HookResult {
