@@ -4,8 +4,6 @@ use ecc_gain::{append_capped, read, Event, SCHEMA};
 use proptest::prelude::*;
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
-
     /// Ledger: after any appends, both files stay under the cap and hold the newest events in order.
     #[test]
     fn rotation_keeps_the_newest_events_in_order(kinds in proptest::collection::vec("[a-z]{0,60}", 1..25), spare in 0u64..600) {
