@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use serde_json::{json, Value};
-use support::{run_hook, Run, TempDir};
+use support::{env_of, run_hook, Run, TempDir};
 
 use ecc_hook::common::js::Json;
 use ecc_hook::hooks::session_activity_tracker::{
@@ -23,13 +23,6 @@ fn obj(value: &Value) -> Json {
 
 fn value(json: &Json) -> Value {
     serde_json::from_str(&json.stringify()).unwrap()
-}
-
-fn env_of(pairs: &[(&str, &str)]) -> Env {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
 }
 
 fn summary(output: Value) -> String {

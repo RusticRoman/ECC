@@ -1,3 +1,5 @@
+mod support;
+
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -11,6 +13,7 @@ use ecc_hook::registry::{self, Launch};
 use ecc_hook::watchdog::{resolve_deadline, DEFAULT_HARD_DEADLINE_MS};
 use ecc_hook::{Env, HookCtx, HookResult};
 use serde_json::json;
+use support::env_of;
 
 const DOC: &str = "pre:write:doc-file-warning";
 const EDIT_GATE: &str = "pre:edit-write:gateguard-fact-force";
@@ -124,13 +127,6 @@ fn oversized(tool_name: &str, max: usize) -> Vec<u8> {
     })
     .to_string()
     .into_bytes()
-}
-
-fn env_of(pairs: &[(&str, &str)]) -> Env {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
 }
 
 #[test]

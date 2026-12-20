@@ -41,6 +41,12 @@ cargo build --release -p ecc-hook
 
 # Run the hook tests
 cargo nextest run -p ecc-hook
+
+# Property tests run with the suites; raise the case count for a deeper search
+PROPTEST_CASES=5000 cargo nextest run -p ecc-hook -p ecc-graph -p ecc-gain -E 'binary(/properties/)'
+
+# Bounded proofs (needs cargo-kani; the date proof takes about 80 s)
+cargo kani -p ecc-gain -p ecc-hook
 ```
 
 ## Architecture

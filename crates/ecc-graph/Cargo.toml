@@ -24,3 +24,6 @@ sha2 = "0.10"
 libc = "0.2"
 clap = { version = "4", features = ["derive"] }
 ecc-gain = { path = "../ecc-gain" }
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }

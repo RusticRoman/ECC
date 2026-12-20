@@ -141,11 +141,11 @@ fn rows_of<'a>(events: impl Iterator<Item = &'a Event>, c: &Calibration) -> Vec<
                 ..Row::default()
             });
         row.count += 1;
-        row.measured_tokens += e.measured.tokens;
-        row.measured_us += e.measured.us;
+        row.measured_tokens = row.measured_tokens.saturating_add(e.measured.tokens);
+        row.measured_us = row.measured_us.saturating_add(e.measured.us);
         if let Some(t) = e.tests {
-            row.tests_selected += t.selected;
-            row.tests_total += t.total;
+            row.tests_selected = row.tests_selected.saturating_add(t.selected);
+            row.tests_total = row.tests_total.saturating_add(t.total);
         }
     }
     let mut rows: Vec<Row> = by_key.into_values().collect();
@@ -182,7 +182,7 @@ fn totals_of(rows: &[Row], c: &Calibration, r: &Rates) -> Totals {
         match row.tool.as_str() {
             "graph" => {
                 t.graph_queries += row.count;
-                t.graph_tokens_out += row.measured_tokens;
+                t.graph_tokens_out = t.graph_tokens_out.saturating_add(row.measured_tokens);
                 if row.has_estimate {
                     t.est_tokens_saved = t.est_tokens_saved.saturating_add(row.estimated_tokens);
                     if let Some(k) = c.graph.get(&row.kind) {
@@ -191,7 +191,7 @@ fn totals_of(rows: &[Row], c: &Calibration, r: &Rates) -> Totals {
                 }
             }
             "hook" => {
-                t.hook_us_measured += row.measured_us;
+                t.hook_us_measured = t.hook_us_measured.saturating_add(row.measured_us);
                 if row.has_estimate {
                     t.hook_us_saved = t.hook_us_saved.saturating_add(row.estimated_us);
                 }
@@ -199,7 +199,7 @@ fn totals_of(rows: &[Row], c: &Calibration, r: &Rates) -> Totals {
             "catch" => t.catches += row.count,
             "miss" => {
                 t.miss_count += row.count;
-                t.miss_tokens += row.measured_tokens;
+                t.miss_tokens = t.miss_tokens.saturating_add(row.measured_tokens);
             }
             _ => {}
         }
@@ -218,8 +218,11 @@ pub fn parse_since(s: &str, now: u64) -> Option<u64> {
     }
     let mut parts = s.splitn(3, '-').map(|p| p.parse::<i64>().ok());
     let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
+    if !(1970..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
     let days = days_from_civil(y, m, d);
-    if days < 0 || civil_from_days(days) != (y, m, d) {
+    if civil_from_days(days) != (y, m, d) {
         return None;
     }
     Some(days as u64 * DAY)
@@ -267,6 +270,10 @@ pub fn build(events: Vec<Event>, skipped: u64, f: &Filter, c: &Calibration, mode
     }
 }
 
+fn signed(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
 fn tokens(n: i64) -> String {
     let a = n.unsigned_abs();
     let sign = if n < 0 { "-" } else { "" };
@@ -312,8 +319,8 @@ fn measured_cell(row: &Row) -> String {
         "graph" if is_test_row(row) => {
             format!("{}/{} tests", row.tests_selected, row.tests_total)
         }
-        "graph" | "miss" => format!("tok {:>5}", tokens(row.measured_tokens as i64)),
-        "hook" => duration(row.measured_us as i64),
+        "graph" | "miss" => format!("tok {:>5}", tokens(signed(row.measured_tokens))),
+        "hook" => duration(signed(row.measured_us)),
         _ => "-".to_string(),
     }
 }
@@ -384,7 +391,7 @@ pub fn render_text(r: &Report, history: bool) -> String {
         "Tokens saved:",
         format!("{} est.", tokens(t.est_tokens_saved)),
         "Tokens spent in misses:",
-        tokens(t.miss_tokens as i64)
+        tokens(signed(t.miss_tokens))
     );
     let _ = writeln!(
         s,
@@ -444,7 +451,7 @@ pub fn render_text(r: &Report, history: bool) -> String {
                 "{:<12}{:>8}{:>9}{:>14}{:>8}{:>9}{:>14}",
                 day,
                 d.graph_queries,
-                tokens(d.graph_tokens_out as i64),
+                tokens(signed(d.graph_tokens_out)),
                 tokens(d.est_tokens_saved),
                 d.miss_count,
                 d.catches,

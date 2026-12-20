@@ -115,3 +115,20 @@ pub fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::{civil_from_days, days_from_civil};
+
+    const MAX_DAYS: i64 = 100_000_000;
+
+    /// Days to date and back is the identity over the JavaScript Date range, with a valid month and day.
+    #[kani::proof]
+    fn civil_dates_round_trip() {
+        let days: i64 = kani::any();
+        kani::assume((-MAX_DAYS..=MAX_DAYS).contains(&days));
+        let (y, m, d) = civil_from_days(days);
+        assert!((1..=12).contains(&m) && (1..=31).contains(&d));
+        assert_eq!(days_from_civil(y, m, d), days);
+    }
+}
