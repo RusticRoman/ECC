@@ -348,32 +348,28 @@ pub fn resolve_idle_timeout(value: Option<&str>, diagnostic: &mut dyn FnMut(&str
     }
 }
 
-pub fn decode(bytes: &[u8], drop_incomplete_tail: bool) -> String {
-    if drop_incomplete_tail {
-        let mut end = bytes.len();
-        let start = end.saturating_sub(3);
-        for i in (start..end).rev() {
-            let b = bytes[i];
-            if b & 0xC0 == 0x80 {
-                continue;
-            }
-            let need = if b >= 0xF0 {
-                4
-            } else if b >= 0xE0 {
-                3
-            } else if b >= 0xC0 {
-                2
-            } else {
-                1
-            };
-            if need > end - i {
-                end = i;
-            }
-            break;
-        }
-        return String::from_utf8_lossy(&bytes[..end]).into_owned();
+fn complete_len(bytes: &[u8]) -> usize {
+    let end = bytes.len();
+    for i in (end.saturating_sub(3)..end).rev() {
+        let need = match bytes[i] {
+            b if b & 0xC0 == 0x80 => continue,
+            b if b >= 0xF0 => 4,
+            b if b >= 0xE0 => 3,
+            b if b >= 0xC0 => 2,
+            _ => 1,
+        };
+        return if need > end - i { i } else { end };
     }
-    String::from_utf8_lossy(bytes).into_owned()
+    end
+}
+
+pub fn decode(bytes: &[u8], drop_incomplete_tail: bool) -> String {
+    let end = if drop_incomplete_tail {
+        complete_len(bytes)
+    } else {
+        bytes.len()
+    };
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 fn is_complete_json_object(text: &str) -> bool {
@@ -470,4 +466,34 @@ pub fn read_bounded<R: Read + Send + 'static>(
 
 pub fn stderr_diagnostic(message: &str) {
     let _ = io::stderr().write_all(message.as_bytes());
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::complete_len;
+
+    /// Any bytes: the index stays in bounds and at most three bytes are dropped.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn at_most_three_bytes_are_dropped() {
+        let bytes: [u8; 5] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= bytes.len());
+        let end = complete_len(&bytes[..len]);
+        assert!(end <= len && len - end <= 3);
+    }
+
+    /// Text cut inside its last character is cut back to the character before it.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn a_cut_character_is_dropped_whole() {
+        let (first, last): (char, char) = (kani::any(), kani::any());
+        let mut bytes = [0u8; 8];
+        let start = first.encode_utf8(&mut bytes).len();
+        let full = last.encode_utf8(&mut bytes[start..]).len();
+        let kept: usize = kani::any();
+        kani::assume(kept <= full);
+        let expected = if kept == full { start + full } else { start };
+        assert_eq!(complete_len(&bytes[..start + kept]), expected);
+    }
 }

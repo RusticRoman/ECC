@@ -359,6 +359,11 @@ git add "$GROK_MARKETPLACE_JSON"
 git commit -m "chore: pin Grok marketplace to release source"
 node scripts/ci/validate-grok-pin.js --release
 git tag -s "v$VERSION" -m "Release v$VERSION"
+if ! git cat-file tag "v$VERSION" | grep "^-----BEGIN " >/dev/null; then
+  git tag -d "v$VERSION" >/dev/null
+  echo "Error: tag v$VERSION was created without a signature; check user.signingkey" >&2
+  exit 1
+fi
 git push origin main "v$VERSION"
 
 echo "Released v$VERSION"

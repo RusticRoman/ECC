@@ -25,3 +25,9 @@ sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 fancy-regex = "0.11"
 ecc-gain = { path = "../ecc-gain" }
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

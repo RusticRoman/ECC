@@ -1,6 +1,6 @@
 # Curation
 
-pi/core includes 138 of 328 skills and 24 of 99 commands from the root of ECC.
+pi/core includes 138 of 330 skills and 24 of 99 commands from the root of ECC.
 Everything excluded is listed here with its reason.
 
 ## Rules
@@ -36,6 +36,7 @@ Exclude anything that:
 | `carrier-relationship-management` | supply chain/logistics domain pack |
 | `cisco-ios-patterns` | network-device ops niche domain |
 | `ck` | Claude-Code-only persistent memory commands |
+| `code-graph` | needs the ecc-graph binary, which pi/core does not ship |
 | `devfleet` | multi-agent orchestration via external DevFleet product |
 | `codehealth-mcp` | wraps CodeScene MCP SaaS |
 | `competitive-platform-analysis` | competitive/marketing analysis |
@@ -137,6 +138,7 @@ Exclude anything that:
 | `orch-pipeline` | Claude-Code-only orch-* orchestration |
 | `orch-refine-code` | Claude-Code-only orch-* orchestration |
 | `plan-canvas` | Claude-Code-only plan canvas server |
+| `rust-health` | needs the ecc-graph binary, which pi/core does not ship |
 | `ui-canvas` | requires the local UI Canvas server outside the offline core profile |
 | `plan-orchestrate` | ECC orchestration prompt generator over the full catalog |
 | `plankton-code-quality` | Claude-Code-only write-time hooks |
