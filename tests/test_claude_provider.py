@@ -42,11 +42,11 @@ def make_response(content: list[SimpleNamespace], stop_reason: str = "tool_use")
 @pytest.mark.parametrize(
     ("default_model", "request_model", "expected_model"),
     [
-        (None, None, "claude-sonnet-5-5"),
+        (None, None, "claude-sonnet-5-6"),
         (None, "claude-haiku-5-5", "claude-haiku-5-5"),
         ("claude-haiku-5-5", None, "claude-haiku-5-5"),
-        ("claude-opus-5-5", None, "claude-opus-5-5"),
-        ("claude-haiku-5-5", "claude-opus-5-5", "claude-opus-5-5"),
+        ("claude-opus-5-6", None, "claude-opus-5-6"),
+        ("claude-haiku-5-5", "claude-opus-5-6", "claude-opus-5-6"),
     ],
 )
 def test_generate_respects_configured_default_and_request_model(
@@ -58,7 +58,7 @@ def test_generate_respects_configured_default_and_request_model(
     provider = ClaudeProvider(**provider_options)
     client = FakeClient(make_response([SimpleNamespace(type="text", text="ok")]))
     provider.client = client
-    expected_default = default_model or "claude-sonnet-5-5"
+    expected_default = default_model or "claude-sonnet-5-6"
 
     assert provider.get_default_model() == expected_default
 
@@ -67,7 +67,7 @@ def test_generate_respects_configured_default_and_request_model(
     )
 
     assert client.messages.last_params["model"] == expected_model
-    if expected_model == "claude-opus-5-5":
+    if expected_model == "claude-opus-5-6":
         assert client.messages.last_params["thinking"] == {"type": "adaptive"}
         assert "temperature" not in client.messages.last_params
     assert provider.get_default_model() == expected_default

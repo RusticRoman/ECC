@@ -70,7 +70,7 @@ pub fn rates_for(model: &str, long_context: bool) -> Rates {
     if m.contains("haiku") {
         return HAIKU;
     }
-    if has_token(&m, "sonnet-5-5") {
+    if has_token(&m, "sonnet-5-5") || has_token(&m, "sonnet-5-6") {
         return SONNET55;
     }
     if has_token(&m, "sonnet-5") {
@@ -79,7 +79,7 @@ pub fn rates_for(model: &str, long_context: bool) -> Rates {
     if is_legacy_opus(&m) {
         return OPUS_LEGACY;
     }
-    if has_token(&m, "opus-5-5") {
+    if has_token(&m, "opus-5-5") || has_token(&m, "opus-5-6") {
         return OPUS55;
     }
     if m.contains("opus") {
