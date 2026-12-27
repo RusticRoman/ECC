@@ -46,7 +46,7 @@ Some recent Claude Code builds have community reports that `CLAUDE_AUTOCOMPACT_P
 
 ### Toggling extended thinking
 
-- **Alt+T** (Windows/Linux) or **Option+T** (macOS) — toggle on/off where supported. Opus 5.5, Sonnet 5.5, and Fable models always think.
+- **Alt+T** (Windows/Linux) or **Option+T** (macOS) — toggle on/off where supported. Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, and Fable models always think.
 - **Ctrl+O** — see thinking output (verbose mode)
 
 ---

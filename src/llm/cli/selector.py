@@ -124,8 +124,8 @@ def interactive_select(
     if models_per_provider is None:
         models_per_provider = {
             "claude": [
-                ("claude-opus-5-5", "Claude Opus 5.5 - Most capable"),
-                ("claude-sonnet-5-5", "Claude Sonnet 5.5 - Balanced"),
+                ("claude-opus-5-6", "Claude Opus 5.6 - Most capable"),
+                ("claude-sonnet-5-6", "Claude Sonnet 5.6 - Balanced"),
                 ("claude-haiku-5-5", "Claude Haiku 5.5 - Fast"),
                 ("claude-fable-5-2", "Claude Fable 5.2 - Deepest reasoning"),
             ],

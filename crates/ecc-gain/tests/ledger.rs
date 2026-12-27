@@ -329,12 +329,19 @@ fn tokens_of_divides_by_four() {
 }
 
 #[test]
-fn rates_opus55() {
-    let r = rates_for("claude-opus-5-5", false);
-    assert_eq!(r.input, 4.00);
-    assert_eq!(r.output, 20.0);
-    assert_eq!(r.cache_write, 5.00);
-    assert_eq!(r.cache_read, 0.20);
+fn rates_opus55_and_opus56() {
+    for model in ["claude-opus-5-5", "claude-opus-5-6"] {
+        let r = rates_for(model, false);
+        assert_eq!(r.input, 4.00);
+        assert_eq!(r.output, 20.0);
+        assert_eq!(r.cache_write, 5.00);
+        assert_eq!(r.cache_read, 0.20);
+    }
+    let r = rates_for("claude-sonnet-5-6", false);
+    assert_eq!(r.input, 2.00);
+    assert_eq!(r.output, 10.0);
+    assert_eq!(r.cache_write, 2.50);
+    assert_eq!(r.cache_read, 0.10);
 }
 
 #[test]

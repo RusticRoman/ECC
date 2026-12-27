@@ -97,7 +97,7 @@ enum Command {
         since: Option<String>,
         #[arg(long)]
         history: bool,
-        #[arg(long, default_value = "claude-opus-5-5")]
+        #[arg(long, default_value = "claude-opus-5-6")]
         model: String,
     },
     Health {

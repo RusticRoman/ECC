@@ -15,7 +15,7 @@ from llm.core.interface import (
 )
 from llm.core.types import LLMInput, LLMOutput, ModelInfo, ProviderType, Role, ToolCall
 
-_DEFAULT_MODEL = "claude-sonnet-5-5"
+_DEFAULT_MODEL = "claude-sonnet-5-6"
 _ADAPTIVE_ONLY_PREFIXES = (
     "claude-opus-4-7",
     "claude-opus-4-8",
@@ -50,7 +50,7 @@ class ClaudeProvider(LLMProvider):
                 max_tokens=128000,
                 context_window=1_000_000,
             )
-            for name in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+            for name in ("claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5")
         ]
 
     def generate(self, input: LLMInput) -> LLMOutput:
